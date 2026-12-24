@@ -141,7 +141,7 @@ def get_tet_dashboard(tet_year=None, channel=None, item_group=None, window=None)
 	channel = channel or None
 	settings = get_settings()
 	today = getdate(nowdate())
-	settings_n = int(settings.tet_cua_so_ngay or 60)
+	settings_n = int(settings.tet_cua_so_ngay or 150)
 	n = cint(window) if WINDOW_MIN <= cint(window) <= WINDOW_MAX else settings_n
 	item_group = item_group or None
 

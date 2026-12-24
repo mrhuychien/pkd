@@ -292,5 +292,5 @@ def get_overview():
 		"mix_item_group": _mix_item_group(period["start"], period["end"]),
 		"aging_total": _aging_total(period["end"]),
 		"action_counts": action_counts,
-		"tet": tet_banner_info(period["end"], int(get_settings().tet_cua_so_ngay or 60)),
+		"tet": tet_banner_info(period["end"], int(get_settings().tet_cua_so_ngay or 150)),
 	}

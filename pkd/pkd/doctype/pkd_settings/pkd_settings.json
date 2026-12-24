@@ -166,10 +166,11 @@
    "label": "Tết"
   },
   {
-   "default": "60",
+   "default": "150",
    "fieldname": "tet_cua_so_ngay",
    "fieldtype": "Int",
-   "label": "Cửa sổ Tết (D-N → D-0)"
+   "label": "Cửa sổ Tết (D-N → D-0)",
+   "description": "Số ngày trước mùng 1 bắt đầu tính mùa Tết (150 ≈ từ đầu tháng 9). Trang Tết vẫn chọn lại được."
   },
   {
    "fieldname": "tt_section",

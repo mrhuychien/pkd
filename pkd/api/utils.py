@@ -245,7 +245,7 @@ def iso(d):
 	return str(getdate(d)) if d else None
 
 
-def tet_banner_info(today=None, window: int = 60):
+def tet_banner_info(today=None, window: int = 150):
 	"""Thông tin thẻ "Mùa Tết" cho Tổng quan. None nếu chưa có mốc Tết sắp tới (BC Settings/TET_DATES).
 
 	in_window = còn trong cửa sổ Tết sắp tới (days_to_tet <= window).
