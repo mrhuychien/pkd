@@ -222,6 +222,13 @@ def _bc_tet_dates() -> dict:
 	return {int(r.year): str(getdate(r.tet_date)) for r in rows if r.year and r.tet_date}
 
 
+def is_tet_group(name) -> bool:
+	"""Nhóm hàng Tết = tên nhóm chứa "tết" (so NFC + lower phía Python: LOWER của SQL và
+	dữ liệu nhập NFD/NFC lẫn lộn không tin được với tiếng Việt)."""
+	import unicodedata
+	return "tết" in unicodedata.normalize("NFC", name or "").lower()
+
+
 def tet_dates_map() -> dict:
 	"""{năm: 'YYYY-MM-DD'}: BC Settings đè TỪNG NĂM lên TET_DATES (dự phòng khi bc chưa cài / năm chưa khai)."""
 	return {**TET_DATES, **_bc_tet_dates()}

@@ -13,7 +13,7 @@ import frappe
 from frappe.utils import add_months, flt, get_first_day, getdate, nowdate
 
 from pkd.api._metrics import customer_names
-from pkd.api.utils import _guard, channel_map
+from pkd.api.utils import _guard, channel_map, is_tet_group
 
 # Nhãn + thứ tự kênh cố định cho báo cáo (màu FE map theo key — không đổi thứ tự).
 BC_CHANNELS = [("npp", "NPP"), ("mt", "MT"), ("dulich", "Du lịch"), ("showroom", "Showroom"), ("khac", "Khác")]
@@ -212,7 +212,7 @@ def get_business_report(fiscal_year=None, channel=None):
 		as_dict=True,
 	)
 	# 'tết' so sánh Unicode phía Python (LOWER SQL không tin được với tiếng Việt).
-	tet_net = sum(flt(r.amt) for r in ig_rows if "tết" in (r.ig or "").lower())
+	tet_net = sum(flt(r.amt) for r in ig_rows if is_tet_group(r.ig))
 	tt_net = sum(flt(r.amt) for r in ig_rows) - tet_net
 	nganh_hang = [
 		{"label": "Hàng truyền thống", "net": tt_net},

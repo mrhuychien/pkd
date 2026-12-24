@@ -1,5 +1,9 @@
+// Tab "Tết" — luỹ kế doanh số theo mốc D-N trước mùng 1 (so mùa công bằng khi Tết nhảy
+// tháng). Nguồn: pkd.api.tet.get_tet_dashboard. Minh bạch dữ liệu: cửa sổ đang tính, mùa
+// nào chưa có dữ liệu, hàng Tết đã bán TRƯỚC cửa sổ (kèm nút mở rộng cửa sổ 1 chạm).
+
 import { html } from '../lib/dom.js';
-import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
+import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
 import { emptyState } from '../components/empty-state.js';
@@ -7,16 +11,23 @@ import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
 
 const charts = chartRegistry();
+const WINDOWS = [30, 45, 60, 90, 120, 150, 180];
 let _itemGroups = [];
+let _seq = 0;
 
 export async function render({ container }) {
     container.innerHTML = html`
         ${banner({ title: '🧧 Theo dõi Tết', subtitle: 'Luỹ kế theo mốc D-N (so mùa công bằng khi Tết nhảy tháng)' })}
         <div class="kd-card">
             <div class="kd-filter-bar">
-                <label>Kênh <select id="kd-tet-channel"><option value="">Tất cả</option><option value="npp">NPP</option><option value="mt">MT</option><option value="dulich">Du lịch</option></select></label>
+                <label>Mùa <select id="kd-tet-year"><option value="">Mùa hiện hành</option></select></label>
+                <label>Kênh <select id="kd-tet-channel">
+                    <option value="">Tất cả</option><option value="npp">NPP</option><option value="mt">MT</option>
+                    <option value="dulich">Du lịch</option><option value="showroom">Showroom</option><option value="khac">Khác</option>
+                </select></label>
                 <label>Nhóm hàng <select id="kd-tet-ig"><option value="">Tất cả</option></select></label>
-                <button class="kd-btn-primary" id="kd-tet-run" type="button"><i class="fas fa-rotate"></i> Cập nhật</button>
+                <label>Cửa sổ <select id="kd-tet-window"><option value="">Mặc định</option></select></label>
+                <button class="kd-btn-sm" id="kd-tet-run" type="button"><i class="fas fa-rotate"></i> Làm mới</button>
             </div>
         </div>
         <div id="kd-tet-body" class="kd-mt-3"><div class="kd-skeleton" style="height:360px;"></div></div>
@@ -24,52 +35,133 @@ export async function render({ container }) {
     try { _itemGroups = (await api.cached.itemGroups()) || []; } catch (e) { _itemGroups = []; }
     const igSel = document.getElementById('kd-tet-ig');
     _itemGroups.forEach((g) => { const o = document.createElement('option'); o.value = g.name; o.textContent = g.name; igSel.appendChild(o); });
+    ['kd-tet-year', 'kd-tet-channel', 'kd-tet-ig', 'kd-tet-window'].forEach((id) =>
+        document.getElementById(id).addEventListener('change', load));
     document.getElementById('kd-tet-run').addEventListener('click', load);
-    load();
+    // Nút "Mở rộng cửa sổ" trong cảnh báo (delegation trên body — node sống suốt view).
+    document.getElementById('kd-tet-body').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-tet-window]');
+        if (!b) return;
+        setWindow(Number(b.getAttribute('data-tet-window')));
+        load();
+    });
+    await load();
+}
+
+function setWindow(n) {
+    const sel = document.getElementById('kd-tet-window');
+    if (!sel) return;
+    if (![...sel.options].some((o) => Number(o.value) === n)) {
+        const o = document.createElement('option'); o.value = String(n); o.textContent = `${n} ngày`; sel.appendChild(o);
+    }
+    sel.value = String(n);
+}
+
+// Đổ lựa chọn Mùa + Cửa sổ theo dữ liệu server (1 lần, giữ lựa chọn hiện tại).
+function syncSelects(d) {
+    const ySel = document.getElementById('kd-tet-year');
+    if (ySel && ySel.options.length <= 1) {
+        (d.season_years || []).slice().reverse().forEach((y) => {
+            const o = document.createElement('option'); o.value = String(y); o.textContent = `Tết ${y}`; ySel.appendChild(o);
+        });
+    }
+    const wSel = document.getElementById('kd-tet-window');
+    if (wSel && wSel.options.length <= 1) {
+        const def = d.settings_window_days;
+        wSel.options[0].textContent = `Mặc định (${def} ngày)`;
+        [...new Set([...WINDOWS, def])].sort((a, b) => a - b).forEach((n) => {
+            const o = document.createElement('option'); o.value = String(n); o.textContent = `${n} ngày${n === def ? ' · mặc định' : ''}`; wSel.appendChild(o);
+        });
+    }
 }
 
 async function load() {
     const body = document.getElementById('kd-tet-body');
-    body.innerHTML = '<div class="kd-skeleton" style="height:360px;"></div>';
+    if (!body) return;
+    const seq = ++_seq;
+    const tet_year = document.getElementById('kd-tet-year').value || null;
     const channel = document.getElementById('kd-tet-channel').value || null;
     const item_group = document.getElementById('kd-tet-ig').value || null;
+    const win = document.getElementById('kd-tet-window').value || null;
+    charts.destroy();   // destroy TRƯỚC khi skeleton detach canvas
+    body.innerHTML = '<div class="kd-skeleton" style="height:360px;"></div>';
     try {
-        const d = await api.getTetDashboard({ channel, item_group });
+        const d = await api.getTetDashboard({ tet_year, channel, item_group, window: win });
+        if (seq !== _seq) return;   // đổi bộ lọc nhanh → bỏ response cũ
         if (!d.available) { body.innerHTML = emptyState({ icon: '🧧', title: 'Chưa có mốc Tết', message: d.message || '' }); return; }
-        renderBody(d);
+        syncSelects(d);
+        renderBody(body, d);
         await renderChart(d);
     } catch (err) {
+        if (seq !== _seq) return;
         body.innerHTML = emptyState({ icon: '⚠️', title: 'Lỗi', message: err.message });
     }
 }
 
-function renderBody(d) {
+function noticeHtml(d) {
+    const out = [];
+    const ws = formatDate(d.window_start);
+    if (d.phase === 'before_window') {
+        const daysTo = Math.round((new Date(d.window_start) - new Date(new Date().toDateString())) / 86400000);
+        out.push(`<div class="kd-tet-note kd-tet-note-warn">⏳ Hôm nay <b>chưa vào cửa sổ</b> tính mùa Tết ${d.tet_year}:
+            cửa sổ ${d.window_days} ngày bắt đầu từ <b>${ws}</b>${daysTo > 0 ? ` (còn ${formatNumber(daysTo)} ngày)` : ''} — nên số mùa này đang là 0.
+            Chọn <b>Cửa sổ</b> dài hơn để tính từ sớm hơn.</div>`);
+    }
+    const sb = d.sold_before_window;
+    if (sb && sb.amount > 0) {
+        const what = sb.scope === 'item_group' ? `nhóm <b>${escapeHtml(d.item_group)}</b>` : `<b>hàng Tết</b> (${(sb.groups || []).map(escapeHtml).join(', ')})`;
+        const btn = sb.suggested_window > d.window_days
+            ? ` <button type="button" class="kd-btn-sm" data-tet-window="${sb.suggested_window}">Mở rộng cửa sổ lên ${sb.suggested_window} ngày</button>` : '';
+        out.push(`<div class="kd-tet-note kd-tet-note-warn">⚠️ Đã bán <b>${formatVNDShort(sb.amount)}</b> ${what} từ <b>${formatDate(sb.first_date)}</b>
+            — TRƯỚC cửa sổ (${ws}) nên <b>chưa được tính</b> vào mùa này.${btn}
+            <div class="kd-text-sm kd-text-muted kd-mt-2">Muốn mặc định tính cả đầu mùa: PKD Settings → "Cửa sổ Tết".</div></div>`);
+    }
+    const missing = (d.series || []).filter((s) => s.coverage === 'none').map((s) => s.year);
+    const partial = (d.series || []).filter((s) => s.coverage === 'partial').map((s) => s.year);
+    if (missing.length || partial.length) {
+        out.push(`<div class="kd-tet-note">ℹ️ Hệ thống có hoá đơn từ <b>${formatDate(d.data_start)}</b>
+            ${missing.length ? ` → mùa ${missing.map((y) => 'Tết ' + y).join(', ')} <b>chưa có dữ liệu</b> (không vẽ, không đem so).` : ''}
+            ${partial.length ? ` Mùa ${partial.map((y) => 'Tết ' + y).join(', ')} chỉ có <b>một phần</b> cửa sổ (nét đứt).` : ''}</div>`);
+    }
+    return out.join('');
+}
+
+function renderBody(body, d) {
     const c = d.cards || {};
     const cov = d.coverage_npp;
     const mt = d.mt_status;
-    document.getElementById('kd-tet-body').innerHTML = html`
+    const prevNote = c.prev_coverage === 'none'
+        ? `mùa Tết ${c.prev_year} chưa có dữ liệu để so`
+        : (c.vs_prev_pct != null ? `${c.vs_prev_pct.toFixed(0)}% so cùng mốc mùa trước${c.prev_coverage === 'partial' ? ' (mùa trước thiếu dữ liệu đầu cửa sổ)' : ''}` : 'mùa trước chưa bán tới mốc này');
+    const offLbl = d.phase === 'before_window' ? 'chưa vào cửa sổ' : `đến mốc D${c.off_today}`;
+    body.innerHTML = html`
+        <div class="kd-text-sm kd-text-muted kd-mb-2">
+            Mùa <b>Tết ${d.tet_year}</b> · mùng 1 <b>${formatDate(d.tet_date)}</b> · cửa sổ <b>${d.window_days} ngày</b>:
+            ${formatDate(d.window_start)} → ${formatDate(d.tet_date)} · doanh số chưa VAT, ${d.channel ? 'theo kênh đã chọn' : 'toàn bộ hoá đơn'} (trừ opening)
+        </div>
+        ${noticeHtml(d)}
         <div class="kd-kpi-grid">
             <div class="kd-kpi-card"><div class="kd-kpi-label">Còn đến Tết ${d.tet_year}</div>
                 <div class="kd-kpi-value">${c.days_to_tet > 0 ? formatNumber(c.days_to_tet) + ' ngày' : 'Đã qua'}</div>
-                <div class="kd-kpi-sub">Mùng 1: ${escapeHtml(d.tet_date)}</div></div>
-            <div class="kd-kpi-card"><div class="kd-kpi-label">Luỹ kế hiện tại</div>
+                <div class="kd-kpi-sub">Mùng 1: ${formatDate(d.tet_date)}</div></div>
+            <div class="kd-kpi-card"><div class="kd-kpi-label">Luỹ kế mùa này <span class="kd-text-muted">(${offLbl})</span></div>
                 <div class="kd-kpi-value">${formatVNDShort(c.cum_current || 0)}</div>
-                <div class="kd-kpi-sub">${c.vs_prev_pct != null ? c.vs_prev_pct.toFixed(0) + '% so cùng mốc mùa trước' : 'chưa có mùa trước để so'}</div></div>
+                <div class="kd-kpi-sub">${prevNote}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Ước cả mùa <span class="kd-text-muted">(thô)</span></div>
                 <div class="kd-kpi-value">${c.est_full_season != null ? formatVNDShort(c.est_full_season) : '—'}</div>
-                <div class="kd-kpi-sub">Mùa trước cả mùa: ${c.prev_full_season != null ? formatVNDShort(c.prev_full_season) : '—'}</div></div>
+                <div class="kd-kpi-sub">${c.prev_full_season != null ? `Mùa trước cả mùa: ${formatVNDShort(c.prev_full_season)}` : 'cần mùa trước có dữ liệu để ước'}</div></div>
             ${cov ? `<div class="kd-kpi-card"><div class="kd-kpi-label">NPP đã lên đơn</div>
                 <div class="kd-kpi-value">${formatNumber(cov.current)}</div>
-                <div class="kd-kpi-sub">cùng mốc mùa trước: ${formatNumber(cov.prev_same_offset)}</div></div>` : ''}
+                <div class="kd-kpi-sub">${c.prev_coverage === 'none' ? 'mùa trước chưa có dữ liệu' : `cùng mốc mùa trước: ${formatNumber(cov.prev_same_offset)}`}</div></div>` : ''}
         </div>
 
-        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Doanh số luỹ kế theo mốc D-N (4 mùa)</h3>
-            <div class="kd-chart-wrap"><canvas id="kd-tet-chart"></canvas></div></div>
+        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Doanh số luỹ kế theo mốc D-N</h3>
+            <div id="kd-tet-chart-box"><div class="kd-chart-wrap"><canvas id="kd-tet-chart"></canvas></div></div></div>
 
         ${mt ? `<div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Chuỗi MT trong cửa sổ Tết — đã đơn ${mt.ordered_count} · chưa ${mt.pending_count}</h3>
             <h4 class="kd-font-bold kd-text-sm kd-mt-2">Chưa có đơn (${mt.pending_count})</h4>
             ${(mt.pending || []).length ? pagedTable({
-                columns: [{ key: 'customer_name', label: 'Chuỗi', render: (r) => `<a href="#${r.route}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` }],
+                columns: [{ key: 'customer_name', label: 'Chuỗi', render: (r) => `<a href="#${escapeHtml(r.route)}" class="kd-link">${escapeHtml(r.customer_name)}</a>` }],
                 rows: mt.pending,
             }) : '<div class="kd-text-sm kd-text-muted">Mọi chuỗi đã có đơn ✓</div>'}</div>` : ''}
     `;
@@ -78,24 +170,38 @@ function renderBody(d) {
 async function renderChart(d) {
     const el = document.getElementById('kd-tet-chart');
     if (!el) return;
+    // Chỉ vẽ mùa CÓ dữ liệu (mùa "none" vẽ ra chỉ là đường 0 gây hiểu nhầm).
+    const shown = (d.series || []).filter((s) => s.coverage !== 'none');
+    const curHasPoint = shown.some((s) => s.is_current && s.points.some((p) => p.cum != null && p.cum > 0));
+    if (!shown.length || (!curHasPoint && shown.every((s) => s.is_current))) {
+        document.getElementById('kd-tet-chart-box').innerHTML = emptyState({ icon: '📉', title: 'Chưa có số liệu để vẽ',
+            message: d.phase === 'before_window' ? 'Mùa này chưa vào cửa sổ tính — chọn Cửa sổ dài hơn.' : 'Chưa có hoá đơn nào trong cửa sổ đang chọn.' });
+        return;
+    }
     const Chart = await loadChartLib();
+    if (!document.getElementById('kd-tet-chart')) return;   // đã re-render
     charts.destroy();
     const offsets = (d.series[0]?.points || []).map((p) => p.off);
-    const colors = ['#cbd5e1', '#94a3b8', '#f59e0b', '#ef4444'];
-    const datasets = (d.series || []).map((s, i) => ({
-        label: `Tết ${s.year}`,
+    // Mùa cũ: xám đậm dần theo năm (trung tính, không tranh màu); mùa hiện hành: đỏ đậm.
+    const PAST = ['#cbd5e1', '#94a3b8', '#64748b'];
+    const past = shown.filter((s) => !s.is_current);
+    const datasets = shown.map((s) => ({
+        label: `Tết ${s.year}${s.coverage === 'partial' ? ' (thiếu đầu mùa)' : ''}`,
         data: s.points.map((p) => p.cum),
-        borderColor: colors[i] || '#3b82f6',
+        borderColor: s.is_current ? '#dc2626' : PAST[PAST.length - past.length + past.indexOf(s)] || '#94a3b8',
+        borderDash: s.coverage === 'partial' ? [6, 4] : [],
         backgroundColor: 'transparent',
         borderWidth: s.is_current ? 3 : 1.5,
-        tension: 0.25, pointRadius: 0,
+        tension: 0.25, pointRadius: 0, spanGaps: false,
     }));
     charts.add(new Chart(el, {
         type: 'line',
         data: { labels: offsets.map((o) => `D${o}`), datasets },
         options: {
             responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } }, tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${formatVNDShort(ctx.parsed.y)}` } } },
+            interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+                tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y == null ? '—' : formatVNDShort(ctx.parsed.y)}` } } },
             scales: { y: { ticks: { callback: (v) => formatVNDShort(v) } } },
         },
     }));

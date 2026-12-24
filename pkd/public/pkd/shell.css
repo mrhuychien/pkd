@@ -1078,3 +1078,10 @@
    resize theo container. */
 .kd-grid-2 > *, .kd-kpi-grid > *, .kd-dashboard-grid > *, .kd-stat-grid > *, .kd-mini-grid > * { min-width: 0; }
 .kd-chart-wrap { min-width: 0; }
+
+/* ─── Tab Tết: khung thông báo minh bạch dữ liệu ─────────────────────────── */
+.kd-tet-note { background: var(--kd-surface); border: 1px solid var(--kd-border); border-left: 4px solid var(--kd-primary);
+    border-radius: var(--kd-radius-sm); padding: 10px 12px; margin-bottom: 10px; font-size: .86rem; line-height: 1.5;
+    color: var(--kd-text); }
+.kd-tet-note-warn { border-left-color: var(--kd-warning); background: #fffbeb; }
+.kd-tet-note .kd-btn-sm { margin-left: 6px; }
