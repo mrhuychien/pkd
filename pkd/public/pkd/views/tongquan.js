@@ -4,7 +4,7 @@ import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
 import { showToast } from '../components/toast.js';
 import { pagedTable } from '../components/data-table.js';
-import { loadChartLib, chartRegistry, CH_COLORS } from '../components/chart.js';
+import { loadChartLib, chartRegistry, CH_COLORS, TOP10 } from '../components/chart.js';
 import { renderGovernance } from '../components/governance.js';
 import { renderVnMap } from '../components/vn-map.js';
 
@@ -12,8 +12,6 @@ const charts = chartRegistry();
 const bcCharts = chartRegistry();   // chart của section Kinh doanh chung (re-render riêng)
 const govCharts = chartRegistry();  // chart của section Giám sát (re-render riêng)
 
-// Palette top-10 (đã validate CVD; donut luôn kèm bảng giá trị làm secondary encoding).
-const TOP10 = ['#3b82f6', '#f59e0b', '#10b981', '#ef4444', '#06b6d4', '#ec4899', '#84cc16', '#8b5cf6', '#f97316', '#0d9488'];
 
 const trieu = (v) => formatNumber((v || 0) / 1e6);   // hiển thị triệu đồng như Grafana
 

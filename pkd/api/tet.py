@@ -20,8 +20,8 @@ import math
 import frappe
 from frappe.utils import add_days, cint, flt, getdate, nowdate
 
-from pkd.api._metrics import active_customers, customers_in_groups
-from pkd.api.report import BC_FILTERS, _group_filter_sql
+from pkd.api._metrics import active_customers, customer_names, customers_in_groups
+from pkd.api.report import BC_CHANNELS, BC_FILTERS, _fiscal_years, _group_filter_sql
 from pkd.api.utils import (
 	_guard,
 	channel_map,
@@ -31,9 +31,24 @@ from pkd.api.utils import (
 	pct,
 	tet_date,
 	tet_dates_map,
+	tet_item_groups,
 )
 
 WINDOW_MIN, WINDOW_MAX = 14, 200
+# Nền so sánh dưới mức này coi như chưa có (vài hoá đơn lẻ → tăng trưởng hàng chục nghìn %).
+MIN_BASE_VND = 1_000_000
+
+
+def season_period(td, fys) -> tuple:
+	"""(từ ngày, đến ngày, tên FY) của mùa = NĂM TÀI CHÍNH chứa mùng 1 `td`.
+
+	Rộng hơn cửa sổ D-N vì hàng Tết trả về SAU Tết vẫn thuộc mùa đó. FY phải bao được
+	mùa bán (≥120 ngày trước Tết); không có FY như vậy → 01/05 năm trước – 30/04."""
+	for f in fys:
+		s, e = getdate(f["year_start_date"]), getdate(f["year_end_date"])
+		if s <= add_days(td, -120) and td <= e:
+			return s, e, f["name"]
+	return getdate(f"{td.year - 1}-05-01"), getdate(f"{td.year}-04-30"), None
 
 
 def _season_cumulative(td, n, chf, chparams, item_group) -> dict:
@@ -66,12 +81,23 @@ def _season_cumulative(td, n, chf, chparams, item_group) -> dict:
 
 
 def _data_start():
-	"""Ngày hoá đơn bán sớm nhất trong hệ thống (loại opening) — None nếu chưa có."""
-	v = frappe.db.sql(
-		"SELECT MIN(posting_date) FROM `tabSales Invoice` "
-		"WHERE docstatus = 1 AND IFNULL(is_opening, 'No') != 'Yes'"
-	)[0][0]
-	return getdate(v) if v else None
+	"""Ngày hệ thống bắt đầu có dữ liệu ĐỀU (loại opening) — None nếu chưa có hoá đơn.
+
+	Không lấy MIN(posting_date): vài hoá đơn lẻ nhập trước khi vận hành sẽ làm mùa trước
+	bị coi là "đủ dữ liệu". Lấy tháng đầu tiên có số HĐ ≥ 10% tháng đông thứ ba."""
+	rows = frappe.db.sql(
+		"""
+		SELECT YEAR(posting_date) AS y, MONTH(posting_date) AS m, MIN(posting_date) AS d, COUNT(*) AS n
+		FROM `tabSales Invoice`
+		WHERE docstatus = 1 AND IFNULL(is_opening, 'No') != 'Yes'
+		GROUP BY y, m ORDER BY y, m
+		""",
+		as_dict=True,
+	)
+	if not rows:
+		return None
+	ref = sorted((r.n for r in rows), reverse=True)[:3][-1]
+	return next(getdate(r.d) for r in rows if r.n >= ref * 0.1)
 
 
 def _season_coverage(data_start, td, n) -> str:
@@ -104,7 +130,8 @@ def _sold_before_window(cur_tet, n, prev_tet, chf, chparams, item_group):
 		params,
 		as_dict=True,
 	)
-	rows = [r for r in rows if (r.ig == item_group if item_group else is_tet_group(r.ig))]
+	igs = tet_item_groups()
+	rows = [r for r in rows if (r.ig == item_group if item_group else (r.ig in igs or is_tet_group(r.ig)))]
 	amt = sum(flt(r.amt) for r in rows)
 	if amt <= 0:
 		return None
@@ -122,11 +149,12 @@ def _sold_before_window(cur_tet, n, prev_tet, chf, chparams, item_group):
 	}
 
 
-def _pick_current_year(today, n, dates):
-	"""Mùa hiện hành = mùa có cửa sổ chứa hôm nay; else mùa sắp tới. `dates` = tet_dates_map()."""
-	for y, dstr in dates.items():
-		td = getdate(dstr)
-		if add_days(td, -n) <= today <= td:
+def pick_current_year(today, dates, fys) -> int:
+	"""Mùa mặc định = Tết của năm tài chính đang chạy → sau mùng 1 vẫn ở mùa vừa xong để theo
+	dõi hàng trả về, sang năm tài chính mới tự chuyển mùa. Ngoài bảng ngày → mùa sắp tới."""
+	for y in sorted(dates):
+		s, e, _name = season_period(getdate(dates[y]), fys)
+		if s <= today <= e:
 			return y
 	upcoming = sorted(getdate(d) for d in dates.values() if getdate(d) >= today)
 	return upcoming[0].year if upcoming else max(dates)
@@ -146,7 +174,7 @@ def get_tet_dashboard(tet_year=None, channel=None, item_group=None, window=None)
 	item_group = item_group or None
 
 	dates = tet_dates_map()  # ngày Tết: BC Settings (nguồn duy nhất) → dự phòng TET_DATES
-	cur_year = int(tet_year) if tet_year else _pick_current_year(today, n, dates)
+	cur_year = int(tet_year) if tet_year else pick_current_year(today, dates, _fiscal_years())
 	cur_tet = tet_date(cur_year, dates)
 	if not cur_tet:
 		return {"available": False, "message": f"Chưa có mốc Tết cho năm {cur_year}."}
@@ -189,6 +217,8 @@ def get_tet_dashboard(tet_year=None, channel=None, item_group=None, window=None)
 	prev_cum_same = cum_by_year[prev_year].get(off_today) if has_prev else None
 	prev_full = cum_by_year[prev_year].get(0) if has_prev else None
 
+	if prev_cum_same is not None and prev_cum_same < MIN_BASE_VND:
+		prev_cum_same = None
 	vs_prev_pct = pct(cur_cum, prev_cum_same) if prev_cum_same else None
 	# Ước cả mùa (thô): cur_cum / prev_cum_same × prev_full.
 	est_full = (cur_cum / prev_cum_same * prev_full) if (prev_cum_same and prev_full) else None
@@ -222,6 +252,10 @@ def get_tet_dashboard(tet_year=None, channel=None, item_group=None, window=None)
 			cur_tet, n, tet_date(prev_year, dates), chf, chparams, item_group),
 	}
 
+	# Tích luỹ mọi loại hàng theo khách (mặc định NPP) — so cùng mốc D-N mùa trước.
+	result["accum"] = _accum(
+		channel or "npp", cmap, cur_tet, tet_date(prev_year, dates), n, off_today, phase, prev_cov)
+
 	# Coverage NPP (nếu áp vào NPP hoặc toàn phòng).
 	if channel in (None, "npp"):
 		result["coverage_npp"] = _coverage(groups_of("npp"), cur_tet, prev_year, n, off_today, dates)
@@ -230,6 +264,48 @@ def get_tet_dashboard(tet_year=None, channel=None, item_group=None, window=None)
 		result["mt_status"] = _mt_status(groups_of("mt"), cur_tet, n, today)
 
 	return result
+
+
+def _accum(channel, cmap, cur_tet, prev_tet, n, off_today, phase, prev_cov) -> dict:
+	"""Tích luỹ doanh số thực (MỌI loại hàng) từng khách trong cửa sổ, tới mốc D hôm nay."""
+	cs, ce = add_days(cur_tet, -n), add_days(cur_tet, off_today)
+	out = {"channel": channel, "label": dict(BC_CHANNELS)[channel], "from": str(cs), "to": str(ce),
+		"prev_from": None, "prev_to": None, "prev_coverage": prev_cov, "rows": [],
+		"total": {"cur": 0.0, "prev": 0.0, "growth_pct": None}}
+	if phase == "before_window":
+		return out
+	ps, pe = (add_days(prev_tet, -n), add_days(prev_tet, off_today)) if prev_tet else (None, None)
+	params: dict = {"cs": cs, "ce": ce, "ps": ps or cs, "pe": pe or cs}
+	chf = _group_filter_sql(channel, cmap, params)
+	rows = frappe.db.sql(
+		f"""
+		SELECT si.customer AS cust,
+		       COALESCE(SUM(CASE WHEN si.posting_date BETWEEN %(cs)s AND %(ce)s THEN si.net_total ELSE 0 END), 0) AS cur,
+		       COALESCE(SUM(CASE WHEN si.posting_date BETWEEN %(ps)s AND %(pe)s THEN si.net_total ELSE 0 END), 0) AS prev
+		FROM `tabSales Invoice` si
+		WHERE si.docstatus = 1 AND IFNULL(si.is_opening, 'No') != 'Yes'
+		  AND (si.posting_date BETWEEN %(cs)s AND %(ce)s OR si.posting_date BETWEEN %(ps)s AND %(pe)s){chf}
+		GROUP BY si.customer
+		""",
+		params,
+		as_dict=True,
+	)
+
+	def growth(cur, prev):
+		if not prev_tet or prev_cov != "full" or prev < MIN_BASE_VND:
+			return None
+		return round((cur - prev) / prev * 100, 1)
+
+	names = customer_names([r.cust for r in rows])
+	for r in rows:
+		cur, prev = flt(r.cur), flt(r.prev) if prev_tet else 0.0
+		out["rows"].append({"customer": r.cust, "customer_name": names.get(r.cust) or r.cust,
+			"route": f"/khach/{r.cust}", "cur": cur, "prev": prev, "growth_pct": growth(cur, prev)})
+	out["rows"].sort(key=lambda x: x["cur"], reverse=True)
+	tc, tp = sum(x["cur"] for x in out["rows"]), sum(x["prev"] for x in out["rows"])
+	out["total"] = {"cur": tc, "prev": tp, "growth_pct": growth(tc, tp)}
+	out["prev_from"], out["prev_to"] = (str(ps), str(pe)) if prev_tet else (None, None)
+	return out
 
 
 def _coverage(npp_groups, cur_tet, prev_year, n, off_today, dates=None):

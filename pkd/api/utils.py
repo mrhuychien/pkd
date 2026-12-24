@@ -229,6 +229,13 @@ def is_tet_group(name) -> bool:
 	return "tết" in unicodedata.normalize("NFC", name or "").lower()
 
 
+def tet_item_groups() -> set:
+	"""Item Group HÀNG TẾT = nhóm có "tết" trong tên + MỌI nhóm con của nó (lft/rgt)."""
+	rows = frappe.get_all("Item Group", fields=["name", "lft", "rgt"])
+	roots = [(r.lft, r.rgt) for r in rows if is_tet_group(r.name)]
+	return {r.name for r in rows if any(lo <= r.lft and r.rgt <= hi for lo, hi in roots)}
+
+
 def tet_dates_map() -> dict:
 	"""{năm: 'YYYY-MM-DD'}: BC Settings đè TỪNG NĂM lên TET_DATES (dự phòng khi bc chưa cài / năm chưa khai)."""
 	return {**TET_DATES, **_bc_tet_dates()}

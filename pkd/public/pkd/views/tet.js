@@ -1,6 +1,8 @@
-// Tab "Tết" — luỹ kế doanh số theo mốc D-N trước mùng 1 (so mùa công bằng khi Tết nhảy
-// tháng). Nguồn: pkd.api.tet.get_tet_dashboard. Minh bạch dữ liệu: cửa sổ đang tính, mùa
-// nào chưa có dữ liệu, hàng Tết đã bán TRƯỚC cửa sổ (kèm nút mở rộng cửa sổ 1 chạm).
+// Tab "Tết" gồm 2 phần:
+// 1) Kinh doanh Tết (port Grafana) — hàng Tết trong NĂM TÀI CHÍNH chứa mùng 1:
+//    pkd.api.tet_business.get_tet_business → components/tet-business.js
+// 2) Nhịp mùa theo mốc D-N — luỹ kế trong CỬA SỔ N ngày trước mùng 1 (so mùa công bằng khi
+//    Tết nhảy tháng) + tích luỹ mọi loại hàng: pkd.api.tet.get_tet_dashboard
 
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
@@ -9,15 +11,17 @@ import { banner } from '../components/banner.js';
 import { emptyState } from '../components/empty-state.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
+import { renderTetBusiness } from '../components/tet-business.js';
 
-const charts = chartRegistry();
+const charts = chartRegistry();      // phần nhịp D-N
+const bizCharts = chartRegistry();   // phần Kinh doanh Tết
 const WINDOWS = [30, 45, 60, 90, 120, 150, 180];
-let _itemGroups = [];
 let _seq = 0;
+let _bizSeq = 0;
 
 export async function render({ container }) {
     container.innerHTML = html`
-        ${banner({ title: '🧧 Theo dõi Tết', subtitle: 'Luỹ kế theo mốc D-N (so mùa công bằng khi Tết nhảy tháng)' })}
+        ${banner({ title: '🧧 Kinh doanh Tết', subtitle: 'Doanh số hàng Tết theo kênh, khách, sản phẩm và nhịp mùa so mốc D-N' })}
         <div class="kd-card">
             <div class="kd-filter-bar">
                 <label>Mùa <select id="kd-tet-year"><option value="">Mùa hiện hành</option></select></label>
@@ -25,19 +29,24 @@ export async function render({ container }) {
                     <option value="">Tất cả</option><option value="npp">NPP</option><option value="mt">MT</option>
                     <option value="dulich">Du lịch</option><option value="showroom">Showroom</option><option value="khac">Khác</option>
                 </select></label>
-                <label>Nhóm hàng <select id="kd-tet-ig"><option value="">Tất cả</option></select></label>
-                <label>Cửa sổ <select id="kd-tet-window"><option value="">Mặc định</option></select></label>
                 <button class="kd-btn-sm" id="kd-tet-run" type="button"><i class="fas fa-rotate"></i> Làm mới</button>
             </div>
         </div>
-        <div id="kd-tet-body" class="kd-mt-3"><div class="kd-skeleton" style="height:360px;"></div></div>
+        <div id="kd-tb-body" class="kd-mt-3"><div class="kd-skeleton" style="height:360px;"></div></div>
+
+        <div class="kd-flex kd-items-center kd-justify-between kd-mt-3" style="flex-wrap:wrap;gap:8px;">
+            <h3 class="kd-font-bold">📈 Nhịp mùa Tết theo mốc D-N</h3>
+            <div class="kd-filter-bar">
+                <label>Nhóm hàng <select id="kd-tet-ig"><option value="">Tất cả</option></select></label>
+                <label>Cửa sổ <select id="kd-tet-window"><option value="">Mặc định</option></select></label>
+            </div>
+        </div>
+        <div id="kd-tet-body" class="kd-mt-2"><div class="kd-skeleton" style="height:360px;"></div></div>
     `;
-    try { _itemGroups = (await api.cached.itemGroups()) || []; } catch (e) { _itemGroups = []; }
-    const igSel = document.getElementById('kd-tet-ig');
-    _itemGroups.forEach((g) => { const o = document.createElement('option'); o.value = g.name; o.textContent = g.name; igSel.appendChild(o); });
-    ['kd-tet-year', 'kd-tet-channel', 'kd-tet-ig', 'kd-tet-window'].forEach((id) =>
-        document.getElementById(id).addEventListener('change', load));
-    document.getElementById('kd-tet-run').addEventListener('click', load);
+    const loadAll = () => Promise.all([loadBusiness(), load()]);
+    ['kd-tet-year', 'kd-tet-channel'].forEach((id) => document.getElementById(id).addEventListener('change', loadAll));
+    ['kd-tet-ig', 'kd-tet-window'].forEach((id) => document.getElementById(id).addEventListener('change', load));
+    document.getElementById('kd-tet-run').addEventListener('click', loadAll);
     // Nút "Mở rộng cửa sổ" trong cảnh báo (delegation trên body — node sống suốt view).
     document.getElementById('kd-tet-body').addEventListener('click', (e) => {
         const b = e.target.closest('[data-tet-window]');
@@ -45,7 +54,15 @@ export async function render({ container }) {
         setWindow(Number(b.getAttribute('data-tet-window')));
         load();
     });
-    await load();
+    fillItemGroups();   // không chặn số liệu
+    await loadAll();
+}
+
+async function fillItemGroups() {
+    let groups = [];
+    try { groups = (await api.cached.itemGroups()) || []; } catch { return; }   // thiếu quyền đọc → bỏ bộ lọc
+    const sel = document.getElementById('kd-tet-ig');
+    groups.forEach((g) => sel?.add(new Option(g.name, g.name)));
 }
 
 function setWindow(n) {
@@ -72,6 +89,25 @@ function syncSelects(d) {
         [...new Set([...WINDOWS, def])].sort((a, b) => a - b).forEach((n) => {
             const o = document.createElement('option'); o.value = String(n); o.textContent = `${n} ngày${n === def ? ' · mặc định' : ''}`; wSel.appendChild(o);
         });
+    }
+}
+
+async function loadBusiness() {
+    const body = document.getElementById('kd-tb-body');
+    if (!body) return;
+    const seq = ++_bizSeq;
+    const tet_year = document.getElementById('kd-tet-year').value || null;
+    const channel = document.getElementById('kd-tet-channel').value || null;
+    bizCharts.destroy();   // destroy TRƯỚC khi skeleton detach canvas
+    body.innerHTML = '<div class="kd-skeleton" style="height:360px;"></div>';
+    try {
+        const d = await api.getTetBusiness({ tet_year, channel });
+        if (seq !== _bizSeq) return;
+        if (!d.available) { body.innerHTML = emptyState({ icon: '🧧', title: 'Chưa có mốc Tết', message: d.message || '' }); return; }
+        await renderTetBusiness(body, d, bizCharts);
+    } catch (err) {
+        if (seq !== _bizSeq) return;
+        body.innerHTML = emptyState({ icon: '⚠️', title: 'Không tải được số liệu kinh doanh Tết', message: err.message });
     }
 }
 
@@ -119,7 +155,7 @@ function noticeHtml(d) {
     const missing = (d.series || []).filter((s) => s.coverage === 'none').map((s) => s.year);
     const partial = (d.series || []).filter((s) => s.coverage === 'partial').map((s) => s.year);
     if (missing.length || partial.length) {
-        out.push(`<div class="kd-tet-note">ℹ️ Hệ thống có hoá đơn từ <b>${formatDate(d.data_start)}</b>
+        out.push(`<div class="kd-tet-note">ℹ️ Hệ thống có dữ liệu đều từ <b>${formatDate(d.data_start)}</b>
             ${missing.length ? ` → mùa ${missing.map((y) => 'Tết ' + y).join(', ')} <b>chưa có dữ liệu</b> (không vẽ, không đem so).` : ''}
             ${partial.length ? ` Mùa ${partial.map((y) => 'Tết ' + y).join(', ')} chỉ có <b>một phần</b> cửa sổ (nét đứt).` : ''}</div>`);
     }
@@ -158,6 +194,8 @@ function renderBody(body, d) {
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Doanh số luỹ kế theo mốc D-N</h3>
             <div id="kd-tet-chart-box"><div class="kd-chart-wrap"><canvas id="kd-tet-chart"></canvas></div></div></div>
 
+        ${accumHtml(d)}
+
         ${mt ? `<div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Chuỗi MT trong cửa sổ Tết — đã đơn ${mt.ordered_count} · chưa ${mt.pending_count}</h3>
             <h4 class="kd-font-bold kd-text-sm kd-mt-2">Chưa có đơn (${mt.pending_count})</h4>
             ${(mt.pending || []).length ? pagedTable({
@@ -165,6 +203,24 @@ function renderBody(body, d) {
                 rows: mt.pending,
             }) : '<div class="kd-text-sm kd-text-muted">Mọi chuỗi đã có đơn ✓</div>'}</div>` : ''}
     `;
+}
+
+// Tích luỹ MỌI loại hàng trong cửa sổ, từng khách, so cùng mốc D-N mùa trước.
+function accumHtml(d) {
+    const a = d.accum;
+    if (!a) return '';
+    const grow = (v) => (v == null ? '—' : `<b style="color:var(--kd-${v >= 0 ? 'success' : 'danger'});">${v >= 0 ? '▲' : '▼'} ${formatNumber(Math.abs(v))}%</b>`);
+    return html`<div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Tích luỹ doanh số Tết — ${escapeHtml(a.label)} (tất cả loại hàng)</h3>
+        <div class="kd-text-sm kd-text-muted kd-mb-2">Thực bán từ ${formatDate(a.from)} đến ${formatDate(a.to)}${a.prev_from ? ` · năm trước cùng mốc: ${formatDate(a.prev_from)} → ${formatDate(a.prev_to)}` : ''}${a.prev_coverage !== 'full' ? ' (năm trước chưa đủ dữ liệu nên không tính tăng trưởng)' : ''}</div>
+        ${pagedTable({
+            columns: [
+                { key: 'customer_name', label: 'Khách hàng', render: (r) => (r.customer ? `<a href="#${escapeHtml(r.route)}" class="kd-link">${escapeHtml(r.customer_name)}</a>` : 'TỔNG') },
+                { key: 'cur', label: 'Năm nay', num: true, render: (r) => `<b>${formatNumber(r.cur)}</b>` },
+                { key: 'prev', label: 'Năm trước', num: true, render: (r) => formatNumber(r.prev) },
+                { key: 'growth_pct', label: 'Tăng trưởng', num: true, render: (r) => grow(r.growth_pct) },
+            ],
+            rows: a.rows, foot: a.total, emptyMessage: 'Chưa có doanh số trong cửa sổ',
+        })}</div>`;
 }
 
 async function renderChart(d) {

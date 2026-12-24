@@ -70,7 +70,7 @@ const TITLES = {
     '/dulich'   : 'Kênh Du lịch',
     '/them'     : 'Thêm',
     '/trungbay' : 'Trưng bày',
-    '/tet'      : 'Theo dõi Tết',
+    '/tet'      : 'Kinh doanh Tết',
     '/chitieu'  : 'Chỉ tiêu',
     '/khampha'  : 'Khám phá',
     '/khach'    : 'Chi tiết khách',

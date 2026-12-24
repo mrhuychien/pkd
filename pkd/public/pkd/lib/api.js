@@ -91,6 +91,7 @@ export const admin = {
 // P2
 export const getDisplaySummary   = ()          => call('pkd.api.display.get_display_summary');
 export const getTetDashboard     = (args)      => call('pkd.api.tet.get_tet_dashboard', args || {});
+export const getTetBusiness      = (args)      => call('pkd.api.tet_business.get_tet_business', args || {});
 export const getCustomerDetail   = (customer)  => call('pkd.api.customer.get_customer_detail', { customer });
 
 // ─── Cached variants (dashboard nhịp ngày → TTL ngắn) ──────────────────────

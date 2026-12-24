@@ -4,30 +4,33 @@ import { emptyState } from './empty-state.js';
 
 /**
  * @param {object} opts
- * @param {Array<{key, label, render?}>} opts.columns
+ * @param {Array<{key, label, render?, num?}>} opts.columns   num → canh phải, chữ số đều cột
  * @param {Array<object>}                opts.rows
  * @param {function?}                    opts.onRowClick
  * @param {string?}                      opts.emptyMessage
+ * @param {object?}                      opts.foot   1 dòng TỔNG (cùng render với cột) ở chân bảng
  */
-export function dataTable({ columns, rows, onRowClick, emptyMessage = 'Không có dữ liệu', rowStyle = null }) {
+export function dataTable({ columns, rows, onRowClick, emptyMessage = 'Không có dữ liệu', rowStyle = null, foot = null }) {
     if (!rows || rows.length === 0) {
         return emptyState({ icon: '📭', title: emptyMessage });
     }
+    const num = (c) => (c.num ? ' class="kd-num"' : '');
     const renderCell = (col, row) => col.render ? col.render(row) : escapeHtml(row[col.key] ?? '');
     const clickable  = onRowClick ? 'kd-table-row-clickable' : '';
     // rowStyle(row) → chuỗi inline-style (đã kiểm soát, không phải dữ liệu người dùng).
     return html`
         <table class="kd-table">
             <thead>
-                <tr>${columns.map((c) => html`<th>${escapeHtml(c.label)}</th>`).join('')}</tr>
+                <tr>${columns.map((c) => html`<th${num(c)}>${escapeHtml(c.label)}</th>`).join('')}</tr>
             </thead>
             <tbody>
                 ${rows.map((row, i) => html`
                     <tr class="${clickable}" data-row-index="${i}"${rowStyle ? ` style="${rowStyle(row)}"` : ''}>
-                        ${columns.map((c) => html`<td data-label="${escapeHtml(c.label)}">${renderCell(c, row)}</td>`).join('')}
+                        ${columns.map((c) => html`<td data-label="${escapeHtml(c.label)}"${num(c)}>${renderCell(c, row)}</td>`).join('')}
                     </tr>
                 `).join('')}
             </tbody>
+            ${foot ? html`<tfoot><tr class="kd-table-foot">${columns.map((c) => html`<td data-label="${escapeHtml(c.label)}"${num(c)}>${renderCell(c, foot)}</td>`).join('')}</tr></tfoot>` : ''}
         </table>
     `;
 }
@@ -106,13 +109,13 @@ export function paged({ rows, render, pageSize = 10, onDraw = null }) {
 }
 
 /** dataTable có phân trang sẵn (10 dòng/trang). Cùng tham số dataTable + pageSize. */
-export function pagedTable({ columns, rows, emptyMessage = 'Không có dữ liệu', pageSize = 10, onDraw = null, rowStyle = null }) {
+export function pagedTable({ columns, rows, emptyMessage = 'Không có dữ liệu', pageSize = 10, onDraw = null, rowStyle = null, foot = null }) {
     if (!rows || rows.length === 0) {
         return emptyState({ icon: '📭', title: emptyMessage });
     }
     return paged({
         rows, pageSize, onDraw,
-        render: (slice) => dataTable({ columns, rows: slice, emptyMessage, rowStyle }),
+        render: (slice) => dataTable({ columns, rows: slice, emptyMessage, rowStyle, foot }),
     });
 }
 
