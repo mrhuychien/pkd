@@ -6,6 +6,7 @@ import { formatNumber, formatVNDShort, formatDate, escapeHtml } from '../lib/for
 import { emptyState } from './empty-state.js';
 import { pagedTable } from './data-table.js';
 import { loadChartLib, CH_COLORS, TOP10, barValueLabels } from './chart.js';
+import { customerName, gapMonths, insideOld, monthList, oldItemTag, oldTagNote, sourceNote } from './old-figures.js';
 
 const REST_COLOR = '#cbd5e1';
 const NGANH_COLORS = { 'Hàng Tết': '#7c3aed', 'Hàng truyền thống': '#f59e0b' };
@@ -14,6 +15,8 @@ const pct = (v, d = 2) => (v == null ? '—' : `${v.toFixed(d)}%`);
 const dot = (c) => `<span class="kd-dd-dot" style="background:${c};"></span>`;
 const link = (r, text) => `<a href="#${escapeHtml(r.route)}" class="kd-link">${escapeHtml(text)}</a>`;
 const shareOf = (v, total) => (total ? v / total * 100 : null);
+const code = (p) => (p.old_only ? p.item_name : p.item_code);   // mã của hệ thống cũ không còn dùng: gọi bằng tên như ở Tổng quan
+const count = (v) => (v == null ? '—' : formatNumber(v));   // null: có tháng ở hệ thống cũ nên không tách / không đếm được
 
 /** Donut + danh sách giá trị bên cạnh (danh sách chính là chú giải). slices: [{label, value, color, share, href?}] */
 function donutCard(id, title, slices, { note = '', fmt = formatNumber } = {}) {
@@ -21,14 +24,14 @@ function donutCard(id, title, slices, { note = '', fmt = formatNumber } = {}) {
         ${slices.length ? html`<div class="kd-donut">
             <div class="kd-donut-chart"><canvas id="${id}"></canvas></div>
             <div class="kd-donut-list">${slices.map((s) => html`<div class="kd-donut-row">
-                <span class="kd-donut-name">${dot(s.color)}${s.href ? link({ route: s.href }, s.label) : escapeHtml(s.label)}${s.sub ? ` <span class="kd-text-muted">${escapeHtml(s.sub)}</span>` : ''}</span>
+                <span class="kd-donut-name">${dot(s.color)}${s.old ? customerName(s.label, null, true) : s.href ? link({ route: s.href }, s.label) : escapeHtml(s.label)}${s.sub ? ` <span class="kd-text-muted">${escapeHtml(s.sub)}</span>` : ''}${s.tag || ''}</span>
                 <b>${fmt(s.value)}</b><span class="kd-text-muted">${pct(s.share, 1)}</span></div>`).join('')}</div>
         </div>` : emptyState({ icon: '📭', title: 'Chưa có số liệu hàng Tết' })}
         ${note ? `<div class="kd-text-sm kd-text-muted kd-mt-2">${note}</div>` : ''}</div>`;
 }
 
 const customerSlices = (t) => [
-    ...(t.rows || []).map((r, i) => ({ label: r.label, value: r.net, color: TOP10[i], share: r.share_pct, href: r.route })),
+    ...(t.rows || []).map((r, i) => ({ label: r.label, value: r.net, color: TOP10[i], share: r.share_pct, href: r.route, old: !r.route })),
     ...(t.rest && t.rest.count ? [{ label: `Còn lại (${formatNumber(t.rest.count)} khách)`, value: t.rest.net, color: REST_COLOR, share: t.rest.share_pct }] : []),
 ];
 
@@ -38,7 +41,7 @@ function productSlices(products) {
     const rest = rows.slice(10);
     const restNet = rest.reduce((s, p) => s + p.net, 0);
     return [
-        ...rows.slice(0, 10).map((p, i) => ({ label: p.item_code, sub: p.item_name, value: p.net, color: TOP10[i], share: shareOf(p.net, total) })),
+        ...rows.slice(0, 10).map((p, i) => ({ label: code(p), sub: p.old_only ? '' : p.item_name, tag: oldItemTag(p), value: p.net, color: TOP10[i], share: shareOf(p.net, total) })),
         ...(rest.length ? [{ label: `Còn lại (${formatNumber(rest.length)} mã)`, value: restNet, color: REST_COLOR, share: shareOf(restNet, total) }] : []),
     ];
 }
@@ -54,17 +57,20 @@ function channelPanel(c) {
 
 function customerTable(t, d) {
     const n = (v) => formatNumber(v || 0);
+    // Khách cũ chưa nối: mùa đang xem ở ERPNext thì chưa biết họ mua bao nhiêu (có thể dưới tên khác), không phải 0.
+    const cur = (r, text) => (r.old_only && !d.history.cur ? '—' : text);
+    const prev = (v) => (d.history && d.prev?.coverage === 'none' ? '—' : n(v));   // không hệ thống nào có số mùa trước
     const y = d.tet_year;
-    return html`<div class="kd-card kd-mt-2"><h3 class="kd-font-bold kd-mb-2">Tình hình nhập hàng Tết — ${escapeHtml(t.label)}</h3>
+    return html`<div class="kd-card kd-mt-2${d.history ? ' kd-old-fit' : ''}"><h3 class="kd-font-bold kd-mb-2">Tình hình nhập hàng Tết — ${escapeHtml(t.label)}</h3>
         ${pagedTable({
             columns: [
-                { key: 'customer_name', label: 'Khách hàng', render: (r) => (r.customer ? link(r, r.customer_name) : 'TỔNG') },
-                { key: 'prev_net', label: 'Năm trước', num: true, render: (r) => n(r.prev_net) },
-                { key: 'prev_target', label: `Năm trước +${d.target_growth_pct}%`, num: true, render: (r) => n(r.prev_target) },
-                { key: 'prev_gross', label: 'Năm trước đi', num: true, render: (r) => n(r.prev_gross) },
-                { key: 'net', label: `Năm nay (Tết ${y})`, num: true, render: (r) => `<b>${n(r.net)}</b>` },
-                { key: 'gross', label: 'Tổng nhập', num: true, render: (r) => n(r.gross) },
-                { key: 'returns', label: 'Tổng trả', num: true, render: (r) => (r.returns ? `<span style="color:var(--kd-danger);">${n(-r.returns)}</span>` : '0') },
+                { key: 'customer_name', label: 'Khách hàng', render: (r) => (r.customer ? customerName(r.customer_name, r.route, r.old_only) : 'TỔNG') },
+                { key: 'prev_net', label: 'Năm trước', num: true, render: (r) => prev(r.prev_net) },
+                { key: 'prev_target', label: `Năm trước +${d.target_growth_pct}%`, num: true, render: (r) => prev(r.prev_target) },
+                { key: 'prev_gross', label: 'Năm trước đi', num: true, render: (r) => prev(r.prev_gross) },
+                { key: 'net', label: `Năm nay (Tết${d.history ? '\u00a0' : ' '}${y})`, num: true, render: (r) => cur(r, `<b>${n(r.net)}</b>`) },
+                { key: 'gross', label: 'Tổng nhập', num: true, render: (r) => cur(r, n(r.gross)) },
+                { key: 'returns', label: 'Tổng trả', num: true, render: (r) => cur(r, r.returns ? `<span style="color:var(--kd-danger);">${n(-r.returns)}</span>` : '0') },
                 { key: 'return_rate_pct', label: '% trả', num: true, render: (r) => pct(r.return_rate_pct) },
                 { key: 'attain_pct', label: '% đạt mục tiêu', num: true, render: (r) => pct(r.attain_pct, 0) },
             ],
@@ -80,8 +86,14 @@ export function tetBusinessHtml(d) {
     const channels = (d.channels || []).filter((c) => c.tet.gross || c.tet.returns || c.normal.gross || c.normal.returns);
     const range = `${formatDate(p.start)} → ${formatDate(p.end)}`;
     const scope = p.fiscal_year ? `năm tài chính ${escapeHtml(p.fiscal_year)} (${range})` : `mùa Tết ${d.tet_year} (${range})`;
+    const gapCur = gapMonths(d.history, 'cur').map((m) => Number(m.replace('-', ''))), gapPrev = monthList(gapMonths(d.history, 'prev'));
     const prevNote = d.prev && d.prev.coverage !== 'full'
-        ? `<div class="kd-tet-note">ℹ️ Hệ thống chưa có đủ dữ liệu mùa Tết ${d.prev.tet_year}, nên các cột "Năm trước" chưa dùng để so sánh được và cột "% đạt mục tiêu" để trống.</div>` : '';
+        ? `<div class="kd-tet-note">ℹ️ ${gapPrev ? `Mùa Tết ${d.prev.tet_year} thiếu số ${gapPrev} (không hệ thống nào có đủ)` : `Hệ thống chưa có đủ dữ liệu mùa Tết ${d.prev.tet_year}`}, nên các cột "Năm trước" chưa dùng để so sánh được và cột "% đạt mục tiêu" để trống.</div>` : '';
+    // Số hàng Tết CẢ năm trước (chỉ khi năm đó đủ số), cùng đơn vị triệu với số lớn ngay trên. Gọi tên năm tài chính: mùa bán hàng
+    // Tết ngắn hơn, màn Lịch sử bán hàng có số riêng của mùa.
+    const pv = d.prev?.totals;
+    const before = (k) => (pv ? `<div>cả năm ${escapeHtml(d.prev.fiscal_year)}: ${k === 'return_rate_pct' ? pct(pv[k]) : trieu(pv[k])}</div>` : '');
+    const oldRows = (d.customer_tables || []).some((c) => c.rows.some((r) => r.old_only));
 
     return html`
         <div class="kd-text-sm kd-text-muted kd-mb-2">
@@ -90,17 +102,17 @@ export function tetBusinessHtml(d) {
         </div>
         <div class="kd-stat-grid">
             <div class="kd-stat-tile kd-stat-tet"><div class="kd-stat-label">Doanh số hàng Tết</div>
-                <div class="kd-stat-value">${trieu(t.gross)}</div><div class="kd-stat-sub">bán ra</div></div>
+                <div class="kd-stat-value">${trieu(t.gross)}</div><div class="kd-stat-sub">bán ra${before('gross')}</div></div>
             <div class="kd-stat-tile kd-stat-danger"><div class="kd-stat-label">Doanh số trả lại</div>
-                <div class="kd-stat-value">${trieu(t.returns)}</div><div class="kd-stat-sub">hàng Tết khách trả</div></div>
+                <div class="kd-stat-value">${trieu(t.returns)}</div><div class="kd-stat-sub">hàng Tết khách trả${before('returns')}</div></div>
             <div class="kd-stat-tile kd-stat-warning"><div class="kd-stat-label">Tỷ lệ trả về</div>
-                <div class="kd-stat-value">${pct(t.return_rate_pct)}</div><div class="kd-stat-sub">trả lại ÷ bán ra</div></div>
+                <div class="kd-stat-value">${pct(t.return_rate_pct)}</div><div class="kd-stat-sub">trả lại ÷ bán ra${before('return_rate_pct')}</div></div>
             <div class="kd-stat-tile kd-stat-success"><div class="kd-stat-label">Doanh số thực</div>
-                <div class="kd-stat-value">${trieu(t.net)}</div><div class="kd-stat-sub">bán ra − trả lại</div></div>
+                <div class="kd-stat-value">${trieu(t.net)}</div><div class="kd-stat-sub">bán ra − trả lại${before('net')}</div></div>
         </div>
-        <div class="kd-month-grid kd-tet-months kd-mt-2">${(d.months || []).map((m) => html`
+        <div class="kd-month-grid kd-tet-months${d.history ? ' kd-old-months' : ''} kd-mt-2">${(d.months || []).map((m) => html`
             <div class="kd-month-tile ${m.net > 0 ? 'tet' : (m.net < 0 ? 'danger' : 'muted')}">
-                <div class="kd-month-label">${escapeHtml(m.label)}</div><div class="kd-month-value">${trieu(m.net)}</div></div>`).join('')}</div>
+                <div class="kd-month-label">${escapeHtml(m.label)}</div><div class="kd-month-value">${!m.net && gapCur.includes(m.key) ? '—' : trieu(m.net)}</div></div>`).join('')}</div>
 
         <div class="kd-tet-split kd-mt-2">
             ${donutCard('kd-tb-kenh', 'Tỷ trọng doanh số Tết theo kênh', channelSlices(d))}
@@ -129,18 +141,19 @@ export function tetBusinessHtml(d) {
         <div class="kd-card kd-mt-2"><h3 class="kd-font-bold kd-mb-2">Số lượng theo mã hàng Tết (${formatNumber(products.length)} mã)</h3>
             ${pagedTable({
                 columns: [
-                    { key: 'item_code', label: 'Mã', render: (r) => `<b>${escapeHtml(r.item_code)}</b>` },
+                    { key: 'item_code', label: 'Mã', render: (r) => `<b>${escapeHtml(r.item_code)}</b>${oldItemTag(r)}` },
                     { key: 'item_name', label: 'Tên hàng' },
                     { key: 'uom', label: 'ĐVT' },
-                    { key: 'qty_out', label: 'SL bán', num: true, render: (r) => formatNumber(r.qty_out) },
-                    { key: 'qty_ret', label: 'SL trả', num: true, render: (r) => (r.qty_ret ? `<span style="color:var(--kd-danger);">${formatNumber(-r.qty_ret)}</span>` : '0') },
+                    { key: 'qty_out', label: 'SL bán', num: true, render: (r) => count(r.qty_out) },
+                    { key: 'qty_ret', label: 'SL trả', num: true, render: (r) => (r.qty_ret ? `<span style="color:var(--kd-danger);">${formatNumber(-r.qty_ret)}</span>` : count(r.qty_ret)) },
                     { key: 'qty', label: 'SL thực', num: true, render: (r) => `<b>${formatNumber(r.qty)}</b>` },
                     { key: 'net', label: 'Doanh số thực', num: true, render: (r) => formatNumber(r.net) },
-                    { key: 'customers', label: 'Số khách', num: true, render: (r) => formatNumber(r.customers) },
+                    { key: 'customers', label: 'Số khách', num: true, render: (r) => count(r.customers) },
                 ],
                 rows: products, emptyMessage: 'Chưa bán mã hàng Tết nào',
             })}
-            <div class="kd-text-sm kd-text-muted kd-mt-2">Số lượng quy về đơn vị tồn kho của từng mã.</div></div>
+            <div class="kd-text-sm kd-text-muted kd-mt-2">Số lượng quy về đơn vị tồn kho của từng mã.${
+                products.some((r) => r.qty_out === null) ? ' Số cũ chưa tách bán / trả, chưa đếm khách theo mã.' : ''}</div></div>
 
         ${prevNote ? `<div class="kd-mt-3">${prevNote}</div>` : ''}
         ${(d.customer_tables || []).map((c) => customerTable(c, d)).join('')}
@@ -158,7 +171,8 @@ export function tetBusinessHtml(d) {
                 ],
                 rows: d.outlets, emptyMessage: 'Chưa có điểm siêu thị nào nhập hàng Tết',
             })}
-            <div class="kd-text-sm kd-text-muted kd-mt-2">Điểm = địa chỉ giao hàng trên hoá đơn; hoá đơn thiếu địa chỉ gom vào dòng riêng.</div></div>` : ''}
+            <div class="kd-text-sm kd-text-muted kd-mt-2">Điểm = địa chỉ giao hàng trên hoá đơn; hoá đơn thiếu địa chỉ gom vào dòng riêng.</div></div>` : ''}${
+            sourceNote(d.history, !oldRows ? '' : insideOld(p, d.history) ? 'Nhãn “hệ thống cũ”: khách chưa nối với khách trên ERPNext.' : `${oldTagNote()} Không tính % đạt cho các khách này.`)}
     `;
 }
 
@@ -178,8 +192,9 @@ function nganhSlices(d) {
 /** Vẽ cả khối vào `body`. Caller giữ registry riêng và destroy() trước khi thay nội dung. */
 export async function renderTetBusiness(body, d, registry) {
     body.innerHTML = tetBusinessHtml(d);
+    const drawn = body.firstElementChild;
     const Chart = await loadChartLib();
-    if (!body.isConnected) return;
+    if (!drawn?.isConnected) return;   // đã vẽ mùa / kênh khác vào body, hay đã sang màn khác, trong lúc chờ thư viện
     const at = (id) => body.querySelector(`#${id}`);
 
     const donut = (id, slices) => {
@@ -226,7 +241,7 @@ export async function renderTetBusiness(body, d, registry) {
     const elq = at('kd-tb-qty');
     if (elq) registry.add(new Chart(elq, {
         type: 'bar',
-        data: { labels: q.map((r) => r.item_code), datasets: [{ data: q.map((r) => r.qty), backgroundColor: '#7c3aed', borderRadius: 4, maxBarThickness: 26 }] },
+        data: { labels: q.map(code), datasets: [{ data: q.map((r) => r.qty), backgroundColor: '#7c3aed', borderRadius: 4, maxBarThickness: 26 }] },
         options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false,
             plugins: { legend: { display: false }, tooltip: { callbacks: { title: (i) => q[i[0].dataIndex].item_name, label: (c) => `${formatNumber(c.parsed.x)} ${q[c.dataIndex].uom}` } } },
             scales: { x: { ticks: { callback: (v) => formatNumber(v) } }, y: { grid: { display: false } } } },

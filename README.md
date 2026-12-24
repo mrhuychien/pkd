@@ -46,6 +46,37 @@ bench --site <site> add-user-role <user1@rvhg> "Channel Manager"
 Cấu hình 3 kênh (Customer Group) trong **PKD Settings** (Desk › PKD Settings)
 trước khi dùng: Nhóm KH kênh NPP · MT · Du lịch.
 
+## Lịch sử bán hàng (số của hệ thống cũ)
+
+Doanh số trước khi dùng ERPNext (theo tháng × khách × mã hàng) nạp **một lần ở app `bc`** (`/bc#/nap-lich-su`, chỉ quản trị). `pkd` không giữ bản sao:
+đọc qua cổng `bc.api._ls_app` nên `/bc` và `/kd` luôn ra cùng con số. Đổi tháng mốc, nối tên khách, bật / tắt đều làm ở `bc`, có hiệu lực ngay ở `/kd`.
+
+- **Tab Lịch sử bán hàng** (`#/lichsu`, `pkd.api.history`): các năm tài chính, mùa Tết, khách, sản phẩm, tỉnh; lọc theo kênh. Xem được cả khi quản trị
+  tắt "Dùng trong báo cáo".
+- **Các báo cáo đang có**: năm trước, cùng kỳ và lịch sử của khách lấy thêm số hệ thống cũ. Tháng ≤ mốc = số cũ + hoá đơn ERPNext của tháng đó, tháng sau
+  mốc = chỉ hoá đơn.
+- **Ai xem được**: mọi người có vai `Sales Dashboard` (như các số khác của `/kd`). Ẩn mảng trong BC Settings chỉ áp cho cổng `/bc`.
+
+Luật hiển thị (server quyết, giao diện chỉ vẽ):
+
+1. Số cũ chỉ có theo tháng. Phần trăm chỉ tính giữa các tháng đã trọn, luôn ghi kèm nhãn ("hết T11") và cặp số đem so.
+2. Số chia theo ngày của một tháng cũ là số ước: ghi "≈", không phần trăm.
+3. Tháng không hệ thống nào đủ số (`gap`) → "—" kèm lý do, không phải 0%.
+4. Số hoá đơn và số khách theo mã không có trong số cũ; "thùng" của hai hệ thống đếm khác nhau nên chỉ so tiền. Chỗ nào chỉ tính hoá đơn trên ERPNext
+   (thùng, siêu thị, Khám phá…) thì màn đó ghi rõ.
+5. Khách cũ chưa nối với khách trên ERPNext mang nhãn "hệ thống cũ", không có link, chỉ có phần trăm khi cả hai kỳ còn trong hệ thống cũ (sang ERPNext
+   họ có thể mua dưới tên khác; số 0 từ đó là chưa biết, ghi "—"). Khoá `ls:…` của họ đổi sau mỗi lần nạp: không lưu, không đưa vào URL.
+6. Hàng Tết của số cũ: mã đã nối theo đúng quy ước của `/kd` (mọi nhóm hàng có chữ "Tết" và nhóm con của nó), không theo một nhóm ghi trong BC
+   Settings; mã chưa nối theo loại hàng đã chọn cho nhóm hàng cũ của nó ở trang nạp của `bc`.
+7. Lần mua đầu / cuối của khách tính cả hệ thống cũ. "Mua lại" = nghỉ quá ngưỡng "Mất" rồi có hoá đơn BÁN trên ERPNext; trả hàng cũ và hoá đơn đầu kỳ
+   không tính. 180 ngày gần nhất còn chạm tháng của số cũ thì chưa xếp khách vào "Tăng trưởng" / "Suy giảm".
+
+Phía code: mọi hàm báo cáo nhận `hist` (giao diện gửi `hist=1`) và chạy trong `with_history()` của `pkd/api/_history.py`, nơi duy nhất nói chuyện với `bc`. Site
+chưa cài `bc`, `bc` bản cũ, chưa nạp, đang tắt, hay đọc số cũ bị lỗi (ghi Error Log, không kèm tên khách) → báo cáo chạy như chưa từng có số cũ.
+
+**Cập nhật**: `bc` trước (từ bản `bc-p12-r4`: mở `/bc`, gõ `BC.build` trong Console), `pkd` sau, rồi `bench migrate` + `bench restart`. `bc` còn bản cũ hơn thì
+phần số cũ tự tắt và tab báo cần cập nhật.
+
 ## Tech stack
 
 - Backend: Python whitelisted method (`pkd/api/*.py`), guard quyền dòng đầu, SQL
@@ -61,10 +92,23 @@ trước khi dùng: Nhóm KH kênh NPP · MT · Du lịch.
 pkd/
   hooks.py            # app config + fixtures (Role Sales Dashboard)
   modules.txt         # PKD
-  api/                # utils, overview, channel, explore, debt, actions, targets, display, tet, customer
+  api/                # utils, overview, channel, explore, debt, actions, targets, display, tet, customer…
+                      # _history (cổng đọc số hệ thống cũ từ bc) + history (tab Lịch sử bán hàng)
   pkd/doctype/        # channel_sales_target (+ item), pkd_settings
   www/                # kd.py (get_context guard) + kd.html (shell + import map)
   public/pkd/         # shell.js/css, lib/, components/, views/
   fixtures/           # role.json
 docs/design-system.md # tham chiếu design system (port từ npp)
+tests/                # smoke.md (tay, trên bench thật) + bộ thử tự động
 ```
+
+## Kiểm thử
+
+```bash
+tests/run_all.sh      # cần repo bc cạnh repo này (hoặc BC_REPO=…), MariaDB local, node + playwright
+```
+
+Python thật của `pkd` trên Frappe giả + MariaDB thật (bộ giả của repo `bc`, `docs/verified/harness`), dữ liệu bán hàng bịa. `test_*.py`: số trả về so với phép
+tính lại từ dòng trần; riêng `test_cross.py`: cùng một số thì mọi màn nêu như nhau. `ui_*.mjs`: trang `/kd` thật trong Chromium, chữ trên màn so với phản hồi
+thật; riêng `ui_layout.mjs`: mọi màn ở sáu bề rộng không tràn, không cắt chữ; `ui_late.mjs`: rời màn, đổi kênh / khách / kỳ khi lượt trước chưa tải
+xong thì màn cuối vẫn đúng. **Repo công khai: không đưa tên khách, tên hàng hay số liệu thật vào đây.**

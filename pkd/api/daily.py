@@ -11,6 +11,8 @@ Quy ước số liệu thống nhất toàn app:
 - So cùng kỳ tháng trước PERIOD-ALIGNED: ngày 1..N tháng này vs ngày 1..N tháng
   trước (N = số ngày đã qua); không so "đến hôm nay" với "cả tháng trước".
 - Không margin/COGS (QĐ #3).
+- hist=1 (xem _history): `ref` = cả tháng này của năm trước (và của chính tháng này nếu nó thuộc hệ thống cũ). Hệ thống cũ không
+  có số từng ngày: tháng trước thuộc hệ thống cũ thì không có đường luỹ kế và chỉ so được khi đã đủ tháng.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from __future__ import annotations
 import frappe
 from frappe.utils import add_months, cint, flt, get_first_day, get_last_day, getdate, nowdate
 
+from pkd.api._history import growth, reached, with_history
 from pkd.api._metrics import customer_names
 from pkd.api.report import BC_CHANNELS, BC_FILTERS
 from pkd.api.utils import _guard, channel_map, pct, run_rate
@@ -33,17 +36,36 @@ def _growth(cur, prev):
 	return round((flt(cur) - p) / abs(p) * 100, 1)
 
 
+def _reference(so, nam, thang, channel, gross, complete) -> dict | None:
+	"""Khoá `ref`: {this, prev, gap} (History.month_ref: cả tháng này / cả tháng này năm trước, có số hệ thống cũ) + so bán ra
+	của tháng đang xem với tháng đó: growth_pct khi tháng đã đủ ngày, reached_pct (đến nay bằng bao nhiêu %) khi còn đang chạy."""
+	r = so.month_ref(nam, thang, channel)
+	if not (r["this"] or r["prev"]):
+		return None
+	cur, base = (r["this"] or {"gross": gross})["gross"], (r["prev"] or {"gross": 0})["gross"]
+	can = r["prev"] and not r["gap"]
+	return {**r, "growth_pct": growth(cur, base) if can and complete else None,
+		"reached_pct": reached(cur, base) if can and not complete else None}
+
+
 @frappe.whitelist()
-def get_daily_sales(nam=None, thang=None, channel=None):
+def get_daily_sales(nam=None, thang=None, channel=None, hist=None):
 	"""Doanh số từng ngày của 1 tháng: tổng, theo kênh, theo khách, luỹ kế so tháng trước.
 
 	nam/thang: mặc định tháng hiện tại. channel lọc tổng/bảng ngày/khách/luỹ kế;
-	khối phân tách kênh (biểu đồ chồng + bảng kênh) luôn đủ mọi kênh."""
+	khối phân tách kênh (biểu đồ chồng + bảng kênh) luôn đủ mọi kênh.
+
+	hist=1 và có số hệ thống cũ → thêm history, ref (_reference; None khi không tháng nào thuộc hệ thống cũ); tháng trước thuộc
+	hệ thống cũ → cum.prev = None, prev_*_aligned và *_growth_pct = None trừ khi phép so gồm cả tháng đó (tháng trước không hệ
+	thống nào đủ số: cum.prev vẫn là phần hoá đơn). Số từng ngày, khách, kênh của tháng đang xem vẫn CHỈ từ hoá đơn ERPNext, nên
+	tháng đó thuộc hệ thống cũ hay thiếu số thì *_growth_pct = None."""
 	_guard()
 	if channel not in BC_FILTERS:
 		frappe.throw(frappe._("Kênh không hợp lệ: {0}").format(channel))
-	channel = channel or None
+	return with_history(hist, lambda so: _daily_sales(nam, thang, channel or None, so))
 
+
+def _daily_sales(nam, thang, channel, so) -> dict:
 	today = getdate(nowdate())
 	nam = cint(nam) or today.year
 	thang = cint(thang) or today.month
@@ -169,8 +191,14 @@ def get_daily_sales(nam=None, thang=None, channel=None):
 	n_cmp = min(days_passed, p_days)                 # so cùng số ngày
 	prev_gross_aligned = sum(p_gross[:n_cmp])
 	prev_net_aligned = sum(p_net[:n_cmp])
+	old = so.window(p_start, p_end, channel=channel) if so else {"used": False, "ok": True}
+	if old["used"] or not old["ok"]:      # tháng trước thuộc hệ thống cũ: chỉ có số cả tháng
+		whole = old["ok"] and n_cmp == p_days
+		prev_gross_aligned = prev_gross_aligned + old["gross"] if whole else None
+		prev_net_aligned = prev_net_aligned + old["net"] if whole else None
 	cur_gross_aligned = sum(d_gross[d] for d in day_keys if d <= n_cmp)
 	cur_net_aligned = sum(d_gross[d] + d_ret[d] for d in day_keys if d <= n_cmp)
+	short = bool(so) and so.touches(m_start, m_end)      # số từng ngày của chính tháng này cũng thiếu: không đem so
 	best = max((x for x in days if not x["future"]), key=lambda x: x["gross"], default=None)
 
 	period = {"days_passed": days_passed, "days_total": n_days}
@@ -184,8 +212,8 @@ def get_daily_sales(nam=None, thang=None, channel=None):
 		"run_rate": run_rate(gross, period) if is_current else None,
 		"prev_gross_aligned": prev_gross_aligned,
 		"prev_net_aligned": prev_net_aligned,
-		"gross_growth_pct": _growth(cur_gross_aligned, prev_gross_aligned),
-		"net_growth_pct": _growth(cur_net_aligned, prev_net_aligned),
+		"gross_growth_pct": None if short else _growth(cur_gross_aligned, prev_gross_aligned),
+		"net_growth_pct": None if short else _growth(cur_net_aligned, prev_net_aligned),
 		"best_day": ({"date": best["date"], "dow": best["dow"], "gross": best["gross"]}
 			if best and best["gross"] > 0 else None),
 	}
@@ -202,6 +230,8 @@ def get_daily_sales(nam=None, thang=None, channel=None):
 	for v in p_net:
 		s += v
 		cum_prev.append(s)
+	if old["used"]:
+		cum_prev = None
 
 	# ── Phân tách kênh (luôn đủ mọi kênh) ───────────────────────────────────
 	all_gross = sum(v["gross"] for v in ch_tot.values())
@@ -233,4 +263,5 @@ def get_daily_sales(nam=None, thang=None, channel=None):
 		"channel_totals": channel_totals,
 		"cum": {"cur": cum_cur, "prev": cum_prev},
 		"customers": customers,
+		**({"history": so.meta(), "ref": _reference(so, nam, thang, channel, gross, days_passed == n_days)} if so else {}),
 	}

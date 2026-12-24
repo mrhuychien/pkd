@@ -7,6 +7,7 @@ import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry, CH_COLORS, TOP10 } from '../components/chart.js';
 import { renderGovernance } from '../components/governance.js';
 import { renderVnMap } from '../components/vn-map.js';
+import { compareNote, customerName, gapMonths, growthBadge, growthCell, growthLabel, growthOf, insideOld, monthList, oldItemTag, oldTagNote, sourceNote } from '../components/old-figures.js';
 
 const charts = chartRegistry();
 const bcCharts = chartRegistry();   // chart của section Kinh doanh chung (re-render riêng)
@@ -93,17 +94,20 @@ export async function render({ container }) {
     loadGovernance();
     loadNppPaymentAlert();  // banner cảnh báo thanh toán NPP (kế toán)
 
+    const here = document.getElementById('kd-ov-kpis');
     try {
         const [ov, q] = await Promise.all([
             api.cached.overview(),
             api.getActionQueues(),
         ]);
+        if (!here.isConnected) return;   // đã sang màn khác
         renderTetBanner(ov.tet);
         renderKpis(ov);
         renderChannels(ov);
         renderQueues(q.queues || []);
         await renderMix(ov.mix_item_group || []);
     } catch (err) {
+        if (!here.isConnected) return;
         showToast('Lỗi tải tổng quan: ' + err.message, 'error');
         document.getElementById('kd-ov-kpis').innerHTML =
             `<div class="kd-empty" style="grid-column:1/-1;"><div class="kd-empty-icon">⚠️</div>
@@ -128,11 +132,15 @@ function renderKpis(ov) {
     const ag = ov.aging_total || {};
     const over30 = (ag.d31_60 || 0) + (ag.d61_90 || 0) + (ag.d90p || 0);
     const attain = t.attainment_pct, pace = p.pace_pct;
+    const lm = t.ly_month;   // tháng này năm trước nằm ở hệ thống cũ: chỉ có số cả tháng, không có "cùng số ngày"
     document.getElementById('kd-ov-kpis').innerHTML = html`
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">DS bán ra MTD (toàn phòng)</div>
             <div class="kd-kpi-value">${formatVNDShort(t.mtd || 0)}</div>
-            <div class="kd-kpi-sub">${pctBadge(t.growth_pct)} vs kỳ trước · ${pctBadge(t.yoy_pct)} YoY <span class="kd-text-muted">(cùng số ngày)</span></div>
+            <div class="kd-kpi-sub">${pctBadge(t.growth_pct)} vs kỳ trước${lm && t.yoy_pct == null ? '' : ` · ${pctBadge(t.yoy_pct)} YoY`} <span class="kd-text-muted">(${
+                ov.history && t.prev_mtd == null ? 'tháng trước không có số theo ngày' : 'cùng số ngày'})</span></div>${
+                lm && lm.reached_pct != null ? `
+            <div class="kd-kpi-sub">Bằng ${lm.reached_pct.toFixed(1)}% cả tháng ${escapeHtml(lm.label)} <span class="kd-old-nb">(${formatVNDShort(lm.gross)})</span></div>` : ''}
             <div class="kd-kpi-sub">Trả về ${formatVNDShort(t.returns_mtd || 0)} · Thực bán <b>${formatVNDShort(t.net_mtd != null ? t.net_mtd : (t.mtd || 0))}</b></div>
         </div>
         <div class="kd-kpi-card">
@@ -148,7 +156,7 @@ function renderKpis(ov) {
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">Nợ quá 30 ngày</div>
             <div class="kd-kpi-value danger">${formatVNDShort(over30)}</div>
-            <div class="kd-kpi-sub">Tổng nợ ${formatVNDShort(ag.total || 0)} · DSO ~${ag.dso != null ? Math.round(ag.dso) : '—'} ngày</div>
+            <div class="kd-kpi-sub">Tổng nợ ${formatVNDShort(ag.total || 0)} · DSO ${ov.history && ag.dso == null ? '—' : `~${ag.dso != null ? Math.round(ag.dso) : '—'} ngày`}</div>
         </div>
     `;
 }
@@ -167,7 +175,8 @@ function renderChannels(ov) {
             <div class="kd-dash-info">
                 <div class="kd-dash-label">${escapeHtml(c.label)}</div>
                 <div class="kd-dash-value">${formatVNDShort(c.mtd || 0)}</div>
-                <div class="kd-dash-sub">${pctBadge(c.growth_pct)} · ${formatNumber(c.boxes_mtd || 0)} thùng</div>
+                <div class="kd-dash-sub">${pctBadge(c.growth_pct)} · ${formatNumber(c.boxes_mtd || 0)} thùng</div>${c.ly_month?.reached_pct != null ? `
+                <div class="kd-dash-sub">bằng ${c.ly_month.reached_pct.toFixed(1)}% cả ${escapeHtml(c.ly_month.label)}</div>` : ''}
                 <div class="kd-dash-sub"><span class="kd-badge ${paceClass(attain, pace)}">đạt ${attain != null ? attain.toFixed(0) + '%' : '—'}</span></div>
             </div>`;
         return linked
@@ -191,7 +200,7 @@ function renderQueues(queues) {
     root.innerHTML = queues.map((q) => {
         const preview = (q.items || []).slice(0, 5);
         const rows = preview.map((it) => html`
-            <a class="kd-queue-row" href="#${it.route}">
+            <a class="kd-queue-row" href="#${escapeHtml(it.route)}">
                 <span class="kd-queue-name">${escapeHtml(it.customer_name || it.customer)}</span>
                 <span class="kd-queue-val">${itemValue(q.id, it)}</span>
             </a>`).join('');
@@ -205,7 +214,8 @@ function renderQueues(queues) {
                 <h4 class="kd-font-bold">${escapeHtml(q.label)}</h4>
                 <span class="kd-badge ${badgeClass}">${q.count}</span>
             </div>
-            <div class="kd-queue-list kd-mt-2">${body}</div>
+            <div class="kd-queue-list kd-mt-2">${body}</div>${q.erp_only ? `
+            <div class="kd-old-note">Chỉ tính hoá đơn trên ERPNext, sau ${escapeHtml(q.erp_only)}.</div>` : ''}
         </div>`;
     }).join('');
 }
@@ -317,6 +327,10 @@ async function loadNppPaymentAlert() {
 
 function bcRate(v) { return v == null ? '—' : v.toFixed(2) + '%'; }
 
+// Mã chỉ còn ở hệ thống cũ hiện bằng TÊN hàng: mã đó có thể là khoá nội bộ.
+const spTen = (r) => (r.old_only ? r.item_name : r.item_code);
+const spMau = (i) => `<span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${TOP10[i]};margin-right:6px;"></span>`;
+
 // YoY so FY trước — |prev| để an toàn khi net âm. Baseline < 1 triệu đ coi như
 // KHÔNG có năm trước (site mới nhập liệu) → trả null, tránh "▲ 1.298.640%" vô nghĩa.
 function bcYoy(cur, prev) {
@@ -326,18 +340,73 @@ function bcYoy(cur, prev) {
 // Hiển thị giá trị năm trước: baseline vô nghĩa → "—" (không in "-1" gây bối rối).
 const pvTrieu = (v) => (v != null && Math.abs(v) >= 1e6 ? trieu(v) : '—');
 
+// ── Có số hệ thống cũ (d.history): phần trăm chỉ lấy từ cặp so d.compare; năm trước (d.prev) là số CẢ năm, chỉ để tham khảo ──
+/** Hai số của cặp so, cùng đơn vị (triệu) và cùng dấu với con số ngay trên nó. */
+const trieuPair = (two) => (two ? `<span class="kd-old-pair">${trieu(two[0])} / ${trieu(two[1])}</span>` : '');
+/** Dòng dưới bốn ô lớn: {gross, returns, net, rate}. */
+function oldTileSubs(d) {
+    const c = d.compare, pv = d.prev.totals, thieu = gapMonths(d.history, 'prev').length;
+    const hut = c ? '' : monthList(gapMonths(d.history, 'cur'));   // năm đang xem thiếu số: nói ngay dưới con số lớn
+    // Cả năm so cả năm: số năm trước đã nằm trong cặp so, không nhắc lại.
+    const caNam = (v) => (!v || (c && c.label === 'cả năm') ? '' : `<div>${thieu ? 'năm trước' : 'cả năm trước'} ${v}${thieu ? ` (thiếu ${thieu} tháng)` : ''}</div>`);
+    const lon = (v) => (Math.abs(v || 0) >= 1e6 ? trieu(v) : '');
+    const tang = (k) => `${c ? `${growthBadge(growthOf(c.totals[k]))} (${c.label})${trieuPair(c.totals[k])}`
+        : hut ? `<b>thiếu số ${hut}</b>` : `${growthBadge(null)} so với năm trước`}${caNam(lon(pv[k]))}`;
+    const tyLe = (i) => (c.totals.gross[i] ? (-c.totals.returns[i] / c.totals.gross[i] * 100).toFixed(2) + '%' : '—');
+    const cap = (a, b) => `${c.label}: <span class="kd-old-nb">${a} / ${b}</span>`;
+    return {
+        gross: tang('gross'), net: tang('net'),
+        returns: (c ? cap(...c.totals.returns.map(trieu)) : hut ? `<b>thiếu số ${hut}</b>` : '') + caNam(lon(pv.returns)),
+        rate: (c ? cap(tyLe(0), tyLe(1)) : hut ? `<b>thiếu số ${hut}</b>` : '') + caNam(pv.return_rate_pct == null ? '' : bcRate(pv.return_rate_pct)),
+    };
+}
+
+const lien = (s) => s.replace(/\((.+)\)/, (m) => m.replace(/ /g, '\u00a0'));   // "(hết T11)" không gãy đôi khi xuống dòng
+/** Danh sách [tên (HTML), thực bán, cặp so] dưới biểu đồ, thêm cột tăng trưởng. */
+const oldList = (rows, name, compare) => `<div class="kd-old-list"><div class="kd-old-list-head"><span>${name}</span><span>Thực bán</span><span>${lien(growthLabel(compare))}</span></div>${
+    rows.map(([label, net, two, oldOnly]) => `<div><span>${label}</span><b>${formatVNDShort(net)}</b>${growthCell(two, { oldOnly })}</div>`).join('')}</div>`;
+
+/** Khách trong top 20 của năm trước mà năm nay ở ngoài: hai cột cùng các tháng của cặp so. Điện thoại: ba dòng một trang, để phần
+ *  "Nhịp hôm nay" và "Hàng đợi hành động" bên dưới không bị đẩy xa. */
+function refCustomers(d) {
+    const rows = d.ref_customers || [];
+    if (!rows.length) return '';
+    // Khách cũ chưa nối: từ khi chuyển sang ERPNext, số 0 là chưa biết chứ không phải nghỉ mua.
+    const chuaRo = (r) => r.old_only && !r.compare[0] && !insideOld(d.compare, d.history);
+    const chua = d.compare.label === 'cả năm' ? 'không' : 'chưa';
+    const ten = (r) => String(r.customer_name || '').trim().toLowerCase();
+    const top = new Set((d.top_customers || []).filter((r) => !r.old_only).map(ten));
+    const trung = (r) => (r.old_only && top.has(ten(r)) ? '<div class="kd-text-sm kd-text-muted">trùng tên một khách trong top 20, chưa nối</div>' : '');
+    return `
+
+        <div class="kd-card kd-mt-2"><h4 class="kd-font-bold kd-text-sm kd-mb-2">Khách lớn của năm trước ${chua} vào top 20 năm nay</h4>${pagedTable({
+        columns: [
+            { key: 'customer_name', label: 'Khách', render: (r) => customerName(r.customer_name, r.route, r.old_only) + trung(r) },
+            { key: 'prev', label: lien(`Năm trước (${d.compare.label})`), render: (r) => formatVNDShort(r.compare[1]) },
+            { key: 'cur', label: lien(`Năm nay (${d.compare.label})`), render: (r) => (chuaRo(r) ? '<span class="kd-text-muted">—</span>'
+                : r.compare[0] ? formatVNDShort(r.compare[0]) : `<b class="kd-old-pct down">${chua} mua</b>`) },
+        ], rows, pageSize: matchMedia('(max-width: 767px)').matches ? 3 : 10,
+    })}${rows.some(chuaRo) ? `<div class="kd-old-note">${oldTagNote()}</div>` : ''}</div>`;
+}
+
 function renderBusinessReport(body, d) {
     const t = d.totals || {};
     const pv = (d.prev || {}).totals || {};
     const prevLabel = (d.prev || {}).fiscal_year || 'cùng kỳ 12T trước';
     const filtered = d.channel ? ` · kênh ${escapeHtml(document.querySelector(`#kd-bc-channel option[value="${d.channel}"]`)?.textContent || d.channel)}` : '';
 
+    const old = d.history ? oldTileSubs(d) : null, note = compareNote(d.compare, d.history);
+    const thieu = gapMonths(d.history, 'cur');   // tháng không hệ thống nào có đủ số: "—", không phải 0
+    const lostFirst = thieu.includes((d.months || [])[0]?.key) && !d.months[0].gross && !d.months[0].returns;   // thiếu ngay từ tháng đầu năm
+    const thieuTruoc = gapMonths(d.history, 'prev'), pm0 = ((d.prev || {}).months || [])[0];
+    const noPrevLine = thieuTruoc.includes(pm0?.key) && !pm0.gross && !pm0.returns;   // năm trước thiếu từ tháng đầu: không có đường luỹ kế
+
     const monthTiles = (key, cls0) => (d.months || []).map((m) => {
         const v = m[key] || 0;
-        const cls = v ? cls0 : 'muted';
-        return `<div class="kd-month-tile ${cls}" title="${formatVNDShort(v)}">
+        const cls = v ? cls0 : 'muted', trong = !v && thieu.includes(m.key);
+        return `<div class="kd-month-tile ${cls}" title="${trong ? 'Không hệ thống nào có đủ số tháng này' : formatVNDShort(v)}">
             <div class="kd-month-label">${escapeHtml(m.label)}</div>
-            <div class="kd-month-value">${trieu(v)}</div></div>`;
+            <div class="kd-month-value">${trong ? '—' : trieu(v)}</div></div>`;
     }).join('');
 
     const pvCh = (d.prev || {}).channels_net || {};
@@ -348,25 +417,28 @@ function renderBusinessReport(body, d) {
             <div class="kd-mini-row"><span>Trả về</span><span style="color:var(--kd-danger);">${trieu(c.returns)}</span></div>
             <div class="kd-mini-row"><span>Thực bán</span><span>${trieu(c.net)}</span></div>
             <div class="kd-mini-row"><span>Tỷ lệ trả</span><span style="color:${(c.return_rate_pct || 0) >= 10 ? 'var(--kd-danger)' : 'var(--kd-warning)'};">${bcRate(c.return_rate_pct)}</span></div>
-            <div class="kd-mini-row"><span>vs năm trước</span><span>${pctBadge(bcYoy(c.net, pvCh[c.key]))}</span></div>
+            ${d.history ? `<div class="kd-mini-row kd-old-mini"><span>${d.compare && d.compare.label !== 'cả năm' ? 'So cùng kỳ' : 'So năm trước'}${
+                d.compare && d.compare.label !== 'cùng kỳ' ? lien(` (${d.compare.label})`) : ''}</span>${growthBadge(growthOf(d.compare?.channels_net[c.key]))}${trieuPair(d.compare?.channels_net[c.key])}</div>`
+                : `<div class="kd-mini-row"><span>vs năm trước</span><span>${pctBadge(bcYoy(c.net, pvCh[c.key]))}</span></div>`}
         </div>`).join('');
 
     body.innerHTML = html`
-        <div class="kd-text-sm kd-text-muted kd-mb-2">Năm tài chính ${escapeHtml(d.fiscal_year)} (${formatDate(d.period.start)} → ${formatDate(d.period.end)})${filtered} · đơn vị: triệu đồng · <b>doanh số CHƯA VAT</b> (net_total) · trả về = hoá đơn is_return · so sánh với ${escapeHtml(prevLabel)}</div>
+        <div class="kd-text-sm kd-text-muted kd-mb-2">Năm tài chính ${escapeHtml(d.fiscal_year)} (${formatDate(d.period.start)} → ${formatDate(d.period.end)})${filtered} · đơn vị: triệu đồng · <b>doanh số CHƯA VAT</b> (net_total) · trả về = hoá đơn is_return · so sánh với ${escapeHtml(prevLabel)}</div>${note ? `
+        <div class="kd-text-sm kd-text-muted kd-mb-2">${note}</div>` : ''}
 
         <div class="kd-stat-grid">
             <div class="kd-stat-tile kd-stat-success"><div class="kd-stat-label">Doanh số bán ra</div>
                 <div class="kd-stat-value" title="${formatVNDShort(t.gross)}">${trieu(t.gross)}</div>
-                <div class="kd-stat-sub">${pctBadge(bcYoy(t.gross, pv.gross))} vs năm trước</div></div>
+                <div class="kd-stat-sub">${old ? old.gross : `${pctBadge(bcYoy(t.gross, pv.gross))} vs năm trước`}</div></div>
             <div class="kd-stat-tile kd-stat-danger"><div class="kd-stat-label">Doanh số trả về</div>
                 <div class="kd-stat-value" title="${formatVNDShort(t.returns)}">${trieu(t.returns)}</div>
-                <div class="kd-stat-sub">năm trước: ${pvTrieu(pv.returns)}</div></div>
+                <div class="kd-stat-sub">${old ? old.returns : `năm trước: ${pvTrieu(pv.returns)}`}</div></div>
             <div class="kd-stat-tile kd-stat-success"><div class="kd-stat-label">Doanh số thực bán</div>
                 <div class="kd-stat-value" title="${formatVNDShort(t.net)}">${trieu(t.net)}</div>
-                <div class="kd-stat-sub">${pctBadge(bcYoy(t.net, pv.net))} vs năm trước (${pvTrieu(pv.net)})</div></div>
+                <div class="kd-stat-sub">${old ? old.net : `${pctBadge(bcYoy(t.net, pv.net))} vs năm trước (${pvTrieu(pv.net)})`}</div></div>
             <div class="kd-stat-tile kd-stat-warning"><div class="kd-stat-label">Tỷ lệ trả (%)</div>
                 <div class="kd-stat-value">${bcRate(t.return_rate_pct)}</div>
-                <div class="kd-stat-sub">năm trước: ${bcRate(pv.return_rate_pct)}</div></div>
+                <div class="kd-stat-sub">${old ? old.rate : `năm trước: ${bcRate(pv.return_rate_pct)}`}</div></div>
         </div>
 
         <div class="kd-card kd-mt-2"><h4 class="kd-font-bold kd-text-sm kd-mb-2">Doanh số bán ra theo tháng</h4>
@@ -378,16 +450,19 @@ function renderBusinessReport(body, d) {
             <div class="kd-chart-wrap"><canvas id="kd-bc-inout"></canvas></div></div>
 
         <div class="kd-card kd-mt-2"><h3 class="kd-font-bold">Luỹ kế thực bán — năm nay vs năm trước (triệu đ)</h3>
+            ${lostFirst ? `<div class="kd-text-sm kd-text-muted">Chưa tính được luỹ kế của năm này: thiếu số ${monthList(thieu)}.</div>` : `
             <div class="kd-chart-wrap"><canvas id="kd-bc-cum"></canvas></div>
-            <div class="kd-text-sm kd-text-muted kd-mt-2">So theo THỨ TỰ tháng trong năm tài chính (T1 của FY này ↔ T1 của FY trước) — khoảng cách 2 đường là mức tăng/giảm tích luỹ.</div></div>
+            <div class="kd-text-sm kd-text-muted kd-mt-2">${noPrevLine ? `Không vẽ năm trước: thiếu số ${monthList(thieuTruoc)}.`
+                : `So theo THỨ TỰ tháng trong năm tài chính (T1 của FY này ↔ T1 của FY trước) — khoảng cách 2 đường là mức tăng/giảm tích luỹ.${
+                    gapMonths(d.history).length ? ' Năm có tháng thiếu số thì đường luỹ kế dừng trước tháng đó.' : ''}`}</div>`}</div>
 
         <div class="kd-grid-2 kd-mt-2">
             <div class="kd-card"><h3 class="kd-font-bold">Tỷ trọng theo ngành hàng (thực bán)</h3>
                 <div class="kd-chart-wrap"><canvas id="kd-bc-nganh"></canvas></div>
-                <div class="kd-text-sm kd-mt-2">${(d.nganh_hang || []).map((n) =>
+                <div class="kd-text-sm kd-mt-2">${d.compare ? oldList(d.nganh_hang.map((n) => [escapeHtml(n.label), n.net, n.compare]), 'Ngành hàng', d.compare) : (d.nganh_hang || []).map((n) =>
                     `<div class="kd-flex kd-justify-between" style="padding:3px 0;"><span>${escapeHtml(n.label)}</span><b>${formatVNDShort(n.net)}</b></div>`).join('')}</div>
             </div>
-            <div class="kd-card"><h3 class="kd-font-bold">Tỷ trọng các kênh (thực bán, cả năm)</h3>
+            <div class="kd-card"><h3 class="kd-font-bold">Tỷ trọng các kênh (thực bán, ${thieu.length ? `thiếu ${monthList(thieu)}` : 'cả năm'})</h3>
                 <div class="kd-chart-wrap"><canvas id="kd-bc-kenh"></canvas></div>
                 <div class="kd-text-sm kd-mt-2">${(d.channels || []).map((c) =>
                     `<div class="kd-flex kd-justify-between" style="padding:3px 0;"><span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${CH_COLORS[c.key]};margin-right:6px;"></span>${escapeHtml(c.label)}</span><b>${formatVNDShort(c.net)}</b></div>`).join('')}</div>
@@ -418,26 +493,28 @@ function renderBusinessReport(body, d) {
             <div class="kd-card"><h3 class="kd-font-bold kd-mb-2">Chi tiết top 20 khách</h3>
                 ${pagedTable({
                     columns: [
-                        { key: 'customer_name', label: 'Khách', render: (r) => `<a href="#${escapeHtml(r.route || '')}" class="kd-link">${escapeHtml(r.customer_name)}</a>` },
+                        { key: 'customer_name', label: 'Khách', render: (r) => customerName(r.customer_name, r.route, r.old_only) },
                         { key: 'net', label: 'Thực bán', render: (r) => formatVNDShort(r.net) },
                         { key: 'share_pct', label: '%', render: (r) => r.share_pct != null ? r.share_pct.toFixed(1) + '%' : '—' },
+                        ...(d.compare ? [{ key: 'compare', label: lien(growthLabel(d.compare)), render: (r) => growthCell(r.compare, { oldOnly: r.old_only && !insideOld(d.compare, d.history) }) }] : []),
                     ], rows: d.top_customers || [],
                 })}</div>
-        </div>
+        </div>${refCustomers(d)}
 
         <div class="kd-grid-2 kd-mt-2">
             <div class="kd-card"><h3 class="kd-font-bold">Tỷ trọng doanh số theo sản phẩm TOP 10</h3>
                 <div class="kd-chart-wrap"><canvas id="kd-bc-topsp"></canvas></div>
-                <div class="kd-text-sm kd-mt-2">${(d.top_products_revenue || []).map((p, i) =>
-                    `<div class="kd-flex kd-justify-between" style="padding:2px 0;"><span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${TOP10[i]};margin-right:6px;"></span>${escapeHtml(p.item_code)}</span><b>${formatVNDShort(p.net)}</b></div>`).join('')}</div>
+                <div class="kd-text-sm kd-mt-2">${d.compare ? oldList(d.top_products_revenue.map((p, i) => [spMau(i) + escapeHtml(spTen(p)) + oldItemTag(p), p.net, p.compare, p.old_only && !insideOld(d.compare, d.history)]), 'Mã hàng', d.compare)
+                    : (d.top_products_revenue || []).map((p, i) =>
+                    `<div class="kd-flex kd-justify-between" style="padding:2px 0;"><span>${spMau(i)}${escapeHtml(spTen(p))}${oldItemTag(p)}</span><b>${formatVNDShort(p.net)}</b></div>`).join('')}</div>
             </div>
             <div>
-                <div class="kd-card"><h3 class="kd-font-bold">10 SP bán số lượng nhiều nhất</h3>
+                <div class="kd-card"><h3 class="kd-font-bold">10 SP bán số lượng nhiều nhất${d.qty_unit ? ` (${escapeHtml(d.qty_unit)})` : ''}</h3>
                     <div class="kd-chart-wrap"><canvas id="kd-bc-spqty"></canvas></div></div>
                 <div class="kd-card kd-mt-2"><h3 class="kd-font-bold">10 SP đóng góp doanh thu lớn nhất (triệu đ)</h3>
                     <div class="kd-chart-wrap"><canvas id="kd-bc-sprev"></canvas></div></div>
             </div>
-        </div>
+        </div>${sourceNote(d.history)}
     `;
 }
 
@@ -458,17 +535,23 @@ async function renderProvinceBlock(p) {
             { key: 'province', label: 'Tỉnh/TP', render: (r) => escapeHtml(r.province) },
             { key: 'net', label: 'Thực bán', render: (r) => formatVNDShort(r.net) },
             { key: 'share_pct', label: '%', render: (r) => r.share_pct != null ? r.share_pct.toFixed(1) + '%' : '—' },
-            { key: 'buyers', label: 'Khách', render: (r) => formatNumber(r.buyers) },
+            { key: 'buyers', label: 'Khách', render: (r) => (r.buyers == null ? '—' : formatNumber(r.buyers)) },
+            ...(p.compare ? [{ key: 'compare', label: lien(growthLabel(p.compare)), render: (r) => growthCell(r.compare) }] : []),
         ], rows,
         emptyMessage: 'Chưa có doanh số trong kỳ',
-    });
+    }) + (rows.some((r) => r.buyers === null) ? '<div class="kd-text-sm kd-text-muted kd-mt-2">Số khách chỉ đếm được khi cả năm nằm trên ERPNext.</div>' : '');
     const srcLabel = p.source === 'customer'
         ? 'suy từ hồ sơ khách (hoá đơn CHƯA có cột tỉnh — tạo Custom Field custom_tinh trên Sales Invoice để chính xác hơn)'
         : `cột <code>${escapeHtml(p.source)}</code> trên hoá đơn`;
-    const um = p.unmatched || [];
+    // Số hệ thống cũ gộp theo tỉnh đã ghi ở khách trong file cũ, không theo cột tỉnh của hoá đơn.
+    const h = p.history, allOld = h?.cur && p.period.end.slice(0, 7) <= h.cutover;
+    const source = allOld ? 'tỉnh ghi ở khách trong hệ thống cũ' : `${srcLabel}${h?.cur ? '; phần của hệ thống cũ theo tỉnh ghi ở khách' : ''}`;
+    const cu = (p.unmatched || []).find((u) => u.raw === '(số hệ thống cũ, không rõ tỉnh)');   // không phải lỗi nhập trên ERPNext
+    const um = (p.unmatched || []).filter((u) => u !== cu);
     const umNet = um.reduce((s, u) => s + (u.net || 0), 0);
-    noteEl.innerHTML = `Nguồn tỉnh: ${srcLabel} · doanh số chưa VAT · gộp theo <b>34 tỉnh/TP sau sáp nhập 07/2025</b> (ranh giới hiển thị là 63 tỉnh cũ, các phần cùng tỉnh mới tô cùng màu).`
-        + (um.length ? `<br>⚠ ${um.length} giá trị tỉnh không nhận diện được (${formatVNDShort(umNet)}): ${um.slice(0, 5).map((u) => escapeHtml(u.raw)).join(', ')}${um.length > 5 ? '…' : ''} — chuẩn hoá lại dữ liệu nhập.` : '');
+    noteEl.innerHTML = `Nguồn tỉnh: ${source} · doanh số chưa VAT · gộp theo <b>34 tỉnh/TP sau sáp nhập 07/2025</b> (ranh giới hiển thị là 63 tỉnh cũ, các phần cùng tỉnh mới tô cùng màu).`
+        + (um.length ? `<br>⚠ ${um.length} giá trị tỉnh không nhận diện được (${formatVNDShort(umNet)}): ${um.slice(0, 5).map((u) => escapeHtml(u.raw)).join(', ')}${um.length > 5 ? '…' : ''} — chuẩn hoá lại dữ liệu nhập.` : '')
+        + (cu ? `<br>${formatVNDShort(cu.net)} của hệ thống cũ không ghi tỉnh.` : '');
     try {
         await renderVnMap(mapEl, rows);
     } catch (err) {
@@ -480,6 +563,7 @@ async function renderBusinessCharts(d) {
     const Chart = await loadChartLib();
     bcCharts.destroy();
     const M = (v) => Math.round((v || 0) / 1e6);
+    const thieu = gapMonths(d.history), Mt = (m, v) => (!v && thieu.includes(m.key) ? null : M(v));   // tháng thiếu số: để trống
     const labels = (d.months || []).map((m) => m.label);
     const money = (ctx) => `${ctx.dataset.label}: ${formatVNDShort(ctx.parsed.y * 1e6)}`;
     const commonBar = {
@@ -492,7 +576,7 @@ async function renderBusinessCharts(d) {
     const prevMonths = ((d.prev || {}).months) || [];
     const prevLabel = (d.prev || {}).fiscal_year || 'năm trước';
     const prevNet = labels.map((_, i) =>
-        prevMonths[i] ? M((prevMonths[i].gross || 0) + (prevMonths[i].returns || 0)) : null);
+        prevMonths[i] ? Mt(prevMonths[i], (prevMonths[i].gross || 0) + (prevMonths[i].returns || 0)) : null);
 
     // 1) Bán ra (dương) & trả về (âm) theo tháng — 1 trục y chung + nét đứt xám
     //    "thực bán năm trước" làm mốc so sánh (màu trung tính, không tranh chấp).
@@ -500,8 +584,8 @@ async function renderBusinessCharts(d) {
     if (el1) bcCharts.add(new Chart(el1, {
         type: 'bar',
         data: { labels, datasets: [
-            { label: 'Bán ra', data: (d.months || []).map((m) => M(m.gross)), backgroundColor: '#10b981', borderRadius: 4, order: 2 },
-            { label: 'Trả về', data: (d.months || []).map((m) => M(m.returns)), backgroundColor: '#ef4444', borderRadius: 4, order: 2 },
+            { label: 'Bán ra', data: (d.months || []).map((m) => Mt(m, m.gross)), backgroundColor: '#10b981', borderRadius: 4, order: 2 },
+            { label: 'Trả về', data: (d.months || []).map((m) => Mt(m, m.returns)), backgroundColor: '#ef4444', borderRadius: 4, order: 2 },
             { type: 'line', label: `Thực bán ${prevLabel}`, data: prevNet, borderColor: '#94a3b8',
               backgroundColor: 'transparent', borderDash: [6, 4], pointRadius: 2, tension: 0.25, spanGaps: true, order: 1 },
         ] },
@@ -509,9 +593,10 @@ async function renderBusinessCharts(d) {
     }));
 
     // 1b) Luỹ kế thực bán năm nay vs năm trước (2 đường, cùng index tháng).
-    const cum = (arr) => { let s = 0; return arr.map((v) => (v == null ? null : (s += v))); };
-    const cumCur = cum((d.months || []).map((m) => M((m.gross || 0) + (m.returns || 0))));
-    const cumPrevAll = cum(prevMonths.map((m) => M((m.gross || 0) + (m.returns || 0))));
+    //     Luỹ kế chỉ có nghĩa khi mọi tháng tính từ đầu năm đều đủ số: gặp tháng thiếu số thì đường dừng ở đó.
+    const cum = (arr) => { let s = 0; return arr.map((v) => (s = v == null || s == null ? null : s + v)); };
+    const cumCur = cum((d.months || []).map((m) => Mt(m, (m.gross || 0) + (m.returns || 0))));
+    const cumPrevAll = cum(prevMonths.map((m) => Mt(m, (m.gross || 0) + (m.returns || 0))));
     const cumPrev = labels.map((_, i) => (cumPrevAll[i] != null ? cumPrevAll[i] : null));
     const elc = document.getElementById('kd-bc-cum');
     if (elc) bcCharts.add(new Chart(elc, {
@@ -519,8 +604,8 @@ async function renderBusinessCharts(d) {
         data: { labels, datasets: [
             { label: `Luỹ kế ${d.fiscal_year}`, data: cumCur, borderColor: '#3b82f6',
               backgroundColor: 'rgba(59,130,246,.08)', fill: true, tension: 0.25, pointRadius: 2 },
-            { label: `Luỹ kế ${prevLabel}`, data: cumPrev, borderColor: '#94a3b8',
-              backgroundColor: 'transparent', borderDash: [6, 4], tension: 0.25, pointRadius: 2, spanGaps: true },
+            ...(d.history && cumPrev.every((v) => v == null) ? [] : [{ label: `Luỹ kế ${prevLabel}`, data: cumPrev, borderColor: '#94a3b8',
+              backgroundColor: 'transparent', borderDash: [6, 4], tension: 0.25, pointRadius: 2, spanGaps: true }]),
         ] },
         options: commonBar,
     }));
@@ -578,7 +663,7 @@ async function renderBusinessCharts(d) {
     const el7 = document.getElementById('kd-bc-topsp');
     if (el7) bcCharts.add(new Chart(el7, {
         type: 'doughnut',
-        data: { labels: sp.map((r) => r.item_code),
+        data: { labels: sp.map(spTen),
             datasets: [{ data: sp.map((r) => Math.max(0, r.net || 0)), backgroundColor: TOP10, borderWidth: 2, borderColor: '#fff' }] },
         options: { responsive: true, maintainAspectRatio: false,
             plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 } } },
@@ -595,7 +680,7 @@ async function renderBusinessCharts(d) {
     const el8 = document.getElementById('kd-bc-spqty');
     if (el8) bcCharts.add(new Chart(el8, {
         type: 'bar',
-        data: { labels: q.map((r) => r.item_code), datasets: [{ data: q.map((r) => r.qty || 0), backgroundColor: '#10b981', borderRadius: 4 }] },
+        data: { labels: q.map(spTen), datasets: [{ data: q.map((r) => r.qty || 0), backgroundColor: '#10b981', borderRadius: 4 }] },
         options: hbar((c) => `${q[c.dataIndex]?.item_name || ''}: ${formatNumber(c.parsed.x)}`),
     }));
     const el9 = document.getElementById('kd-bc-sprev');

@@ -117,6 +117,14 @@ function fmtValue(measure, v) {
     return measure === 'boxes' ? `${formatNumber(v)} thùng` : formatVNDShort(v);
 }
 
+/** Hoá đơn trên ERPNext không đủ số của một trong hai kỳ (phần trước nằm ở hệ thống cũ, chỉ có theo tháng): nói ngay trên bảng. */
+function oldNote({ history: h, compare } = {}) {
+    if (!h || !(h.partial || h.prev_partial)) return '';
+    const kept = `số đến hết ${escapeHtml(h.label)} nằm ở hệ thống cũ`;
+    return `<div class="kd-old-note kd-mb-2">${h.partial ? `Bảng chỉ tính hoá đơn trên ERPNext, chưa đủ cả kỳ này (${kept}), nên thấp hơn thực tế${compare ? ' và chưa so được' : ''}.`
+        : `Chưa so được: hoá đơn trên ERPNext chưa đủ cả kỳ so sánh (${kept}).`} Số đủ theo tháng xem ở <a href="#/lichsu" class="kd-link">Lịch sử bán hàng</a>.</div>`;
+}
+
 function renderTable(data) {
     const rows = data.rows || [];
     const measure = data.meta?.measure || 'amount';
@@ -126,7 +134,7 @@ function renderTable(data) {
         { key: 'value', label: measure === 'boxes' ? 'Thùng' : 'Doanh số', render: (r) => fmtValue(measure, r.value) },
     ];
     if (hasCompare) {
-        columns.push({ key: 'prev_value', label: 'Kỳ so sánh', render: (r) => fmtValue(measure, r.prev_value || 0) });
+        columns.push({ key: 'prev_value', label: 'Kỳ so sánh', render: (r) => (r.prev_value === null ? '—' : fmtValue(measure, r.prev_value || 0)) });
         columns.push({
             key: 'growth_pct', label: 'Tăng trưởng', render: (r) => {
                 const g = r.growth_pct;
@@ -137,7 +145,7 @@ function renderTable(data) {
         });
     }
     document.getElementById('kd-ex-result').innerHTML =
-        `<div class="kd-card"><h3 class="kd-font-bold kd-mb-2">Kết quả (${rows.length})</h3>${pagedTable({ columns, rows })}</div>`;
+        `<div class="kd-card"><h3 class="kd-font-bold kd-mb-2">Kết quả (${rows.length})</h3>${oldNote(data.meta)}${pagedTable({ columns, rows })}</div>`;
 }
 
 async function renderChart(data) {

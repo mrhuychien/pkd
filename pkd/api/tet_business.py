@@ -11,6 +11,9 @@ của tet.get_tet_dashboard: hàng Tết trả về sau Tết vẫn tính vào m
   "Năm trước +15%" = mục tiêu.
 - Doanh số dòng hàng TRƯỚC VAT (net_amount), loại opening, kênh theo nhóm khách ghi trên
   hoá đơn. Không margin/COGS (QĐ #3).
+- hist=1 (xem _history): tháng trước khi dùng ERPNext lấy số của hệ thống cũ, cho cả mùa đang xem lẫn mùa trước; gán cho kênh
+  HIỆN TẠI của khách để số hai mùa của một khách nằm cùng một dòng. Khách cũ chưa nối với khách trên ERPNext đứng dòng riêng;
+  chỉ tính % đạt khi cả mùa đang xem nằm ở hệ thống cũ (sang ERPNext rồi thì có thể họ đang mua dưới tên khác).
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from __future__ import annotations
 import frappe
 from frappe.utils import add_months, cint, flt, get_first_day, getdate, nowdate
 
+from pkd.api._history import old_only, with_history
 from pkd.api._metrics import customer_names
 from pkd.api.manager import NO_ADDR, _address_titles
 from pkd.api.report import BC_CHANNELS, BC_FILTERS, _channel_key, _fiscal_years, _group_filter_sql, _rate
@@ -57,6 +61,31 @@ def _lines(start, end) -> list:
 	)
 
 
+def _old_lines(so, start, end) -> list:
+	"""Số hệ thống cũ của các tháng trọn trong [start, end]: [(kênh hiện tại, là hàng Tết, dòng như _lines)]. Hàng thường chỉ
+	có theo kênh (cust = None)."""
+	who, tet, out = so.customers(), {}, []
+
+	def line(month, cust, gross, returns):
+		return frappe._dict(ym=int(month.replace("-", "")), cust=cust, gross=gross, ret=returns)
+
+	for cust, by_month in so.months(start, end, by="customer", kind="tet").items():
+		key = who[cust]["channel"] if cust in who else "khac"
+		for m, v in by_month.items():
+			out.append((key, True, line(m, cust, v["gross"], v["returns"])))
+			_add(tet.setdefault((key, m), _acc()), out[-1][2])
+	for key, by_month in so.months(start, end, by="channel", mode="current").items():
+		for m, v in by_month.items():
+			t = tet.get((key, m)) or _acc()
+			out.append((key, False, line(m, None, v["gross"] - t["gross"], v["returns"] - t["returns"])))
+	return out
+
+
+def _route(cust) -> str | None:
+	"""Đường dẫn trang khách; khách cũ chưa nối (khoá "ls:…") không có trang."""
+	return None if old_only(cust) else f"/khach/{cust}"
+
+
 def _acc() -> dict:
 	return {"gross": 0.0, "returns": 0.0}
 
@@ -80,17 +109,16 @@ def _top_customers(by_cust: dict, names: dict) -> dict:
 	rest = rows[TOP_N:]
 	return {
 		"total": total,
-		"rows": [{"customer": c, "label": names.get(c) or c, "route": f"/khach/{c}", "net": v,
+		"rows": [{"customer": c, "label": names.get(c) or c, "route": _route(c), "net": v,
 			"share_pct": pct(v, total)} for c, v in rows[:TOP_N]],
 		"rest": {"count": len(rest), "net": sum(v for _, v in rest), "share_pct": pct(sum(v for _, v in rest), total)},
 	}
 
 
-def _products(start, end, igs, chf, chparams) -> list[dict]:
-	"""Mọi mã hàng Tết đã bán: số lượng theo ĐƠN VỊ TỒN KHO (cộng được giữa thùng/hộp)."""
-	if not igs:
-		return []
-	rows = frappe.db.sql(
+def _products(start, end, igs, chf, chparams, old=None) -> list[dict]:
+	"""Mọi mã hàng Tết đã bán: số lượng theo ĐƠN VỊ TỒN KHO (cộng được giữa thùng/hộp). old: số hệ thống cũ theo mã — chỉ có số
+	hộp đã trừ trả, nên qty_out, qty_ret, customers của mã đó = None."""
+	rows = [] if not igs else frappe.db.sql(
 		f"""
 		SELECT sii.item_code, MAX(sii.item_name) AS item_name, sii.stock_uom AS uom,
 		       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN 0 ELSE sii.net_amount END), 0) AS gross,
@@ -115,6 +143,14 @@ def _products(start, end, igs, chf, chparams) -> list[dict]:
 		"qty_out": flt(r.qty_out), "qty_ret": flt(r.qty_ret), "qty": flt(r.qty_out) + flt(r.qty_ret),
 		"customers": cint(r.customers),
 	} for r in rows]
+	at = {x["item_code"]: x for x in out}
+	for code, v in (old or {}).items():
+		if code not in at:
+			at[code] = {"item_code": v["item_code"], "item_name": v["item_name"], "uom": "Hộp", "gross": 0.0, "returns": 0.0,
+				"net": 0.0, "qty": 0.0, **({"old_only": True} if old_only(code) else {})}
+			out.append(at[code])
+		x = at[code]
+		x.update({k: x[k] + v[k] for k in ("gross", "returns", "net", "qty")}, qty_out=None, qty_ret=None, customers=None)
 	return sorted(out, key=lambda x: x["net"], reverse=True)
 
 
@@ -153,8 +189,9 @@ def _outlets(start, end, igs, cmap) -> list[dict]:
 	return sorted(out, key=lambda x: x["net"], reverse=True)
 
 
-def _customer_table(key, label, cur: dict, prev: dict, names: dict, prev_full: bool) -> dict:
-	"""Bảng "Tình hình nhập hàng Tết": năm trước / +15% / năm trước đi / năm nay / nhập / trả."""
+def _customer_table(key, label, cur: dict, prev: dict, names: dict, comparable: bool, inside=False) -> dict:
+	"""Bảng "Tình hình nhập hàng Tết": năm trước / +15% / năm trước đi / năm nay / nhập / trả. inside: cả mùa đang xem nằm ở
+	hệ thống cũ → khách cũ chưa nối cũng có % đạt."""
 
 	def line(c, p):
 		prev_net = p["gross"] + p["returns"]
@@ -164,7 +201,7 @@ def _customer_table(key, label, cur: dict, prev: dict, names: dict, prev_full: b
 			"net": net, "gross": c["gross"], "returns": c["returns"],
 			"return_rate_pct": _rate(c["gross"], c["returns"]),
 			# Mùa trước thiếu dữ liệu / nền quá nhỏ → không tính % (tránh hàng chục nghìn %).
-			"attain_pct": pct(net, target) if (prev_full and prev_net >= MIN_BASE_VND) else None}
+			"attain_pct": pct(net, target) if (comparable and prev_net >= MIN_BASE_VND) else None}
 
 	rows, tc, tp = [], _acc(), _acc()
 	for cust in set(cur) | set(prev):
@@ -174,23 +211,35 @@ def _customer_table(key, label, cur: dict, prev: dict, names: dict, prev_full: b
 		for k in ("gross", "returns"):
 			tc[k] += c[k]
 			tp[k] += p[k]
+		route = _route(cust)
 		rows.append({"customer": cust, "customer_name": names.get(cust) or cust,
-			"route": f"/khach/{cust}", **line(c, p)})
+			"route": route, **line(c, p), **({} if route else {"old_only": True, **({} if inside else {"attain_pct": None})})})
 	rows.sort(key=lambda r: (r["net"], r["prev_net"]), reverse=True)
 	return {"key": key, "label": label, "rows": rows, "total": line(tc, tp)}
 
 
 @frappe.whitelist()
-def get_tet_business(tet_year=None, channel=None):
+def get_tet_business(tet_year=None, channel=None, hist=None):
 	"""Kinh doanh Tết trong năm tài chính chứa mùng 1.
 
 	`channel` lọc: tổng, ô tháng, ngành hàng, top khách/sản phẩm, bảng khách. Các khối SO
-	SÁNH KÊNH (donut kênh, cột theo tháng, bảng kết quả kênh) luôn đủ mọi kênh."""
+	SÁNH KÊNH (donut kênh, cột theo tháng, bảng kết quả kênh) luôn đủ mọi kênh.
+
+	hist=1 và có số hệ thống cũ → mọi số ở trên gồm cả tháng của hệ thống cũ, thêm:
+	  history {cutover, label, cur, prev: mùa đang xem / mùa trước có tháng của hệ thống cũ, gap {cur, prev}: tháng thiếu số —
+	  mùa nào thiếu cũng không tính % đạt};
+	  prev.coverage = "full" khi mùa trước đủ mọi tháng ("partial": thiếu tháng, không tính % đạt);
+	  prev.totals {gross, returns, net, return_rate_pct}: hàng Tết CẢ mùa trước của kênh đang lọc, None khi thiếu số;
+	  khách chưa nối: old_only, route = None, attain_pct = None trừ khi cả mùa đang xem nằm ở hệ thống cũ;
+	  mã hàng có số cũ: qty_out, qty_ret, customers = None, mã chưa nối thêm old_only (item_code = mã của hệ thống cũ);
+	  mùa đang xem có tháng của hệ thống cũ → outlets = None (hệ thống cũ không có điểm giao)."""
 	_guard()
 	if channel not in BC_FILTERS:
 		frappe.throw(frappe._("Kênh không hợp lệ: {0}").format(channel))
-	channel = channel or None
+	return with_history(hist, lambda so: _tet_business(tet_year, channel or None, so))
 
+
+def _tet_business(tet_year, channel, so) -> dict:
 	today, dates, fys = getdate(nowdate()), tet_dates_map(), _fiscal_years()
 	year = cint(tet_year) or pick_current_year(today, dates, fys)
 	td = tet_date(year, dates)
@@ -205,18 +254,21 @@ def get_tet_business(tet_year=None, channel=None):
 	def is_tet(ig):
 		return ig in igs_def or is_tet_group(ig)
 
-	rows = _lines(start, end)
+	def lines(a, b) -> list:
+		"""[(kênh, là hàng Tết, dòng)] của [a, b]: hoá đơn + số hệ thống cũ."""
+		return [(_channel_key(cmap, r.grp), is_tet(r.ig), r) for r in _lines(a, b)] + (_old_lines(so, a, b) if so else [])
+
 	labels = dict(BC_CHANNELS)
 	ch_split = {k: {"tet": _acc(), "normal": _acc()} for k in labels}
 	ch_month = {k: {} for k in labels}                 # {kênh: {ym: acc}} — hàng Tết, đủ mọi kênh
 	month, total, normal = {}, _acc(), _acc()          # đã lọc kênh
 	cust_tet = {k: {} for k in labels}                 # {kênh: {khách: acc}} — hàng Tết
 	igs_seen = set()
-	for r in rows:
-		key, tet = _channel_key(cmap, r.grp), is_tet(r.ig)
+	for key, tet, r in lines(start, end):
 		_add(ch_split[key]["tet" if tet else "normal"], r)
 		if tet:
-			igs_seen.add(r.ig)
+			if r.ig:
+				igs_seen.add(r.ig)
 			_add(ch_month[key].setdefault(cint(r.ym), _acc()), r)
 			_add(cust_tet[key].setdefault(r.cust, _acc()), r)
 		if channel in (None, key):
@@ -224,13 +276,26 @@ def get_tet_business(tet_year=None, channel=None):
 			if tet:
 				_add(month.setdefault(cint(r.ym), _acc()), r)
 
-	cust_prev = {k: {} for k in labels}
+	cust_prev, history = {k: {} for k in labels}, None
+	if so:
+		w = so.window(start, end)
+		history = {**so.meta(), "cur": w["used"], "prev": False, "gap": {"cur": w["gap"], "prev": []}}
 	if prev_td:
 		p_start, p_end, p_name = season_period(prev_td, fys)
-		for r in _lines(p_start, p_end):
-			if is_tet(r.ig):
-				_add(cust_prev[_channel_key(cmap, r.grp)].setdefault(r.cust, _acc()), r)
+		total_prev = _acc()
+		for key, tet, r in lines(p_start, p_end):
+			if tet:
+				_add(cust_prev[key].setdefault(r.cust, _acc()), r)
+				if channel in (None, key):
+					_add(total_prev, r)
+		if so:
+			w = so.window(p_start, p_end)
+			history["prev"], history["gap"]["prev"] = w["used"], w["gap"]
+			if w["used"]:
+				prev_cov = "full" if w["ok"] else "partial"
 		prev = {"tet_year": year - 1, "fiscal_year": p_name, "start": str(p_start), "end": str(p_end), "coverage": prev_cov}
+		if so:
+			prev["totals"] = _closed(total_prev) if prev_cov == "full" else None
 	else:
 		prev = {"tet_year": year - 1, "fiscal_year": None, "start": None, "end": None, "coverage": "none"}
 
@@ -243,7 +308,10 @@ def get_tet_business(tet_year=None, channel=None):
 		d = getdate(add_months(d, 1))
 
 	shown = [channel] if channel else ["mt", "npp"]    # kênh có bảng khách + top 10 riêng
-	names = customer_names({c for k in labels for c in cust_tet[k]} | {c for k in shown for c in cust_prev[k]})
+	custs = {c for k in labels for c in cust_tet[k]} | {c for k in shown for c in cust_prev[k]}
+	names = customer_names(custs)
+	if so:
+		names = {**{c: v["customer_name"] for c, v in so.customers().items() if c in custs}, **names}
 	merged: dict = {}
 	for k in ([channel] if channel else labels):
 		for c, a in cust_tet[k].items():
@@ -276,8 +344,12 @@ def get_tet_business(tet_year=None, channel=None):
 		"top_customers": _top_customers(merged, names),
 		"top_by_channel": [] if channel else [
 			{"key": k, "label": labels[k], **_top_customers(cust_tet[k], names)} for k in shown],
-		"products": _products(start, end, igs_seen, chf, chparams),
+		"products": _products(start, end, igs_seen, chf, chparams,
+			so.rows(start, end, by="item", kind="tet", channel=channel, mode="current") if so else None),
 		"customer_tables": [
-			_customer_table(k, labels[k], cust_tet[k], cust_prev[k], names, prev_cov == "full") for k in shown],
-		"outlets": _outlets(start, end, igs_seen, cmap) if channel in (None, "mt") else None,
+			_customer_table(k, labels[k], cust_tet[k], cust_prev[k], names, prev_cov == "full" and not (so and history["gap"]["cur"]),
+				inside=bool(so) and end <= so.end)
+			for k in shown],
+		"outlets": _outlets(start, end, igs_seen, cmap) if channel in (None, "mt") and not (so and history["cur"]) else None,
+		**({"history": history} if so else {}),
 	}

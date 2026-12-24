@@ -1,6 +1,7 @@
 import { html } from '../lib/dom.js';
 import { formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
+import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
 import { paged } from '../components/data-table.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
@@ -27,20 +28,25 @@ export async function render({ container, query }) {
         ${qlNav('al', _k)}
         <div id="kd-ac-body"><div class="kd-skeleton" style="height:280px;"></div></div>
     `;
+    const fresh = turn('kd-ac-body');
     try {
         const d = await api.mgr.actionCenter(_k);
-        renderRows(d.rows || []);
+        if (!fresh()) return;
+        renderRows(d.rows || [], d.history?.stopped || 0);
     } catch (err) {
+        if (!fresh()) return;
         document.getElementById('kd-ac-body').innerHTML =
             `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
     }
 }
 
-function renderRows(rows) {
+/** stopped: khách ngừng mua từ trước khi dùng ERPNext, không có hoá đơn nào nên không xếp được vào bảng này. */
+function renderRows(rows, stopped) {
     const root = document.getElementById('kd-ac-body');
     const noun = CHANNEL_NOUN[_k];
+    const more = stopped ? `<div class="kd-old-note">Chưa gồm ${stopped} ${noun} ngừng mua từ trước khi dùng ERPNext: xem ở <a href="#/ql-ov?k=${_k}" class="kd-link">Tổng quan, “Danh sách ${noun}”</a>.</div>` : '';
     if (!rows.length) {
-        root.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">✅</div><div class="kd-empty-title">Không có ${noun} cần xử lý</div><div class="kd-text-sm">Kênh đang khỏe.</div></div>`;
+        root.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">✅</div><div class="kd-empty-title">Không có ${noun} cần xử lý</div><div class="kd-text-sm">${more ? '' : 'Kênh đang khỏe.'}</div>${more}</div>`;
         return;
     }
     const totalRisk = rows.reduce((s, r) => s + (r.risk_value || 0), 0);
@@ -50,7 +56,7 @@ function renderRows(rows) {
             <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng giá trị rủi ro</div><div class="kd-kpi-value danger">${formatVNDShort(totalRisk)}</div><div class="kd-kpi-sub">Nợ quá hạn + doanh số đang mất</div></div>
         </div>
         <div class="kd-card kd-mt-3">
-            <p class="kd-text-sm kd-text-muted">Sắp theo <strong>giá trị rủi ro</strong> (không theo số lượng) — xử lý từ trên xuống.</p>
+            <p class="kd-text-sm kd-text-muted">Sắp theo <strong>giá trị rủi ro</strong> (không theo số lượng) — xử lý từ trên xuống.</p>${more}
             ${paged({
                 rows,
                 pageSize: 10,

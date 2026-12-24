@@ -1,10 +1,12 @@
 import { html } from '../lib/dom.js';
 import { formatCurrency, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
+import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
 import { showToast } from '../components/toast.js';
 import { emptyState } from '../components/empty-state.js';
 import { paged } from '../components/data-table.js';
+import { sourceNote } from '../components/old-figures.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
 
 // ─── Mục tiêu doanh số THEO KHÁCH (port từ npp quan-ly-target, channel-aware) ─
@@ -15,6 +17,7 @@ let _k = 'npp';
 let _months = 1;
 let _pace = 0;
 let _rows = [];                 // toàn bộ dòng (mọi trang)
+let _ly = null;                 // có số hệ thống cũ: {label "Cả T12/2025", note}, để đối chiếu khi đặt mục tiêu
 const _pending = new Map();     // customer → giá trị đang nhập (chưa lưu) — sống sót khi chuyển trang
 
 /** Tô màu % đạt theo nhịp kỳ vọng: ≥ nhịp = xanh, ≥80% nhịp = vàng, còn lại đỏ. */
@@ -69,8 +72,10 @@ export async function render({ container, query }) {
 async function load(months) {
     _months = months;
     _pending.clear();   // dữ liệu server mới → bỏ nháp cũ
+    const fresh = turn('kd-tg2-totals');
     try {
         const d = await api.mgr.targets(_k, months);
+        if (!fresh()) return;
         if (d.available === false) {
             document.getElementById('kd-tg2-totals').innerHTML = '';
             document.getElementById('kd-tg2-table').innerHTML = emptyState({
@@ -80,17 +85,31 @@ async function load(months) {
             return;
         }
         _pace = d.expected_pace_pct || 0;
-        const t = d.totals || {};
+        const t = d.totals || {}, h = d.history;
+        _ly = h?.ly_label ? { label: `Cả ${escapeHtml(h.ly_label)}`, note: sourceNote(h, lyNote(h, t.ly)) } : null;
         document.getElementById('kd-tg2-totals').innerHTML = html`
             <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng mục tiêu</div><div class="kd-kpi-value">${formatVNDShort(t.target || 0)}</div></div>
-            <div class="kd-kpi-card"><div class="kd-kpi-label">Doanh số thực</div><div class="kd-kpi-value">${formatVNDShort(t.revenue || 0)}</div></div>
+            <div class="kd-kpi-card"><div class="kd-kpi-label">Doanh số thực</div><div class="kd-kpi-value">${formatVNDShort(t.revenue || 0)}</div>${_ly ? `<div class="kd-kpi-sub">${_ly.label}: <span class="kd-old-nb">${t.ly == null ? '—' : formatVNDShort(t.ly)}</span></div>` : ''}</div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">% hoàn thành</div><div class="kd-kpi-value">${t.attainment_pct === null || t.attainment_pct === undefined ? '—' : t.attainment_pct.toFixed(0) + '%'}</div><div class="kd-kpi-sub">Nhịp kỳ vọng ~${_pace.toFixed(0)}%</div></div>
         `;
         renderTable(d.rows || []);
     } catch (err) {
+        if (!fresh()) return;
         document.getElementById('kd-tg2-table').innerHTML =
             `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
     }
+}
+
+/** Hai số tổng chưa gồm khách nào, hay vì sao năm trước chưa có số. */
+function lyNote(h, ly) {
+    const label = escapeHtml(h.ly_label), out = [];
+    const missing = (what, u) => {
+        if (u?.count) out.push(`${what} chưa gồm ${u.count} khách của hệ thống cũ chưa nối với khách trên ERPNext (${formatVNDShort(u.revenue)}).`);
+    };
+    missing('Doanh số kỳ này', h.unlinked);
+    if (ly == null) out.push(`Chưa có số của ${label}: không hệ thống nào có đủ số.`);
+    else missing(`Số của ${label}`, h.ly_unlinked);
+    return out.join(' ');
 }
 
 function renderTable(rows) {
@@ -104,7 +123,7 @@ function renderTable(rows) {
         rows: _rows,
         pageSize: 10,
         render: (slice) => html`
-        <div style="overflow-x:auto;"><table class="kd-table">
+        <div style="overflow-x:auto;"><table class="kd-table${_ly ? ' kd-old-tight' : ''}">
             <thead><tr><th>${noun}</th><th>Tỉnh</th><th>Mục tiêu/tháng</th><th>Gợi ý</th><th class="kd-text-end">Doanh số kỳ</th><th class="kd-text-end">% đạt</th></tr></thead>
             <tbody>
                 ${slice.map((r) => {
@@ -121,7 +140,8 @@ function renderTable(rows) {
                     <td data-label="Gợi ý" style="white-space:nowrap;">
                         ${r.suggested ? html`<span class="kd-text-muted">${formatVNDShort(r.suggested)}</span> <a href="javascript:void(0)" class="kd-tg2-use kd-link kd-text-sm" data-c="${escapeHtml(r.customer)}">dùng</a>` : '<span class="kd-text-muted">—</span>'}
                     </td>
-                    <td data-label="Doanh số" class="kd-text-end">${formatCurrency(r.revenue)}</td>
+                    <td data-label="Doanh số" class="kd-text-end">${_ly ? `<span class="kd-old-cell">${formatCurrency(r.revenue)}<span class="kd-old-pair">${_ly.label}: ${
+                        r.ly == null ? '—' : formatVNDShort(r.ly)}</span></span>` : formatCurrency(r.revenue)}</td>
                     <td data-label="% đạt" class="kd-text-end">${attBadge(r.attainment_pct)}</td>
                 </tr>`;
                 }).join('')}
@@ -136,7 +156,7 @@ function renderTable(rows) {
                 if (inp) { inp.value = inp.dataset.sug || 0; _pending.set(b.dataset.c, parseFloat(inp.value) || 0); inp.focus(); }
             }));
         },
-    });
+    }) + (_ly ? _ly.note : '');
 }
 
 /** Điền gợi ý (TB 3 tháng × 1.1) vào MỌI dòng chưa có mục tiêu — TẤT CẢ các trang. */

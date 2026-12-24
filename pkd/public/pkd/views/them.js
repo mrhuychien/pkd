@@ -3,6 +3,7 @@ import { banner } from '../components/banner.js';
 
 export async function render({ container }) {
     const items = [
+        ['#/lichsu', '🕰', 'Lịch sử bán hàng', 'Doanh số các năm, mùa Tết, khách, sản phẩm, tỉnh — số hệ thống cũ nối với ERPNext'],
         ['#/ql-ov?k=npp', '🛠', 'Quản lý kênh', 'Bộ phân tích sâu NPP · MT · Du lịch (tổng quan, sản phẩm, mục tiêu, công nợ...)'],
         ['#/npp-tt', '💳', 'Thanh toán NPP', 'Cảnh báo NPP quá hạn thanh toán + tác động thưởng 2% — kế toán xử lý'],
         ['#/khampha', '🔍', 'Khám phá', 'Bóc tách doanh số/sản lượng linh hoạt + tải CSV'],

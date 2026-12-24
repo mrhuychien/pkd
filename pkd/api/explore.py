@@ -5,6 +5,7 @@ AN TOÀN SQL: dimension chỉ nhận từ DIMS (whitelist dict cứng) → KHÔN
 nội suy input người dùng vào câu SQL. measure/compare/fmt cũng whitelist. Mọi
 giá trị lọc (item_group, ngày, kênh) truyền qua tham số %s.
 Doanh số loại opening; boxes = sii.qty WHERE uom IN box. Không margin.
+Chỉ đọc hoá đơn trên ERPNext: số hệ thống cũ chỉ có theo tháng, không bóc tách được theo ngày bất kỳ (xem hist).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
+from pkd.api._history import with_history
 from pkd.api.utils import (
 	BOX_UOMS,
 	CHANNEL_KEYS,
@@ -112,13 +114,14 @@ def _labels(dimension, cfg, keys) -> dict:
 	return {k: (k if k not in (None, "") else "(trống)") for k in keys}
 
 
-def _build_rows(dimension, cfg, measure, date_from, date_to, channel, item_group, compare, limit):
+def _build_rows(dimension, cfg, measure, date_from, date_to, channel, item_group, compare, limit, no_prev=False):
+	"""no_prev: hoá đơn trên ERPNext không đủ số của kỳ so sánh → prev_value, growth_pct None (không phải 0)."""
 	main = _series(cfg, measure, date_from, date_to, channel, item_group, limit)
 	prev = None
 	if compare in ("prev", "yoy"):
 		pf, pt = shift_range(date_from, date_to, compare)
 		if pf and pt:
-			prev = _series(cfg, measure, pf, pt, channel, item_group, limit)
+			prev = {} if no_prev else _series(cfg, measure, pf, pt, channel, item_group, limit)
 
 	ordered = sorted(main.items(), key=lambda kv: kv[1], reverse=True)
 	labels = _labels(dimension, cfg, [k for k, _ in ordered])
@@ -127,8 +130,8 @@ def _build_rows(dimension, cfg, measure, date_from, date_to, channel, item_group
 		row = {"key": k, "label": labels.get(k, k), "value": flt(v)}
 		if prev is not None:
 			pv = flt(prev.get(k, 0.0))
-			row["prev_value"] = pv
-			row["growth_pct"] = growth_pct(v, pv)
+			row["prev_value"] = None if no_prev else pv
+			row["growth_pct"] = None if no_prev else growth_pct(v, pv)
 		rows.append(row)
 	return rows
 
@@ -159,9 +162,13 @@ def get_revenue_breakdown(
 	compare=None,
 	fmt="json",
 	limit=500,
+	hist=None,
 ):
 	"""Bóc tách theo `dimension`. Trả rows[{key,label,value,prev_value?,growth_pct?}]
-	+ meta; fmt='csv' → {filename, csv}."""
+	+ meta; fmt='csv' → {filename, csv}. item_group rỗng = mọi nhóm hàng.
+
+	hist=1 và có số hệ thống cũ → meta.history {cutover, label, partial: hoá đơn trên ERPNext không đủ số của kỳ đang xem (có tháng
+	của số cũ, hay tháng không hệ thống nào đủ số), prev_partial: của kỳ so sánh → prev_value, growth_pct = None}."""
 	_guard()
 
 	if dimension not in DIMS:
@@ -182,15 +189,24 @@ def get_revenue_breakdown(
 		)
 
 	date_from, date_to = getdate(date_from), getdate(date_to)
-	compare = compare or None
+	compare, item_group = compare or None, item_group or None   # ô "Tất cả" gửi lên chuỗi rỗng
 	try:
 		limit = max(1, min(int(limit), 2000))
 	except (TypeError, ValueError):
 		limit = 500
 
-	rows = _build_rows(
-		dimension, cfg, measure, date_from, date_to, channel, item_group, compare, limit
-	)
+	return with_history(hist, lambda so: _breakdown(
+		dimension, cfg, measure, date_from, date_to, channel, item_group, compare, limit, fmt, so))
+
+
+def _breakdown(dimension, cfg, measure, date_from, date_to, channel, item_group, compare, limit, fmt, so) -> dict:
+	history = None
+	if so:
+		# Kỳ này đã thiếu số thì kỳ so sánh, sớm hơn, cũng thiếu.
+		history = {**so.meta(), "partial": so.touches(date_from, date_to),
+			"prev_partial": bool(compare) and so.touches(*shift_range(date_from, date_to, compare))}
+	rows = _build_rows(dimension, cfg, measure, date_from, date_to, channel, item_group, compare, limit,
+		no_prev=bool(history) and history["prev_partial"])
 
 	meta = {
 		"measure": measure,
@@ -198,6 +214,7 @@ def get_revenue_breakdown(
 		"dimension_label": cfg["label"],
 		"period": {"from": str(date_from), "to": str(date_to)},
 		"compare": compare,
+		**({"history": history} if history else {}),
 	}
 
 	if fmt == "csv":

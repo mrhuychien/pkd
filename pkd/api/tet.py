@@ -11,6 +11,9 @@ trong view này. Doanh số TRƯỚC VAT, loại opening.
 - Minh bạch dữ liệu: mỗi mùa có `coverage` (full/partial/none so với ngày hệ thống bắt
   đầu có hoá đơn) → mùa chưa có dữ liệu không bị vẽ thành đường 0 gây hiểu nhầm; đo
   doanh số HÀNG TẾT đã bán TRƯỚC cửa sổ + gợi ý độ dài cửa sổ phủ được nó.
+- hist=1 (xem _history): mùa trước ERPNext lấy số hệ thống cũ. Số cũ chỉ có theo tháng nên coverage = "month": đường luỹ kế
+  chỉ có điểm ở cuối mỗi tháng và ở mùng 1; số tới đúng mốc D-N, số cả mùa là ước theo tỷ lệ ngày — không tính %. Kênh của
+  số cũ = kênh HIỆN TẠI của khách, như khối Kinh doanh Tết: hai mùa của một khách nằm cùng một kênh.
 """
 
 from __future__ import annotations
@@ -18,8 +21,9 @@ from __future__ import annotations
 import math
 
 import frappe
-from frappe.utils import add_days, cint, flt, getdate, nowdate
+from frappe.utils import add_days, cint, flt, get_first_day, get_last_day, getdate, nowdate
 
+from pkd.api._history import is_month_end, old_only, with_history
 from pkd.api._metrics import active_customers, customer_names, customers_in_groups
 from pkd.api.report import BC_CHANNELS, BC_FILTERS, _fiscal_years, _group_filter_sql
 from pkd.api.utils import (
@@ -109,11 +113,56 @@ def _season_coverage(data_start, td, n) -> str:
 	return "full"
 
 
-def _sold_before_window(cur_tet, n, prev_tet, chf, chparams, item_group):
+def _with_old_season(so, cum, td, n, channel, item_group, extra) -> tuple:
+	"""(cum, mốc vẽ được) của mùa có tháng nằm ở hệ thống cũ. Mốc vẽ được = cuối mỗi tháng của hệ thống cũ, mùng 1 Tết và mọi ngày
+	sau tháng mốc. cum chỉ còn các mốc đó + offset `extra` (= phần hoá đơn + số cũ từ đầu cửa sổ tới mốc, tháng lẻ ước theo ngày)."""
+	start = add_days(td, -n)
+	days = {off: add_days(td, off) for off in range(-n, 1)}
+	drawn = [off for off, d in days.items() if d.strftime("%Y-%m") >= so.first and (off == 0 or is_month_end(d) or d > so.end)]
+	loc = {"channel": channel, "mode": "current"}
+	by_month = so.window(start, min(td, so.end), by="period", **loc)["rows"] if not item_group else {}
+	is_tet = bool(item_group) and (item_group in tet_item_groups() or is_tet_group(item_group))
+
+	def old(end):
+		if item_group:
+			w = so.window(start, end, by="group", tet=is_tet, **loc)
+			return w["rows"].get(item_group, {}).get("net", 0.0)
+		if is_month_end(end):
+			return sum(v["net"] for m, v in by_month.items() if m <= end.strftime("%Y-%m"))
+		return so.season(start, end, **loc)["net"]
+
+	return {off: cum[off] + old(min(days[off], so.end)) for off in {*drawn, extra} if off in days}, set(drawn)
+
+
+def _old_sold_before(so, start, end, cur_tet, channel, item_group) -> dict | None:
+	"""Phần hệ thống cũ của _sold_before_window([start, end]): các tháng bán LIỀN TRƯỚC cửa sổ, đi lùi tới khi cả tháng bán dưới 1%
+	phần đã bán trong cửa sổ — hàng Tết bán lẻ giữa năm không phải đầu mùa. → {amount, first (date), groups, estimated: có tháng
+	cắt ngang, ước theo ngày} | None; không phần nào của cửa sổ nằm ở hệ thống cũ → None."""
+	is_tet = not item_group or item_group in tet_item_groups() or is_tet_group(item_group)
+
+	def sold(a, b) -> tuple:
+		w = so.window(a, b, by="group", kind=None if item_group else "tet", channel=channel, mode="current", tet=is_tet)
+		rows = {g: v["gross"] for g, v in w["rows"].items() if not item_group or g == item_group}
+		return sum(rows.values()), {g for g, v in rows.items() if v > 0}, w["q"] == "est"
+
+	floor = sold(add_days(end, 1), cur_tet)[0] * 0.01
+	total, first, groups, estimated = 0.0, None, set(), False
+	while floor > 0 and end >= start and sold(get_first_day(end), get_last_day(end))[0] >= floor:
+		a = max(getdate(start), getdate(get_first_day(end)))
+		amount, names, est = sold(a, end)
+		if amount <= 0:
+			break
+		total, first, groups, estimated = total + amount, a, groups | names, estimated or est
+		end = add_days(a, -1)
+	return {"amount": total, "first": first, "groups": groups, "estimated": estimated} if first else None
+
+
+def _sold_before_window(cur_tet, n, prev_tet, chf, chparams, item_group, so=None, channel=None):
 	"""Doanh số bán ra (net, không gồm trả về) từ sau Tết trước tới TRƯỚC cửa sổ hiện hành.
 
 	Không lọc nhóm hàng → chỉ tính nhóm HÀNG TẾT (tên chứa "tết"); có lọc → nhóm đã chọn.
-	Trả None nếu không có gì — dùng để cảnh báo "cửa sổ đang bỏ sót đầu mùa"."""
+	Trả None nếu không có gì — dùng để cảnh báo "cửa sổ đang bỏ sót đầu mùa".
+	so: mùa nằm ở hệ thống cũ → cộng thêm _old_sold_before; estimated True khi số đó là ước."""
 	start = add_days(prev_tet, 1) if prev_tet else add_days(cur_tet, -365)
 	end = add_days(cur_tet, -n - 1)
 	if end < start:
@@ -132,10 +181,11 @@ def _sold_before_window(cur_tet, n, prev_tet, chf, chparams, item_group):
 	)
 	igs = tet_item_groups()
 	rows = [r for r in rows if (r.ig == item_group if item_group else (r.ig in igs or is_tet_group(r.ig)))]
-	amt = sum(flt(r.amt) for r in rows)
+	old = _old_sold_before(so, start, end, cur_tet, channel, item_group) if so else None
+	amt = sum(flt(r.amt) for r in rows) + (old["amount"] if old else 0.0)
 	if amt <= 0:
 		return None
-	first = min(getdate(r.first_d) for r in rows if r.first_d)
+	first = min([getdate(r.first_d) for r in rows if r.first_d] + ([old["first"]] if old else []))
 	need = (cur_tet - first).days
 	return {
 		"amount": amt,
@@ -143,9 +193,10 @@ def _sold_before_window(cur_tet, n, prev_tet, chf, chparams, item_group):
 		"from": str(start),
 		"to": str(end),
 		"scope": "item_group" if item_group else "tet_groups",
-		"groups": sorted(r.ig for r in rows if r.ig),
+		"groups": sorted({r.ig for r in rows if r.ig} | (old["groups"] if old else set())),
 		# Làm tròn lên bội 30 ngày để phủ trọn từ ngày bán Hàng Tết đầu tiên.
 		"suggested_window": min(WINDOW_MAX, int(math.ceil(need / 30.0) * 30)),
+		**({"estimated": old["estimated"]} if old else {}),
 	}
 
 
@@ -161,12 +212,21 @@ def pick_current_year(today, dates, fys) -> int:
 
 
 @frappe.whitelist()
-def get_tet_dashboard(tet_year=None, channel=None, item_group=None, window=None):
-	"""Series 4 mùa (luỹ kế theo mốc D-N) + thẻ tiến độ + coverage NPP + bảng MT + minh bạch dữ liệu."""
+def get_tet_dashboard(tet_year=None, channel=None, item_group=None, window=None, hist=None):
+	"""Series 4 mùa (luỹ kế theo mốc D-N) + thẻ tiến độ + coverage NPP + bảng MT + minh bạch dữ liệu.
+
+	hist=1 và có số hệ thống cũ → series[].coverage có thêm "month" (points chỉ có cum ở cuối tháng và ở mùng 1, còn lại None);
+	cards.cur_estimated / prev_estimated, accum.cur_estimated / prev_estimated: số của mùa đó là ước (≈, không %); dòng accum của
+	khách cũ chưa nối: old_only, route None; mt_status None khi mùa nằm trọn ở hệ thống cũ (danh sách chuỗi là của hôm nay);
+	coverage_npp.prev_same_offset None khi mùa trước chỉ có số theo tháng mà chưa hết mùa; season_years lùi tới mùa đầu của hệ
+	thống cũ; history {cutover, label}."""
 	_guard()
 	if channel not in BC_FILTERS:
 		frappe.throw(frappe._("Kênh không hợp lệ: {0}").format(channel))
-	channel = channel or None
+	return with_history(hist, lambda so: _dashboard(tet_year, channel or None, item_group, window, so))
+
+
+def _dashboard(tet_year, channel, item_group, window, so) -> dict:
 	settings = get_settings()
 	today = getdate(nowdate())
 	settings_n = int(settings.tet_cua_so_ngay or 150)
@@ -193,10 +253,17 @@ def get_tet_dashboard(tet_year=None, channel=None, item_group=None, window=None)
 	# 4 mùa: 3 mùa gần nhất + hiện hành.
 	years = [y for y in (cur_year - 3, cur_year - 2, cur_year - 1, cur_year) if y in dates]
 	series, cum_by_year, coverage_by_year = [], {}, {}
+	estimated = set()   # mùa có tháng của hệ thống cũ
 	for y in years:
 		td = tet_date(y, dates)
 		cum = _season_cumulative(td, n, chf, chparams, item_group)
 		cov = _season_coverage(data_start, td, n)
+		drawn = None
+		old = so.window(add_days(td, -n), td) if so else None
+		if old and old["used"]:
+			cum, drawn = _with_old_season(so, cum, td, n, channel, item_group, off_today)
+			cov = "partial" if old["gap"] else "month"
+			estimated.add(y)
 		cum_by_year[y], coverage_by_year[y] = cum, cov
 		is_cur = y == cur_year
 		series.append({
@@ -206,8 +273,8 @@ def get_tet_dashboard(tet_year=None, channel=None, item_group=None, window=None)
 			"coverage": cov,
 			"total": cum[0],
 			# Mùa hiện hành: chỉ vẽ tới HÔM NAY (ngày tương lai = None, không kéo ngang tới D0).
-			"points": [{"off": off, "cum": (None if (is_cur and off > off_today) else cum[off])}
-				for off in range(-n, 1)],
+			"points": [{"off": off, "cum": (None if (is_cur and off > off_today) or (drawn is not None and off not in drawn)
+				else cum[off])} for off in range(-n, 1)],
 		})
 
 	cur_cum = cum_by_year.get(cur_year, {}).get(off_today, 0.0) if phase != "before_window" else 0.0
@@ -219,9 +286,9 @@ def get_tet_dashboard(tet_year=None, channel=None, item_group=None, window=None)
 
 	if prev_cum_same is not None and prev_cum_same < MIN_BASE_VND:
 		prev_cum_same = None
-	vs_prev_pct = pct(cur_cum, prev_cum_same) if prev_cum_same else None
-	# Ước cả mùa (thô): cur_cum / prev_cum_same × prev_full.
-	est_full = (cur_cum / prev_cum_same * prev_full) if (prev_cum_same and prev_full) else None
+	vs_prev_pct = pct(cur_cum, prev_cum_same) if prev_cum_same and not estimated & {cur_year, prev_year} else None
+	# Ước cả mùa (thô): cur_cum / prev_cum_same × prev_full. Mùa trước thiếu số (hist=1) thì tỷ lệ đó sai hẳn.
+	est_full = (cur_cum / prev_cum_same * prev_full) if (prev_cum_same and prev_full and not (so and prev_cov == "partial")) else None
 
 	result = {
 		"available": True,
@@ -231,9 +298,10 @@ def get_tet_dashboard(tet_year=None, channel=None, item_group=None, window=None)
 		"settings_window_days": settings_n,
 		"window_start": str(window_start),
 		"phase": phase,
-		"data_start": str(data_start) if data_start else None,
+		"data_start": f"{so.first}-01" if so and so.first else str(data_start) if data_start else None,
 		# Mùa chọn được: 3 năm trước → năm sau (có mốc Tết) — sau Tết vẫn xem lại mùa vừa xong.
-		"season_years": sorted(y for y in dates if today.year - 3 <= y <= today.year + 1),
+		"season_years": sorted(y for y in dates if y <= today.year + 1 and (today.year - 3 <= y or
+			(so and so.first and add_days(getdate(dates[y]), -n) >= getdate(f"{so.first}-01")))),
 		"channel": channel,
 		"item_group": item_group,
 		"series": series,
@@ -247,26 +315,34 @@ def get_tet_dashboard(tet_year=None, channel=None, item_group=None, window=None)
 			"prev_full_season": prev_full,
 			"prev_year": prev_year,
 			"prev_coverage": prev_cov,
+			**({"cur_estimated": cur_year in estimated, "prev_estimated": prev_year in estimated} if so else {}),
 		},
 		"sold_before_window": _sold_before_window(
-			cur_tet, n, tet_date(prev_year, dates), chf, chparams, item_group),
+			cur_tet, n, tet_date(prev_year, dates), chf, chparams, item_group, so, channel),
 	}
 
 	# Tích luỹ mọi loại hàng theo khách (mặc định NPP) — so cùng mốc D-N mùa trước.
 	result["accum"] = _accum(
-		channel or "npp", cmap, cur_tet, tet_date(prev_year, dates), n, off_today, phase, prev_cov)
+		channel or "npp", cmap, cur_tet, tet_date(prev_year, dates), n, off_today, phase, prev_cov, so)
 
 	# Coverage NPP (nếu áp vào NPP hoặc toàn phòng).
 	if channel in (None, "npp"):
-		result["coverage_npp"] = _coverage(groups_of("npp"), cur_tet, prev_year, n, off_today, dates)
+		result["coverage_npp"] = _coverage(groups_of("npp"), cur_tet, prev_year, n, off_today, dates, so)
 	# Bảng chuỗi MT đã/chưa có đơn trong cửa sổ.
 	if channel in (None, "mt"):
-		result["mt_status"] = _mt_status(groups_of("mt"), cur_tet, n, today)
+		result["mt_status"] = None if so and cur_tet <= so.end else _mt_status(groups_of("mt"), cur_tet, n, today, so)
 
-	return result
+	return {**result, **({"history": so.meta()} if so else {})}
 
 
-def _accum(channel, cmap, cur_tet, prev_tet, n, off_today, phase, prev_cov) -> dict:
+def _old_buyers(so, start, end, channel) -> set:
+	"""Khách của kênh có mua ở hệ thống cũ trong các tháng của [start, end] (rỗng khi so None)."""
+	if not so:
+		return set()
+	return {k for k, v in so.window(start, end, by="customer", channel=channel, mode="current")["rows"].items() if v["gross"] > 0}
+
+
+def _accum(channel, cmap, cur_tet, prev_tet, n, off_today, phase, prev_cov, so=None) -> dict:
 	"""Tích luỹ doanh số thực (MỌI loại hàng) từng khách trong cửa sổ, tới mốc D hôm nay."""
 	cs, ce = add_days(cur_tet, -n), add_days(cur_tet, off_today)
 	out = {"channel": channel, "label": dict(BC_CHANNELS)[channel], "from": str(cs), "to": str(ce),
@@ -296,11 +372,25 @@ def _accum(channel, cmap, cur_tet, prev_tet, n, off_today, phase, prev_cov) -> d
 			return None
 		return round((cur - prev) / prev * 100, 1)
 
-	names = customer_names([r.cust for r in rows])
+	labels = {}
+	if so:
+		loc = {"by": "customer", "channel": channel, "mode": "current"}
+		old = {"cur": so.season(cs, ce, **loc), "prev": so.season(ps, pe, **loc) if prev_tet else {"used": False, "rows": {}}}
+		out.update(cur_estimated=old["cur"]["used"], prev_estimated=old["prev"]["used"])
+		merged = {r.cust: r for r in rows}
+		for side, w in old.items():
+			for c, v in w["rows"].items():
+				r = merged.setdefault(c, frappe._dict(cust=c, cur=0.0, prev=0.0))
+				r[side] = flt(r[side]) + v["net"]
+				labels[c] = v["customer_name"]
+		rows = list(merged.values())
+	names = customer_names([r.cust for r in rows if not old_only(r.cust)])
 	for r in rows:
 		cur, prev = flt(r.cur), flt(r.prev) if prev_tet else 0.0
-		out["rows"].append({"customer": r.cust, "customer_name": names.get(r.cust) or r.cust,
+		out["rows"].append({"customer": r.cust, "customer_name": names.get(r.cust) or labels.get(r.cust) or r.cust,
 			"route": f"/khach/{r.cust}", "cur": cur, "prev": prev, "growth_pct": growth(cur, prev)})
+		if old_only(r.cust):
+			out["rows"][-1].update(route=None, old_only=True)
 	out["rows"].sort(key=lambda x: x["cur"], reverse=True)
 	tc, tp = sum(x["cur"] for x in out["rows"]), sum(x["prev"] for x in out["rows"])
 	out["total"] = {"cur": tc, "prev": tp, "growth_pct": growth(tc, tp)}
@@ -308,22 +398,26 @@ def _accum(channel, cmap, cur_tet, prev_tet, n, off_today, phase, prev_cov) -> d
 	return out
 
 
-def _coverage(npp_groups, cur_tet, prev_year, n, off_today, dates=None):
-	"""# NPP đã lên đơn mùa này (đến mốc) vs cùng mốc mùa trước."""
+def _coverage(npp_groups, cur_tet, prev_year, n, off_today, dates=None, so=None):
+	"""# NPP đã lên đơn mùa này (đến mốc) vs cùng mốc mùa trước. Mùa trước nằm ở hệ thống cũ mà mùa này chưa xong → None: số cũ chỉ
+	có theo tháng, không biết tới đúng mốc đó đã có ai."""
 	cur_end = add_days(cur_tet, off_today)
-	cur = active_customers(npp_groups, add_days(cur_tet, -n), cur_end)
+	cur = active_customers(npp_groups, add_days(cur_tet, -n), cur_end) | _old_buyers(so, add_days(cur_tet, -n), cur_end, "npp")
 	prev = set()
 	prev_tet = tet_date(prev_year, dates)
 	if prev_tet:
-		prev = active_customers(npp_groups, add_days(prev_tet, -n), add_days(prev_tet, off_today))
+		start, end = add_days(prev_tet, -n), add_days(prev_tet, off_today)
+		if so and off_today < 0 and so.touches(start, end):
+			return {"current": len(cur), "prev_same_offset": None}
+		prev = active_customers(npp_groups, start, end) | _old_buyers(so, start, end, "npp")
 	return {"current": len(cur), "prev_same_offset": len(prev)}
 
 
-def _mt_status(mt_groups, cur_tet, n, today):
+def _mt_status(mt_groups, cur_tet, n, today, so=None):
 	"""Chuỗi MT đã/chưa có đơn trong cửa sổ Tết hiện hành."""
 	roster = customers_in_groups(mt_groups)
 	end = min(today, cur_tet)
-	ordered = active_customers(mt_groups, add_days(cur_tet, -n), end)
+	ordered = active_customers(mt_groups, add_days(cur_tet, -n), end) | _old_buyers(so, add_days(cur_tet, -n), end, "mt")
 	names = {r.name: r.customer_name for r in roster}
 	done = [{"customer": c, "customer_name": names.get(c, c), "route": f"/khach/{c}"} for c in names if c in ordered]
 	pending = [{"customer": c, "customer_name": names.get(c, c), "route": f"/khach/{c}"} for c in names if c not in ordered]

@@ -7,6 +7,7 @@ import { html } from '../lib/dom.js';
 import { formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import { pagedTable } from './data-table.js';
 import { loadChartLib } from './chart.js';
+import { oldMonthFooter, sourceNote } from './old-figures.js';
 
 // Màu theo NGỮ NGHĨA cố định (palette đã validate): mua = xanh dương, mới =
 // xanh lục, rời = đỏ, tỷ lệ trả = cam, tham chiếu = xám trung tính.
@@ -20,11 +21,24 @@ function deltaBadge(v) {
     return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;">${up ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%</span>`;
 }
 
-function moverTable(rows, tone) {
+/** Lúc mới chuyển sang ERPNext (history.partial_90): 90 ngày liền trước có phần nằm ở hệ thống cũ nên không so được.
+ *  90 ngày này mà cũng chạm hệ thống cũ thì nói luôn: các ô 90 ngày chỉ đếm hoá đơn trên ERPNext. */
+function partialNote(d) {
+    if (!d.history?.partial_90) return '';
+    const from = new Date(`${d.meta.asof}T00:00:00`);
+    from.setDate(from.getDate() - 89);
+    const inside = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}` <= d.history.cutover;
+    return `
+        <div class="kd-text-sm kd-text-muted kd-mb-2">Chưa so được với 90 ngày trước: khoảng đó có phần nằm ở hệ thống cũ, chỉ có số theo tháng.${
+            inside ? ` Số 90 ngày bên dưới cũng mới gồm phần sau ${escapeHtml(d.history.label)}, trên ERPNext.` : ''}</div>`;
+}
+
+function moverTable(rows, tone, emptyMessage) {
     return pagedTable({
         columns: [
             { key: 'customer_name', label: 'Khách', render: (r) =>
-                `<a href="#${escapeHtml(r.route || '')}" class="kd-link">${escapeHtml(r.customer_name)}</a>${r.is_new ? ' <span class="kd-badge kd-badge-success">Mới</span>' : ''}` },
+                `<a href="#${escapeHtml(r.route || '')}" class="kd-link">${escapeHtml(r.customer_name)}</a>${r.is_new ? ' <span class="kd-badge kd-badge-success">Mới</span>' : ''}${
+                    r.is_back ? ' <span class="kd-badge kd-badge-primary" title="Khách của hệ thống cũ, đã nghỉ mua rồi mua lại">Quay lại</span>' : ''}` },
             { key: 'prev90', label: '90N trước', render: (r) => formatVNDShort(r.prev90) },
             { key: 'cur90', label: '90N này', render: (r) => formatVNDShort(r.cur90) },
             { key: 'delta', label: 'Chênh', render: (r) =>
@@ -32,16 +46,20 @@ function moverTable(rows, tone) {
             { key: 'pct', label: '%', render: (r) => deltaBadge(r.pct) },
         ],
         rows: rows || [],
-        emptyMessage: 'Không có biến động đáng kể',
+        emptyMessage,
     });
 }
 
-export function governanceHtml(d) {
+/** source = false: màn đã có câu nguồn số ở khối khác, cuối khối này chỉ ghi phần riêng. */
+export function governanceHtml(d, { source = true } = {}) {
     const h = d.health || {};
     const cc = d.concentration || {};
     const debt = d.debt || {};
     const meta = d.meta || {};
     const pace = d.pace || {};
+    const noMover = d.history?.partial_90 ? 'Chưa so được với 90 ngày trước' : 'Không có biến động đáng kể';
+    const unlinked = d.history?.unlinked || 0;
+    const own = unlinked ? `${formatNumber(unlinked)} khách của hệ thống cũ chưa nối với khách trên ERPNext không tính vào mới / rời bỏ.` : '';
 
     const paceChips = (pace.channels || []).map((c) => {
         const att = c.attainment_pct;
@@ -57,7 +75,7 @@ export function governanceHtml(d) {
             Phạm vi: <b>${escapeHtml(meta.label || '')}</b> · tính đến ${escapeHtml(meta.asof || '')} ·
             tập khách theo <b>roster</b> (khách hiện thuộc kênh — có thể lệch nhẹ với "Kinh doanh chung" vốn theo nhóm ghi trên hoá đơn) ·
             doanh số chưa VAT · "rời bỏ" = quá ${meta.lost_days || 90} ngày không mua
-        </div>
+        </div>${partialNote(d)}
 
         <div class="kd-stat-grid">
             <div class="kd-stat-tile"><div class="kd-stat-label">Khách mua 90 ngày</div>
@@ -65,7 +83,7 @@ export function governanceHtml(d) {
                 <div class="kd-stat-sub">có hoá đơn trong 90N</div></div>
             <div class="kd-stat-tile kd-stat-success"><div class="kd-stat-label">Khách mới 90N</div>
                 <div class="kd-stat-value">${formatNumber(h.new_90)}</div>
-                <div class="kd-stat-sub">đơn đầu tiên trong 90N</div></div>
+                <div class="kd-stat-sub">đơn đầu tiên trong 90N${h.back_90 ? ` · ${formatNumber(h.back_90)} khách cũ quay lại` : ''}</div></div>
             <div class="kd-stat-tile kd-stat-danger"><div class="kd-stat-label">Khách rời bỏ 90N</div>
                 <div class="kd-stat-value">${formatNumber(h.lost_90)}</div>
                 <div class="kd-stat-sub">ròng: ${h.net_90 >= 0 ? '+' : ''}${formatNumber(h.net_90)} khách</div></div>
@@ -105,9 +123,9 @@ export function governanceHtml(d) {
 
         <div class="kd-grid-2 kd-mt-2">
             <div class="kd-card"><h3 class="kd-font-bold kd-mb-2">🔻 Giảm sút mạnh nhất (90N vs 90N trước)</h3>
-                ${moverTable((d.movers || {}).down, 'danger')}</div>
+                ${moverTable((d.movers || {}).down, 'danger', noMover)}</div>
             <div class="kd-card"><h3 class="kd-font-bold kd-mb-2">🔺 Tăng trưởng mạnh nhất</h3>
-                ${moverTable((d.movers || {}).up, 'success')}</div>
+                ${moverTable((d.movers || {}).up, 'success', noMover)}</div>
         </div>
 
         <div class="kd-grid-2 kd-mt-2">
@@ -126,7 +144,7 @@ export function governanceHtml(d) {
                     <b style="color:var(--kd-danger);">${formatNumber(debt.no_buy_count)} khách · ${formatVNDShort(debt.no_buy_amount)}</b></div>
                 <div class="kd-text-sm kd-text-muted kd-mt-2">"Ngừng mua" = quá ${meta.dormant_days || 30} ngày không có hoá đơn — nợ của nhóm này khó đòi dần theo thời gian.</div>
             </div>
-        </div>
+        </div>${source ? sourceNote(d.history, own) : own && `<div class="kd-old-note">${own}</div>`}
     `;
 }
 
@@ -145,7 +163,8 @@ function renderCharts(Chart, registry, d, root) {
             { label: 'Rời bỏ', data: flow.map((f) => f.lost), backgroundColor: C.lost, borderRadius: 3 },
         ] },
         options: { responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+                ...(d.history ? { tooltip: { callbacks: { footer: oldMonthFooter(flow) } } } : {}) },
             scales: { y: { ticks: { callback: (v) => formatNumber(v), precision: 0 } } } },
     }));
 
@@ -161,16 +180,18 @@ function renderCharts(Chart, registry, d, root) {
         }] },
         options: { responsive: true, maintainAspectRatio: false,
             plugins: { legend: { display: false },
-                tooltip: { callbacks: { label: (c) => `Tỷ lệ trả: ${pctTxt(c.parsed.y)}${flow[c.dataIndex]?.return_spike ? ' ⚠ đột biến' : ''}` } } },
+                tooltip: { callbacks: { label: (c) => `Tỷ lệ trả: ${pctTxt(c.parsed.y)}${flow[c.dataIndex]?.return_spike ? ' ⚠ đột biến' : ''}`,
+                    ...(d.history ? { footer: oldMonthFooter(flow) } : {}) } } },
             scales: { y: { ticks: { callback: (v) => v + '%' } } } },
     }));
 }
 
 /** Vẽ toàn bộ panel vào `body`. Caller giữ 1 chartRegistry riêng và
  *  gọi registry.destroy() TRƯỚC khi đổi nội dung body (chống leak). */
-export async function renderGovernance(body, d, registry) {
-    body.innerHTML = governanceHtml(d);
+export async function renderGovernance(body, d, registry, opts) {
+    body.innerHTML = governanceHtml(d, opts);
+    const drawn = body.firstElementChild;
     const Chart = await loadChartLib();
-    if (!body.isConnected) return;   // caller đã re-render/điều hướng trong lúc chờ lib
+    if (!drawn?.isConnected) return;   // caller đã vẽ lượt khác vào body, hay đã sang màn khác, trong lúc chờ thư viện
     renderCharts(Chart, registry, d, body);
 }

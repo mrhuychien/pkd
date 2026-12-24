@@ -8,7 +8,7 @@ Sau `migrate → build --app pkd → restart → refresh`, đăng nhập user c�
 - [ ] `[VERIFY]` UOM thùng: `BOX_UOMS = ("Thùng","Box")` trong `pkd/api/utils.py` khớp site.
 - [ ] Ngày Tết lấy từ BC Settings › Ngày mùng 1 Tết (app bc, nguồn duy nhất); `TET_DATES` (2015–2035, theo âm lịch Việt Nam UTC+7 — vd Tết 2030 là 02/02, không phải 03/02 của lịch Trung Quốc) trong `pkd/api/utils.py` chỉ là dự phòng khi site chưa cài bc hoặc năm chưa khai.
 
-## 10 route
+## 11 route
 | # | Route | Kỳ vọng |
 |---|---|---|
 | 1 | `#/` Tổng quan | KPI×4, 3 thẻ kênh, 5 hàng đợi (badge count), donut mix; thẻ Tết nếu trong cửa sổ |
@@ -19,8 +19,16 @@ Sau `migrate → build --app pkd → restart → refresh`, đăng nhập user c�
 | 6 | `#/trungbay` | chương trình + rank NPP/NVBH; empty nếu chưa cài salep / thiếu Channel Manager |
 | 7 | `#/tet` | chart 4 mùa theo D-N, thẻ tiến độ, MT chưa đơn |
 | 8 | `#/chitieu` | ma trận 12×3 + đèn; tap ô → modal nhập → lưu → refresh |
-| 9 | `#/khampha` | filter → bảng + bar top15; nút Tải CSV ra file |
+| 9 | `#/khampha` | filter → bảng + bar top15 (có dòng ngay cả khi Nhóm hàng để "Tất cả"); nút Tải CSV ra file |
 | 10 | `#/khach/<id>` | hồ sơ + badges + 12m + SKU + aging + 20 HĐ (mở từ mọi bảng/queue) |
+| 11 | `#/lichsu` | Lịch sử bán hàng: 5 tab, ô chọn kênh; chưa nạp số cũ → một khung nói rõ vì sao |
+
+## Số của hệ thống cũ (đã nạp ở `/bc#/nap-lich-su`)
+- [ ] `#/lichsu` khớp `/bc#/lich-su`: bán ra từng năm tài chính, từng mùa Tết.
+- [ ] Tổng quan › Kinh doanh chung: "So cùng kỳ (hết T…)" có phần trăm + cặp số; năm trước không còn trống.
+- [ ] Khách nghỉ mua từ trước khi dùng ERPNext không còn bị đếm là "khách mới" khi mua lại.
+- [ ] Quản lý kênh › Cần xử lý: cuối câu đầu bảng nói còn bao nhiêu khách nghỉ từ hệ thống cũ, bấm vào ra danh sách của đúng kênh.
+- [ ] Tắt "Dùng trong báo cáo" ở bc → các màn trở lại như trước, tab `#/lichsu` vẫn xem được.
 
 ## Đối chiếu số liệu (Gate 2)
 - [ ] Doanh số MTD 1 tháng bất kỳ khớp report chuẩn ERPNext (đã loại `is_opening`).

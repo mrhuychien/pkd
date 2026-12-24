@@ -3,13 +3,15 @@
 
 Doanh số: docstatus=1 + loại is_opening. Công nợ (aging): giữ opening.
 So kỳ period-aligned. Attribution theo si.customer_group. Không margin/COGS.
+hist=1 (xem _history): tham chiếu CẢ tháng này năm trước (số hệ thống cũ chỉ có theo tháng) và DSO trên đủ 12 tháng.
 """
 
 from __future__ import annotations
 
 import frappe
-from frappe.utils import add_months, flt, getdate
+from frappe.utils import add_months, flt, get_first_day, get_last_day, getdate
 
+from pkd.api._history import growth, month_label, reached, with_history, year_before
 from pkd.api.utils import (
 	BOX_UOMS,
 	CHANNEL_KEYS,
@@ -137,7 +139,7 @@ def _mix_item_group(start, end, limit: int = 10) -> list[dict]:
 	return out
 
 
-def _aging_total(today) -> dict:
+def _aging_total(today, so=None) -> dict:
 	"""Aging công nợ TOÀN BỘ khách (COALESCE(due_date,posting_date)). GIỮ opening."""
 	row = frappe.db.sql(
 		"""
@@ -162,8 +164,9 @@ def _aging_total(today) -> dict:
 	)[0]
 	total_debt = flt(row.total)
 	# DSO = nợ / doanh số 12 tháng × 365 (doanh số loại opening).
-	rev12 = _revenue_window(add_months(getdate(today), -12), today)
-	dso = round(total_debt / rev12 * 365, 1) if rev12 else None
+	rev12, days = (so.revenue_12m(_revenue_window, today) if so
+		else (_revenue_window(add_months(getdate(today), -12), today), 365))
+	dso = round(total_debt / rev12 * days, 1) if rev12 else None
 	return {
 		"current": flt(row.current_amt),
 		"d1_30": flt(row.d1_30),
@@ -207,12 +210,32 @@ def _invoices_buyers(start, end) -> dict:
 	return {"invoices": row.invoices or 0, "buyers": row.buyers or 0}
 
 
+def _gross_by_channel(start, end, cmap, so=None) -> dict | None:
+	"""{kênh: bán ra} của [start, end]. so: cộng số hệ thống cũ; None khi cửa sổ cắt ngang một tháng của hệ thống cũ (chỉ có
+	số cả tháng) hay có tháng thiếu số → không đem so được."""
+	out = _to_channels(_rev_split_by_group(start, end)[0], cmap)
+	if so:
+		w = so.window(start, end, by="channel")
+		if not w["ok"]:
+			return None
+		for k, v in w["rows"].items():
+			out[k] += v["gross"]
+	return out
+
+
 # ─── API ─────────────────────────────────────────────────────────────────────
 @frappe.whitelist()
-def get_overview():
-	"""Tổng quan: period, total, channels[], mix nhóm hàng, aging, action_counts."""
-	_guard()
+def get_overview(hist=None):
+	"""Tổng quan: period, total, channels[], mix nhóm hàng, aging, action_counts.
 
+	hist=1 và có số hệ thống cũ → thêm history và ly_month ở total + từng kênh: CẢ tháng này của năm trước {label "T12/2025",
+	gross, reached_pct: bán ra đến nay bằng bao nhiêu % của nó} | None khi thiếu số. growth_pct / yoy_pct (cùng số ngày) = None
+	khi kỳ đem so nằm trong tháng của hệ thống cũ, trừ ngày cuối tháng: so được cả tháng."""
+	_guard()
+	return with_history(hist, _overview)
+
+
+def _overview(so) -> dict:
 	period = period_mtd()
 	prev = shift_period(period, 1)
 	yoy = shift_period(period, 12)
@@ -224,12 +247,23 @@ def get_overview():
 	g_mtd, r_mtd = _rev_split_by_group(period["start"], period["end"])
 	ch_mtd = _to_channels(g_mtd, cmap)
 	ch_ret = _to_channels(r_mtd, cmap)
-	ch_prev = _to_channels(_rev_split_by_group(prev["start"], prev["end"])[0], cmap)
-	ch_yoy = _to_channels(_rev_split_by_group(yoy["start"], yoy["end"])[0], cmap)
+	ch_prev = _gross_by_channel(prev["start"], prev["end"], cmap, so)
+	ch_yoy = _gross_by_channel(yoy["start"], year_before(period["end"]) if so else yoy["end"], cmap, so)
+	ly_start = getdate(get_first_day(yoy["start"]))
+	ch_ly = _gross_by_channel(ly_start, getdate(get_last_day(ly_start)), cmap, so) if so else None
 	ch_today = _to_channels(_rev_split_by_group(period["end"], period["end"])[0], cmap)
 	ch_boxes = _to_channels(_boxes_by_group(period["start"], period["end"]), cmap)
 
 	targets = _targets_by_channel(period["end"].year, period["end"].month)
+
+	def versus(cur, pick) -> dict:
+		"""So bán ra tháng này với kỳ trước; pick(theo kênh) = số của dòng đang tính."""
+		p, y = pick(ch_prev), pick(ch_yoy)
+		if not so:
+			return {"growth_pct": growth_pct(cur, p), "yoy_pct": growth_pct(cur, y)}
+		ly = pick(ch_ly)
+		return {"growth_pct": growth(cur, p), "yoy_pct": growth(cur, y),
+			"ly_month": None if ly is None else {"label": month_label(ly_start), "gross": ly, "reached_pct": reached(cur, ly)}}
 
 	channels = []
 	# 3 kênh chính + Showroom + Khác — kênh phụ chỉ so sánh chung, không view riêng.
@@ -242,8 +276,7 @@ def get_overview():
 				"mtd": ch_mtd[k],                          # bán ra (cùng gốc toàn phòng)
 				"returns_mtd": ch_ret[k],
 				"net_mtd": ch_mtd[k] + ch_ret[k],
-				"growth_pct": growth_pct(ch_mtd[k], ch_prev[k]),
-				"yoy_pct": growth_pct(ch_mtd[k], ch_yoy[k]),
+				**versus(ch_mtd[k], lambda by_ch, k=k: by_ch and by_ch[k]),
 				"run_rate": run_rate(ch_mtd[k], period),
 				"target": tgt,
 				"attainment_pct": pct(ch_mtd[k], tgt),
@@ -252,8 +285,7 @@ def get_overview():
 		)
 
 	total_mtd = sum(ch_mtd.values())
-	total_prev = sum(ch_prev.values())
-	total_yoy = sum(ch_yoy.values())
+	total_prev = sum(ch_prev.values()) if ch_prev else None
 	total_today = sum(ch_today.values())
 	total_target = sum(v for v in targets.values() if v)
 	ib = _invoices_buyers(period["start"], period["end"])
@@ -265,8 +297,7 @@ def get_overview():
 		"returns_mtd": total_returns,           # trả về (âm)
 		"net_mtd": total_mtd + total_returns,   # thực bán
 		"prev_mtd": total_prev,
-		"growth_pct": growth_pct(total_mtd, total_prev),
-		"yoy_pct": growth_pct(total_mtd, total_yoy),
+		**versus(total_mtd, lambda by_ch: by_ch and sum(by_ch.values())),
 		"run_rate": run_rate(total_mtd, period),
 		"target": total_target,
 		"attainment_pct": pct(total_mtd, total_target),
@@ -277,7 +308,7 @@ def get_overview():
 	# Hàng đợi hành động — P0 chỉ count (đầy đủ items ở P1).
 	from pkd.api.actions import queue_counts
 
-	action_counts = queue_counts()
+	action_counts = queue_counts(so=so)
 
 	return {
 		"period": {
@@ -290,7 +321,8 @@ def get_overview():
 		"total": total,
 		"channels": channels,
 		"mix_item_group": _mix_item_group(period["start"], period["end"]),
-		"aging_total": _aging_total(period["end"]),
+		"aging_total": _aging_total(period["end"], so),
 		"action_counts": action_counts,
 		"tet": tet_banner_info(period["end"], int(get_settings().tet_cua_so_ngay or 150)),
+		**({"history": so.meta()} if so else {}),
 	}

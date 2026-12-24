@@ -4,6 +4,7 @@
 get_targets (ma trận nhập) · save_target (upsert theo combo) · get_target_attainment
 (target vs actual, đèn màu). Quyền = _guard() (ai trong phòng cũng nhập được).
 Actual loại opening; pace không so cả kỳ (period-aligned theo tháng).
+hist=1 (xem _history): thực hiện của tháng trước ERPNext lấy ở hệ thống cũ, thêm số cùng tháng năm trước để đặt chỉ tiêu.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import json
 import frappe
 from frappe.utils import flt, get_last_day, getdate, nowdate
 
+from pkd.api._history import plus_old, with_history
 from pkd.api.utils import (
 	CHANNEL_KEYS,
 	CHANNEL_LABELS,
@@ -139,9 +141,12 @@ def _month_pace(nam, thang, today):
 	return round(today.day / days_total * 100, 1)
 
 
-def _actual_by_month_channel(nam, groups, cmap):
-	"""{(thang, channel_key): doanh số} cho cả năm nam (loại opening)."""
+def _actual_by_month_channel(nam, groups, cmap, so=None):
+	"""{(thang, channel_key): doanh số} cho cả năm nam (loại opening). so: cộng số hệ thống cũ."""
 	out = {}
+	if so:
+		out = {(int(m[5:7]), key): v["net"] for key, by_month in so.months(f"{nam}-01-01", f"{nam}-12-31", by="channel").items()
+			for m, v in by_month.items()}
 	if not groups:
 		return out
 	rows = frappe.db.sql(
@@ -164,8 +169,11 @@ def _actual_by_month_channel(nam, groups, cmap):
 	return out
 
 
-def _actual_by_item_group(nam, thang, groups):
-	"""{item_group: doanh số dòng} cho (nam,thang) trong groups (loại opening)."""
+def _actual_by_item_group(nam, thang, groups, so=None, key=None):
+	"""{item_group: doanh số dòng} cho (nam,thang) trong groups (loại opening). so: cộng số hệ thống cũ của kênh `key`."""
+	if so:
+		first = getdate(f"{nam}-{thang:02d}-01")
+		return plus_old(_actual_by_item_group(nam, thang, groups), so.rows(first, get_last_day(first), by="group", channel=key))
 	if not groups:
 		return {}
 	rows = frappe.db.sql(
@@ -186,9 +194,16 @@ def _actual_by_item_group(nam, thang, groups):
 
 
 @frappe.whitelist()
-def get_target_attainment(nam=None, thang=None):
-	"""Ma trận target vs actual + đèn. thang=None → 12×3 (grid); có thang → thêm by_item_group."""
+def get_target_attainment(nam=None, thang=None, hist=None):
+	"""Ma trận target vs actual + đèn. thang=None → 12×3 (grid); có thang → thêm by_item_group.
+
+	hist=1 và có số hệ thống cũ → actual gồm số cũ; mỗi ô (và mỗi dòng by_item_group) thêm ly = doanh số CẢ tháng đó năm trước,
+	None khi tháng đó chưa xong hoặc không hệ thống nào đủ số; history {cutover, label, gap: tháng của năm đang xem không đủ số}."""
 	_guard()
+	return with_history(hist, lambda so: _attainment(nam, thang, so))
+
+
+def _attainment(nam, thang, so) -> dict:
 	today = getdate(nowdate())
 	nam = int(nam) if nam else today.year
 	roots = _roots()
@@ -208,7 +223,14 @@ def get_target_attainment(nam=None, thang=None):
 		if key:
 			tgt[(int(t.thang), key)] = {"target": flt(t.chi_tieu_thang), "name": t.name}
 
-	actual = _actual_by_month_channel(nam, all_groups, cmap)
+	actual = _actual_by_month_channel(nam, all_groups, cmap, so)
+	ly, ly_gap = {}, []
+	if so:
+		ly = _actual_by_month_channel(nam - 1, all_groups, cmap, so)
+		ly_gap = so.window(f"{nam - 1}-01-01", f"{nam - 1}-12-31")["gap"]
+
+	def has_ly(m) -> bool:
+		return bool(so) and f"{nam - 1}-{m:02d}" not in ly_gap and getdate(get_last_day(f"{nam - 1}-{m:02d}-01")) < today
 
 	months = [int(thang)] if thang else list(range(1, 13))
 	matrix = []
@@ -227,15 +249,18 @@ def get_target_attainment(nam=None, thang=None):
 				"pace_pct": pace,
 				"delta": (act - target) if target is not None else None,
 			}
+			if so:
+				row["ly"] = ly.get((m, key), 0.0) if has_ly(m) else None
 			if thang:  # chi tiết theo nhóm hàng cho 1 tháng
-				row["by_item_group"] = _item_group_detail(nam, m, key, roots, tgt.get((m, key), {}).get("name"))
+				row["by_item_group"] = _item_group_detail(nam, m, key, roots, tgt.get((m, key), {}).get("name"), so, has_ly(m))
 			matrix.append(row)
 
-	return {"nam": nam, "thang": int(thang) if thang else None, "matrix": matrix}
+	return {"nam": nam, "thang": int(thang) if thang else None, "matrix": matrix,
+		**({"history": {**so.meta(), "gap": so.window(f"{nam}-01-01", f"{nam}-12-31")["gap"]}} if so else {})}
 
 
-def _item_group_detail(nam, thang, key, roots, target_name):
-	"""[{item_group, target, actual, pct}] cho 1 ô (kênh × tháng)."""
+def _item_group_detail(nam, thang, key, roots, target_name, so=None, has_ly=False):
+	"""[{item_group, target, actual, pct}] cho 1 ô (kênh × tháng); so: thêm ly (None khi not has_ly)."""
 	from pkd.api.utils import groups_of
 
 	target_items = {}
@@ -246,11 +271,13 @@ def _item_group_detail(nam, thang, key, roots, target_name):
 			fields=["item_group", "chi_tieu"],
 		):
 			target_items[it.item_group] = flt(it.chi_tieu)
-	actual_items = _actual_by_item_group(nam, thang, groups_of(key))
-	all_igs = set(target_items) | set(actual_items)
+	actual_items = _actual_by_item_group(nam, thang, groups_of(key), so, key)
+	ly_items = _actual_by_item_group(nam - 1, thang, groups_of(key), so, key) if has_ly else {}
+	all_igs = set(target_items) | set(actual_items) | set(ly_items)
 	out = []
-	for ig in sorted(all_igs):
+	for ig in sorted(all_igs, key=lambda g: g or ""):   # dòng hoá đơn không có mã hàng: nhóm trống
 		tg = target_items.get(ig)
 		ac = actual_items.get(ig, 0.0)
-		out.append({"item_group": ig, "target": tg, "actual": ac, "pct": pct(ac, tg)})
+		out.append({"item_group": ig, "target": tg, "actual": ac, "pct": pct(ac, tg),
+			**({"ly": ly_items.get(ig, 0.0) if has_ly else None} if so else {})})
 	return out

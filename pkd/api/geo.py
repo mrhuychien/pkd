@@ -10,6 +10,8 @@ Tên tỉnh được CHUẨN HOÁ về 34 tỉnh/thành SAU SÁP NHẬP 07/2025 
 so khớp không dấu, bỏ tiền tố Tỉnh/TP. Giá trị không nhận diện được trả
 trong `unmatched` (không âm thầm vứt). Cửa sổ = năm tài chính, lọc kênh
 snapshot như Kinh doanh chung. Doanh số loại opening; không margin (QĐ #3).
+
+hist=1 (xem _history): cộng số của hệ thống cũ (tỉnh đã ghi trong file cũ) + cột so với năm trước.
 """
 
 from __future__ import annotations
@@ -20,7 +22,17 @@ import unicodedata
 import frappe
 from frappe.utils import flt, getdate
 
-from pkd.api.report import BC_FILTERS, _fiscal_years, _group_filter_sql, _pick_fy
+from pkd.api._history import pair_meta, with_history
+from pkd.api.report import (
+	BC_FILTERS,
+	_fiscal_years,
+	_group_filter_sql,
+	_pick_fy,
+	fy_history,
+	fy_pair,
+	previous_fy,
+	with_old_years,
+)
 from pkd.api.utils import _guard, channel_map, pct
 
 # Cột ứng viên theo thứ tự ưu tiên (chỉ nhận identifier trong whitelist này —
@@ -107,25 +119,29 @@ def _prov_column() -> str | None:
 	return None
 
 
+OLD_UNKNOWN = "(số hệ thống cũ, không rõ tỉnh)"
+
+
 @frappe.whitelist()
-def get_province_sales(fiscal_year=None, channel=None):
-	"""Doanh số theo tỉnh (chuẩn hoá 34 tỉnh mới) trong 1 năm tài chính, lọc kênh."""
+def get_province_sales(fiscal_year=None, channel=None, hist=None):
+	"""Doanh số theo tỉnh (chuẩn hoá 34 tỉnh mới) trong 1 năm tài chính, lọc kênh.
+
+	hist=1 và có số hệ thống cũ → số gồm cả tháng của hệ thống cũ, thêm history + compare {label, closed, start, end, prev_start,
+	prev_end} | None (như report.get_business_report) và compare [thực bán năm nay, năm trước] ở từng tỉnh, kể cả tỉnh năm nay
+	chưa bán. Năm có tháng của hệ thống cũ: invoices, buyers = None (chỉ đếm được khi cả năm nằm trên ERPNext)."""
 	_guard()
 	if channel not in BC_FILTERS:
 		frappe.throw(frappe._("Kênh không hợp lệ: {0}").format(channel))
-	channel = channel or None
+	return with_history(hist, lambda so: _province_sales(fiscal_year, channel or None, so))
 
-	fys = _fiscal_years()
-	fy = _pick_fy(fys, fiscal_year)
-	start, end = getdate(fy["year_start_date"]), getdate(fy["year_end_date"])
-	cmap = channel_map()
+
+def _sales_rows(start, end, channel, cmap, col) -> list[dict]:
+	"""Hoá đơn của [start, end] theo giá trị tỉnh GHI TRÊN DỮ LIỆU: [{prov, ret, gross, invoices, buyers}]."""
 	params: dict = {"s": start, "e": end}
 	chf = _group_filter_sql(channel, cmap, params)
-
-	col = _prov_column()
 	if col:
 		# col lấy từ whitelist PROV_COLUMNS phía trên — không phải input.
-		rows = frappe.db.sql(
+		return frappe.db.sql(
 			f"""
 			SELECT si.`{col}` AS prov,
 			       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN si.net_total ELSE 0 END), 0) AS ret,
@@ -141,44 +157,44 @@ def get_province_sales(fiscal_year=None, channel=None):
 			params,
 			as_dict=True,
 		)
-		source = col
-	else:
-		# Fallback: chưa có cột tỉnh trên hoá đơn → suy từ hồ sơ khách.
-		crows = frappe.db.sql(
-			f"""
-			SELECT si.customer AS cust,
-			       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN si.net_total ELSE 0 END), 0) AS ret,
-			       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN 0 ELSE si.net_total END), 0) AS gross,
-			       COUNT(*) AS invoices
-			FROM `tabSales Invoice` si
-			WHERE si.docstatus = 1
-			  AND IFNULL(si.is_opening, 'No') != 'Yes'
-			  AND si.posting_date BETWEEN %(s)s AND %(e)s{chf}
-			GROUP BY si.customer
-			""",
-			params,
-			as_dict=True,
-		)
-		from pkd.api.manager import _resolve_province
 
-		info = {c["name"]: c for c in frappe.get_all(
-			"Customer",
-			filters={"name": ["in", [r.cust for r in crows] or ["__none__"]]},
-			fields=["name", "customer_name", "territory"],
-		)}
-		agg: dict = {}
-		for r in crows:
-			c = info.get(r.cust) or {}
-			prov = _resolve_province(c.get("territory"), c.get("customer_name"))
-			a = agg.setdefault(prov, {"ret": 0.0, "gross": 0.0, "invoices": 0, "buyers": 0})
-			a["ret"] += flt(r.ret)
-			a["gross"] += flt(r.gross)
-			a["invoices"] += int(r.invoices)
-			a["buyers"] += 1
-		rows = [frappe._dict(prov=k, **v) for k, v in agg.items()]
-		source = "customer"
+	# Fallback: chưa có cột tỉnh trên hoá đơn → suy từ hồ sơ khách.
+	crows = frappe.db.sql(
+		f"""
+		SELECT si.customer AS cust,
+		       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN si.net_total ELSE 0 END), 0) AS ret,
+		       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN 0 ELSE si.net_total END), 0) AS gross,
+		       COUNT(*) AS invoices
+		FROM `tabSales Invoice` si
+		WHERE si.docstatus = 1
+		  AND IFNULL(si.is_opening, 'No') != 'Yes'
+		  AND si.posting_date BETWEEN %(s)s AND %(e)s{chf}
+		GROUP BY si.customer
+		""",
+		params,
+		as_dict=True,
+	)
+	from pkd.api.manager import _resolve_province
 
-	# ── Gộp về 34 tỉnh mới; không nhận diện được → unmatched (minh bạch) ────
+	info = {c["name"]: c for c in frappe.get_all(
+		"Customer",
+		filters={"name": ["in", [r.cust for r in crows] or ["__none__"]]},
+		fields=["name", "customer_name", "territory"],
+	)}
+	agg: dict = {}
+	for r in crows:
+		c = info.get(r.cust) or {}
+		prov = _resolve_province(c.get("territory"), c.get("customer_name"))
+		a = agg.setdefault(prov, {"ret": 0.0, "gross": 0.0, "invoices": 0, "buyers": 0})
+		a["ret"] += flt(r.ret)
+		a["gross"] += flt(r.gross)
+		a["invoices"] += int(r.invoices)
+		a["buyers"] += 1
+	return [frappe._dict(prov=k, **v) for k, v in agg.items()]
+
+
+def _fold(rows) -> tuple:
+	"""Gộp về 34 tỉnh mới; không nhận diện được → unmatched (minh bạch). → ({tỉnh: dòng}, {giá trị ghi: dòng})"""
 	provinces: dict = {}
 	unmatched: dict = {}
 	for r in rows:
@@ -200,6 +216,38 @@ def get_province_sales(fiscal_year=None, channel=None):
 			u = unmatched.setdefault(key, {"raw": key, "net": 0.0, "invoices": 0})
 			u["net"] += net
 			u["invoices"] += int(r.invoices)
+	return provinces, unmatched
+
+
+def _province_sales(fiscal_year, channel, so) -> dict:
+	fys = with_old_years(_fiscal_years(), so)
+	fy = _pick_fy(fys, fiscal_year)
+	start, end = getdate(fy["year_start_date"]), getdate(fy["year_end_date"])
+	cmap, col = channel_map(), _prov_column()
+
+	def folded(a, b) -> tuple:
+		rows = list(_sales_rows(a, b, channel, cmap, col))
+		if so:
+			rows += [frappe._dict(prov=k if CANON.get(_norm(k)) else OLD_UNKNOWN, gross=v["gross"], ret=v["returns"], invoices=0, buyers=0)
+				for k, v in so.rows(a, b, by="province", channel=channel).items()]
+		return _fold(rows)
+
+	provinces, unmatched = folded(start, end)
+	extra: dict = {}
+	if so:
+		p_start, p_end, _ = previous_fy(fys, fy, so)
+		pair = fy_pair(so, start, end, p_start, p_end)
+		extra = {"history": fy_history(so, start, end, p_start, p_end), "compare": pair_meta(pair) if pair else None}
+		cmp = [folded(pair["start"], pair["end"])[0], folded(pair["prev_start"], pair["prev_end"])[0]] if pair else []
+		for k in cmp[1] if cmp else ():   # năm trước có bán, năm nay chưa
+			provinces.setdefault(k, {"province": k, "gross": 0.0, "returns": 0.0, "net": 0.0, "invoices": 0, "buyers": 0})
+		for k, p in provinces.items():
+			p["compare"] = [w.get(k, {}).get("net", 0.0) for w in cmp] or None
+		if extra["history"]["cur"]:
+			for x in provinces.values():
+				x.update(invoices=None, buyers=None)
+			for x in unmatched.values():
+				x["invoices"] = None
 
 	total_net = sum(p["net"] for p in provinces.values()) + sum(u["net"] for u in unmatched.values())
 	out = sorted(provinces.values(), key=lambda p: p["net"], reverse=True)
@@ -207,11 +255,12 @@ def get_province_sales(fiscal_year=None, channel=None):
 		p["share_pct"] = pct(p["net"], total_net)
 
 	return {
-		"source": source,
+		"source": col or "customer",
 		"fiscal_year": fy["name"],
 		"period": {"start": str(start), "end": str(end)},
 		"channel": channel,
 		"total_net": total_net,
 		"provinces": out,
 		"unmatched": sorted(unmatched.values(), key=lambda u: u["net"], reverse=True),
+		**extra,
 	}

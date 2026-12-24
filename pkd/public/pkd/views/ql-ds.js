@@ -5,6 +5,8 @@ import { banner } from '../components/banner.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
 import { salesMatrixHtml } from '../components/sales-matrix.js';
 
+let seq = 0;   // phản hồi của năm / kênh chọn trước về muộn thì bỏ
+
 // ─── Bảng doanh số khách × tháng theo kênh (port từ npp quan-ly-doanhso) ─────
 export async function render({ container, query }) {
     const k = channelOf(query);
@@ -13,14 +15,37 @@ export async function render({ container, query }) {
         ${qlNav('ds', k)}
         <div id="kd-ds-body"><div class="kd-skeleton" style="height:320px;"></div></div>
     `;
+    await load(document.getElementById('kd-ds-body'), k);
+}
+
+async function load(body, k, year) {
+    const my = ++seq;
+    let picker = body.querySelector('.kd-ql-filters');
+    // Đổi năm: ô chọn đứng yên (giữ cả tiêu điểm bàn phím), chỉ thay phần dưới nó.
+    const fill = (content) => {
+        if (!picker) { body.innerHTML = content; return; }
+        while (picker.nextSibling) picker.nextSibling.remove();
+        picker.insertAdjacentHTML('afterend', content);
+    };
+    if (picker) fill('<div class="kd-skeleton" style="height:320px;"></div>');
     try {
-        const d = await api.mgr.salesMatrix(k);
-        document.getElementById('kd-ds-body').innerHTML = salesMatrixHtml(d, {
+        const d = await api.mgr.salesMatrix(k, year);
+        if (my !== seq) return;
+        if (picker && d.fiscal_year !== year) picker = null;   // số hệ thống cũ vừa bị tắt: bảng về năm hiện tại, ô chọn cũ không còn đúng
+        fill((picker ? '' : yearPicker(d)) + salesMatrixHtml(d, {
             showKpis: true,
             detailHref: (c) => `#/ql-khach?k=${k}&c=${encodeURIComponent(c)}`,
-        });
+        }));
+        if (!picker) body.querySelector('#kd-ds-year')?.addEventListener('change', (e) => load(body, k, e.target.value));
     } catch (err) {
-        document.getElementById('kd-ds-body').innerHTML =
-            `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
+        if (my !== seq) return;
+        fill(`<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`);
     }
+}
+
+/** Ô chọn năm tài chính: có số hệ thống cũ thì xem lại được các năm trước. */
+function yearPicker({ fiscal_years: years = [], fiscal_year: now }) {
+    if (years.length < 2) return '';
+    return `<div class="kd-ql-filters"><label for="kd-ds-year" class="kd-font-bold">Năm tài chính</label><select id="kd-ds-year">${
+        years.map((y) => `<option value="${escapeHtml(y)}"${y === now ? ' selected' : ''}>${escapeHtml(y)}</option>`).join('')}</select></div>`;
 }

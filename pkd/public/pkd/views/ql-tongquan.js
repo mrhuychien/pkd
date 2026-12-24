@@ -1,17 +1,21 @@
 import { html } from '../lib/dom.js';
 import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
+import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
 import { paged } from '../components/data-table.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
 import { salesMatrixHtml } from '../components/sales-matrix.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
 import { renderGovernance } from '../components/governance.js';
+import { oldMonthFooter, sourceNote } from '../components/old-figures.js';
+import { dsoText, gridNote, growthNote, growthSubs } from '../components/ql-growth.js';
 
 // ─── Tổng quan QUẢN LÝ KÊNH (port từ npp quan-ly.js, channel-aware ?k=) ─────
 const charts = chartRegistry();
 const govCharts = chartRegistry();   // panel giám sát — re-render riêng
 let _rows = [];
+let _old = false;   // có số hệ thống cũ: số lớn hơn, giữ mỗi số trên một dòng
 let _k = 'npp';
 
 const RANK_BADGE = { A: 'success', B: 'primary', C: 'muted' };
@@ -67,7 +71,9 @@ export async function render({ container, query }) {
     document.getElementById('kd-ql-period').addEventListener('change', (e) => loadData(parseInt(e.target.value, 10) || 3));
     ['kd-ql-search', 'kd-ql-f-rank', 'kd-ql-f-seg'].forEach((id) =>
         document.getElementById(id).addEventListener('input', applyFilters));
+    const here = document.getElementById('kd-ql-matrix');
     await loadData(3);
+    if (!here.isConnected) return;   // đã đổi kênh hay sang màn khác
     loadMatrix();     // bảng DS theo tháng — theo năm tài chính, độc lập bộ lọc kỳ
     loadGovernance(); // panel giám sát — kênh cố định, độc lập bộ lọc kỳ
 }
@@ -81,7 +87,7 @@ async function loadGovernance() {
         // So IDENTITY (không chỉ tồn tại id): render mới tạo node #kd-ql-gov MỚI —
         // response cũ về muộn phải bỏ, không được vẽ đè lên node mới.
         if (document.getElementById('kd-ql-gov') !== body) return;
-        await renderGovernance(body, d, govCharts);
+        await renderGovernance(body, d, govCharts, { source: false });
     } catch (err) {
         body.innerHTML = `<div class="kd-card"><div class="kd-text-muted">Không tải được bộ giám sát: ${escapeHtml(err.message)}</div></div>`;
     }
@@ -93,7 +99,7 @@ async function loadMatrix() {
     try {
         const d = await api.mgr.salesMatrix(_k);
         root.innerHTML = salesMatrixHtml(d, {
-            showKpis: false, title: `Doanh số từng ${CHANNEL_NOUN[_k]} theo tháng`, showMeta: true,
+            showKpis: false, title: `Doanh số từng ${CHANNEL_NOUN[_k]} theo tháng`, showMeta: true, source: false,
             detailHref: (c) => `#/ql-khach?k=${_k}&c=${encodeURIComponent(c)}`,
         });
     } catch (err) {
@@ -102,18 +108,22 @@ async function loadMatrix() {
 }
 
 async function loadData(months) {
+    const fresh = turn('kd-ql-kpis');
     try {
         const Chart = await loadChartLib();
         const data = await api.mgr.overview(_k, months);
+        if (!fresh()) return;
         _rows = data.customers || [];
+        _old = !!data.history;
         renderKpis(data);
-        renderRisk(data.risk || {});
+        renderRisk(data.risk || {}, data.history);
         renderSeg(data.segments || {});
         renderConc(data.concentration || {});
         charts.destroy();
         renderCharts(Chart, data);
         applyFilters();
     } catch (err) {
+        if (!fresh()) return;
         document.getElementById('kd-ql-kpis').innerHTML =
             `<div class="kd-empty" style="grid-column:1/-1;"><div class="kd-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
         document.getElementById('kd-ql-table').innerHTML = '';
@@ -126,7 +136,7 @@ function pct(v) {
     return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;">${up ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%</span>`;
 }
 
-function renderRisk(r) {
+function renderRisk(r, h) {
     const root = document.getElementById('kd-ql-risk');
     if (!root) return;
     if (!(r.overdue > 0)) { root.innerHTML = ''; return; }
@@ -135,20 +145,22 @@ function renderRisk(r) {
             <span>🚨 <strong>Cảnh báo dòng tiền</strong></span>
             <span>Nợ quá hạn: <strong>${formatVNDShort(r.overdue || 0)}</strong></span>
             <span>Quá 90 ngày: <strong>${formatVNDShort(r.over_90 || 0)}</strong></span>
-            <span>DSO: <strong>~${Math.round(r.dso || 0)} ngày</strong></span>
+            <span>DSO: <strong>${dsoText(r.dso, h)}</strong></span>
         </div>`;
 }
 
 function renderKpis(d) {
     const t = d.totals || {};
     const g = d.growth || {};
+    const h = d.history, ls = h && t.unlinked && t.unlinked.count ? t.unlinked : null;   // ls: khách cũ chưa nối, có trong tổng
+    const note = h && 'prev' in g ? [growthNote(g, h), ls ? `Doanh số gồm cả ${formatNumber(ls.count)} khách của hệ thống cũ chưa nối với khách trên ERPNext: ${formatVNDShort(ls.revenue)}, không có ở “Danh sách ${CHANNEL_NOUN[_k]}”.` : ''].filter(Boolean).join(' ') : '';
     const noun = CHANNEL_NOUN[_k];
     const label = d.months === 1 ? 'tháng này, đến nay' : `${d.months} tháng, đến nay`;
     document.getElementById('kd-ql-kpis').innerHTML = html`
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">Doanh số (${label})</div>
             <div class="kd-kpi-value">${formatVNDShort(t.revenue || 0)}</div>
-            <div class="kd-kpi-sub">${pct(g.growth_pct)} vs kỳ trước · ${pct(g.yoy_pct)} vs năm trước <span class="kd-text-muted">(cùng số ngày)</span></div>
+            ${h ? growthSubs(g, h) : `<div class="kd-kpi-sub">${pct(g.growth_pct)} vs kỳ trước · ${pct(g.yoy_pct)} vs năm trước <span class="kd-text-muted">(cùng số ngày)</span></div>`}
         </div>
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">Run-rate tháng này</div>
@@ -158,40 +170,43 @@ function renderKpis(d) {
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">Sản lượng</div>
             <div class="kd-kpi-value">${formatNumber(t.qty || 0)} <span style="font-size:.8rem;font-weight:600;">thùng</span></div>
-            <div class="kd-kpi-sub">${formatNumber(t.orders || 0)} đơn · TB/đơn ${formatVNDShort(t.aov || 0)}</div>
+            <div class="kd-kpi-sub">${formatNumber(t.orders || 0)} đơn · TB/đơn ${formatVNDShort(t.aov || 0)}</div>${h?.partial ? '<div class="kd-kpi-sub">Chỉ tính hoá đơn trên ERPNext</div>' : ''}
         </div>
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">${noun} hoạt động</div>
             <div class="kd-kpi-value">${formatNumber(t.active || 0)}<span style="font-size:.8rem;font-weight:600;">/${formatNumber(t.npp_count || 0)}</span></div>
-            <div class="kd-kpi-sub">😴 ${formatNumber(t.dormant || 0)} ngủ đông · 🆕 ${formatNumber(t.new || 0)} mới</div>
+            <div class="kd-kpi-sub">😴 ${formatNumber(t.dormant || 0)} ngủ đông · 🆕 ${formatNumber(t.new || 0)} mới${t.back > 0 ? ` · 🔁 ${formatNumber(t.back)} quay lại` : ''}</div>
         </div>
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">Tổng công nợ</div>
             <div class="kd-kpi-value danger">${formatVNDShort(t.debt || 0)}</div>
-            <div class="kd-kpi-sub">DSO ~${Math.round(t.dso || 0)} ngày · số dư GL</div>
+            <div class="kd-kpi-sub">DSO ${dsoText(t.dso, h)} · số dư GL</div>
         </div>
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">Cần thanh toán</div>
             <div class="kd-kpi-value warning">${formatVNDShort(t.required_payment || 0)}</div>
             <div class="kd-kpi-sub">Chính sách ${d.policy === 'tet' ? 'Tết' : 'thường'}</div>
-        </div>
+        </div>${gridNote(note)}
     `;
 }
 
 function renderCharts(Chart, d) {
-    const m = d.monthly || [];
+    const m = d.monthly || [], h = d.history;   // tháng của hệ thống cũ: không có số thùng; tháng năm trước thiếu số: để trống
+    const card = document.getElementById('kd-ql-trend').closest('.kd-card');
+    card.querySelector('.kd-old-note')?.remove();
+    card.insertAdjacentHTML('beforeend', sourceNote(h, `Số thùng chỉ tính hoá đơn trên ERPNext. Doanh số ở đây tính theo khách đang thuộc kênh; màn Kênh ${CHANNEL_LABEL[_k]} tính theo kênh lúc bán, nên hai tổng có thể lệch nhau.`));
     charts.add(new Chart(document.getElementById('kd-ql-trend'), {
         data: {
             labels: m.map((x) => x.month),
             datasets: [
                 { type: 'bar',  label: 'Số thùng', data: m.map((x) => x.qty),     backgroundColor: 'rgba(16,185,129,0.45)', yAxisID: 'y1', order: 3 },
                 { type: 'line', label: 'Doanh số', data: m.map((x) => x.revenue), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.12)', tension: 0.3, fill: true, yAxisID: 'y', order: 1 },
-                { type: 'line', label: 'Cùng kỳ năm trước', data: m.map((x) => x.revenue_ly || 0), borderColor: '#94a3b8', borderDash: [5, 5], tension: 0.3, fill: false, yAxisID: 'y', order: 2 },
+                { type: 'line', label: 'Cùng kỳ năm trước', data: m.map((x) => (h ? x.revenue_ly : x.revenue_ly || 0)), borderColor: '#94a3b8', borderDash: [5, 5], tension: 0.3, fill: false, yAxisID: 'y', order: 2 },
             ],
         },
         options: {
             responsive: true, maintainAspectRatio: false,
-            plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c) => c.dataset.yAxisID === 'y' ? `${c.dataset.label}: ${formatCurrency(c.parsed.y)}` : `Thùng: ${formatNumber(c.parsed.y)}` } } },
+            plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c) => c.dataset.yAxisID === 'y' ? `${c.dataset.label}: ${formatCurrency(c.parsed.y)}` : `Thùng: ${formatNumber(c.parsed.y)}`, ...(h && { footer: oldMonthFooter(m) }) } } },
             scales: { y: { position: 'left', ticks: { callback: (v) => formatVNDShort(v) } }, y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { callback: (v) => formatNumber(v) } } },
         },
     }));
@@ -232,7 +247,7 @@ function renderTable(rows) {
         rows,
         pageSize: 10,
         render: (slice) => html`
-        <div style="overflow-x:auto;"><table class="kd-table">
+        <div style="overflow-x:auto;"><table class="kd-table${_old ? ' kd-old-tight' : ''}">
             <thead><tr>
                 <th>${noun}</th><th>Tỉnh</th><th>Hạng</th>
                 <th class="kd-text-end">Doanh số</th><th class="kd-text-end">Công nợ</th><th class="kd-text-end">Cần TT</th>
@@ -240,14 +255,14 @@ function renderTable(rows) {
             </tr></thead>
             <tbody>
                 ${slice.map((r) => html`<tr>
-                    <td data-label="${noun}"><strong>${escapeHtml(r.customer_name)}</strong>${r.is_new ? ' <span class="kd-badge kd-badge-primary">Mới</span>' : ''}<div class="kd-text-sm kd-text-muted">${escapeHtml(r.customer)}</div></td>
+                    <td data-label="${noun}"><strong>${escapeHtml(r.customer_name)}</strong>${r.is_new ? ' <span class="kd-badge kd-badge-primary">Mới</span>' : ''}${r.is_back ? ' <span class="kd-badge kd-badge-primary kd-old-nb" title="Khách của hệ thống cũ, đã nghỉ mua rồi mua lại">Quay lại</span>' : ''}<div class="kd-text-sm kd-text-muted">${escapeHtml(r.customer)}</div></td>
                     <td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td>
-                    <td data-label="Hạng"><span class="kd-badge kd-badge-${RANK_BADGE[r.rank] || 'muted'}">${r.rank}</span></td>
+                    <td data-label="Hạng"><span class="kd-badge kd-badge-${RANK_BADGE[r.rank] || 'muted'}">${r.rank || '—'}</span></td>
                     <td data-label="Doanh số" class="kd-text-end">${formatCurrency(r.revenue)}</td>
                     <td data-label="Công nợ" class="kd-text-end">${formatCurrency(r.debt)}</td>
                     <td data-label="Cần TT" class="kd-text-end" style="color:${r.required_payment > 0 ? 'var(--kd-warning)' : 'var(--kd-text-3)'};font-weight:700;">${formatCurrency(r.required_payment)}</td>
                     <td data-label="Phân khúc"><span class="kd-badge kd-badge-${SEGMENT_BADGE[r.segment] || 'muted'}">${escapeHtml(r.segment)}</span></td>
-                    <td data-label="Chu kỳ">${r.avg_cycle ? r.avg_cycle + 'd' : '—'}${r.days_since != null ? ' · ' + r.days_since + 'd' : ''}${r.overdue_reorder ? ' ⏰' : ''}</td>
+                    <td data-label="Chu kỳ">${r.last_old ? `mua ${escapeHtml(r.last_old)} (hệ thống cũ)` : r.avg_cycle ? r.avg_cycle + 'd' : '—'}${r.days_since != null ? ' · ' + r.days_since + 'd' : ''}${r.overdue_reorder ? ' ⏰' : ''}</td>
                     <td><button class="kd-btn-primary kd-ql-view" data-c="${escapeHtml(r.customer)}" type="button" style="padding:6px 12px;font-size:.8rem;">Xem</button></td>
                 </tr>`).join('')}
             </tbody>

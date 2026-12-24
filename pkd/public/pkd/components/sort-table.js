@@ -1,0 +1,147 @@
+// Bảng số nhiều cột (bản của app bc, components/data-table.js): cuộn ngang trong khung, cột đầu dính trái, bấm tiêu đề để sắp
+// xếp, phân trang, dòng tổng, bấm một dòng. Khác components/data-table.js của kd ở chỗ điện thoại vẫn là BẢNG (không đổi thành
+// thẻ): dùng khi phải so các cột số với nhau. Trả CHUỖI HTML; trạng thái giữ trong sổ, sự kiện bắt ở document (gắn một lần).
+// Lọc / tìm làm TRƯỚC khi đưa rows vào; đổi bộ lọc → gọi sortTable() mới (về trang 1).
+
+import { escapeHtml } from '../lib/format.js';
+import { emptyState } from './empty-state.js';
+
+const REG = new Map();
+let seq = 0;
+
+/**
+ * @param {Array<{key,label,render?,sortable?,sortValue?,align?}>} opts.columns  ô không có giá trị xếp như số nhỏ nhất
+ * @param {Array<object>} opts.rows
+ * @param {number}   [opts.pageSize=10]
+ * @param {string}   [opts.sortKey]   sắp xếp ban đầu
+ * @param {'asc'|'desc'} [opts.sortDir='desc']
+ * @param {object}   [opts.totalRow]  dòng tổng {key: HTML đã dựng sẵn} — tính trên MỌI dòng, đứng cuối mỗi trang
+ * @param {function} [opts.onRowClick] (row) => void; dòng chỉ mang số thứ tự, không mang mã nào trong thuộc tính
+ * @param {boolean}  [opts.scrollButtons=true]
+ */
+export function sortTable(opts) {
+    const { rows = [], emptyMessage = 'Không có dữ liệu' } = opts;
+    if (!rows.length) return emptyState({ icon: '📭', title: emptyMessage });
+    const id = 'st' + (++seq);
+    if (REG.size > 100) REG.delete(oldestGone() ?? REG.keys().next().value);
+    const st = {
+        columns: opts.columns, rows: rows.slice(), pageSize: opts.pageSize || 10, page: 0,
+        sortKey: opts.sortKey || null, sortDir: opts.sortDir || 'desc',
+        totalRow: opts.totalRow || null, onRowClick: opts.onRowClick || null,
+        scrollButtons: opts.scrollButtons !== false,
+    };
+    REG.set(id, st);
+    applySort(st);
+    return `<div class="kd-ls-table-wrap" data-st="${id}">${inner(id)}</div>`;
+}
+
+/** Bảng CŨ NHẤT đã rời trang. Sổ chỉ giữ ~100 bảng; một màn vẽ lại bảng khác rất nhiều lần (gõ ô tìm) không được làm bảng vẫn
+ *  còn trên màn mất trạng thái — mất là nút phân trang / tiêu đề sắp xếp bấm không ăn. Mọi bảng đều còn trên trang → undefined
+ *  (nơi gọi bỏ bảng cũ nhất). */
+function oldestGone() {
+    for (const id of REG.keys()) if (!document.querySelector(`[data-st="${id}"]`)) return id;
+    return undefined;
+}
+
+function sortVal(col, row) {
+    const v = col.sortValue ? col.sortValue(row) : row[col.key];
+    return v === null || v === undefined ? -Infinity : v;
+}
+
+function applySort(st) {
+    const col = st.sortKey && st.columns.find((c) => c.key === st.sortKey);
+    if (!col) return;
+    const dir = st.sortDir === 'asc' ? 1 : -1;
+    st.rows.sort((a, b) => {
+        const x = sortVal(col, a), y = sortVal(col, b);
+        if (typeof x === 'string' || typeof y === 'string') return String(x).localeCompare(String(y), 'vi') * dir;
+        return (x - y) * dir;
+    });
+}
+
+const left = (c) => (c.align === 'left' ? 'kd-ls-left' : '');
+
+function cell(col, row) {
+    return col.render ? col.render(row) : escapeHtml(row[col.key] ?? '');
+}
+
+function inner(id) {
+    const st = REG.get(id);
+    const total = st.rows.length;
+    const pages = Math.max(1, Math.ceil(total / st.pageSize));
+    const start = st.page * st.pageSize;
+    const slice = st.rows.slice(start, start + st.pageSize);
+    const head = st.columns.map((c) => {
+        const sortable = c.sortable !== false;
+        const sorted = st.sortKey === c.key;
+        const ico = sorted ? (st.sortDir === 'asc' ? '▲' : '▼') : (sortable ? '↕' : '');
+        const label = `${escapeHtml(c.label)}${ico ? `<span class="kd-ls-sort-ico" aria-hidden="true">${ico}</span>` : ''}`;
+        // Cả ô tiêu đề bấm được bằng chuột; nút bên trong để dùng được bằng bàn phím.
+        return `<th class="${left(c)}${sortable ? ' kd-ls-sortable' : ''}${sorted ? ' kd-ls-sorted' : ''}"${
+            sortable ? ` data-st-sort="${id}" data-key="${escapeHtml(c.key)}"` : ''}${
+            sorted ? ` aria-sort="${st.sortDir === 'asc' ? 'ascending' : 'descending'}"` : ''}>${
+            sortable ? `<button type="button" class="kd-ls-sort">${label}</button>` : label}</th>`;
+    }).join('');
+    const body = slice.map((r, i) => `<tr${st.onRowClick ? ' class="kd-ls-clickable"' : ''} data-st-row="${id}" data-i="${start + i}">${
+        st.columns.map((c) => `<td class="${left(c)}">${cell(c, r)}</td>`).join('')}</tr>`).join('');
+    const totalRow = st.totalRow ? `<tr class="kd-ls-row-total">${
+        st.columns.map((c) => `<td class="${left(c)}">${st.totalRow[c.key] ?? ''}</td>`).join('')}</tr>` : '';
+    const scroll = st.scrollButtons ? `<div class="kd-ls-table-bar"><span>${total} dòng</span>
+        <button type="button" class="kd-btn-sm" data-st-scroll="${id}" data-dir="-1" aria-label="Cuộn trái">◀</button>
+        <button type="button" class="kd-btn-sm" data-st-scroll="${id}" data-dir="1" aria-label="Cuộn phải">▶</button></div>` : '';
+    const pager = pages > 1 ? `<div class="kd-pager">
+        <button type="button" class="kd-pager-btn" data-st-page="${id}" data-dir="-1" ${st.page <= 0 ? 'disabled' : ''}>‹ Trước</button>
+        <span class="kd-pager-info">Trang ${st.page + 1}/${pages} · ${total} dòng</span>
+        <button type="button" class="kd-pager-btn" data-st-page="${id}" data-dir="1" ${st.page >= pages - 1 ? 'disabled' : ''}>Sau ›</button></div>` : '';
+    return `${scroll}<div class="kd-ls-scroll"><table class="kd-ls-table"><thead><tr>${head}</tr></thead>
+        <tbody>${body}${totalRow}</tbody></table></div>${pager}`;
+}
+
+function redraw(id, keepScroll = true) {
+    const el = document.querySelector(`[data-st="${id}"]`);
+    if (!el) { REG.delete(id); return; }
+    const x = el.querySelector('.kd-ls-scroll')?.scrollLeft || 0, focused = el.contains(document.activeElement) ? document.activeElement : null;
+    const key = focused?.closest('[data-st-sort]')?.dataset.key, dir = focused?.dataset.stPage && focused.dataset.dir;
+    el.innerHTML = inner(id);
+    if (keepScroll) el.querySelector('.kd-ls-scroll').scrollLeft = x;
+    // Vẽ lại làm mất tiêu điểm bàn phím: trả về đúng tiêu đề / nút trang vừa bấm (nút đã tắt ở trang đầu, cuối → nút kia).
+    const pagers = [...el.querySelectorAll('[data-st-page]:not([disabled])')];
+    const again = key ? [...el.querySelectorAll('[data-st-sort]')].find((th) => th.dataset.key === key)?.querySelector('button')
+        : dir ? pagers.find((b) => b.dataset.dir === dir) || pagers[0] : null;
+    again?.focus({ preventScroll: true });
+}
+
+document.addEventListener('click', (e) => {
+    const th = e.target.closest('[data-st-sort]');
+    if (th) {
+        const st = REG.get(th.dataset.stSort);
+        if (!st) return;
+        const key = th.dataset.key;
+        st.sortDir = st.sortKey === key && st.sortDir === 'desc' ? 'asc' : 'desc';
+        st.sortKey = key;
+        st.page = 0;
+        applySort(st);
+        redraw(th.dataset.stSort);
+        return;
+    }
+    const pg = e.target.closest('[data-st-page]');
+    if (pg) {
+        const st = REG.get(pg.dataset.stPage);
+        if (!st) return;
+        const pages = Math.max(1, Math.ceil(st.rows.length / st.pageSize));
+        st.page = Math.min(Math.max(0, st.page + Number(pg.dataset.dir)), pages - 1);
+        redraw(pg.dataset.stPage, false);
+        return;
+    }
+    const sc = e.target.closest('[data-st-scroll]');
+    if (sc) {
+        const box = document.querySelector(`[data-st="${sc.dataset.stScroll}"] .kd-ls-scroll`);
+        if (box) box.scrollBy({ left: Number(sc.dataset.dir) * box.clientWidth * 0.7, behavior: 'smooth' });
+        return;
+    }
+    const tr = e.target.closest('[data-st-row]');
+    if (tr && !e.target.closest('a')) {
+        const st = REG.get(tr.dataset.stRow);
+        if (st?.onRowClick) st.onRowClick(st.rows[Number(tr.dataset.i)]);
+    }
+});

@@ -4,6 +4,7 @@ import * as api from '../lib/api.js';
 import { showToast } from '../components/toast.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
+import { lastYearLine, oldMonthFooter, sourceNote, yearsBlock } from '../components/old-figures.js';
 
 const charts = chartRegistry();
 const CH_LABEL = { npp: 'NPP', mt: 'MT', dulich: 'Du lịch' };
@@ -15,11 +16,14 @@ const SEG_BADGE = {
 export async function render({ container, params }) {
     const customer = params?.id;
     container.innerHTML = '<div class="kd-skeleton" style="height:400px;"></div>';
+    const here = container.firstElementChild;   // còn trên trang = chưa sang khách khác, màn khác
     if (!customer) { container.innerHTML = '<div class="kd-empty"><div class="kd-empty-icon">❓</div><div class="kd-empty-title">Thiếu mã khách</div></div>'; return; }
     let d;
     try {
         d = await api.getCustomerDetail(customer);
+        if (!here.isConnected) return;
     } catch (err) {
+        if (!here.isConnected) return;
         container.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div class="kd-empty-title">Lỗi</div><div class="kd-text-sm">${escapeHtml(err.message)}</div></div>`;
         showToast(err.message, 'error'); return;
     }
@@ -32,7 +36,8 @@ function renderBody(container, d) {
     const cyc = d.cycle || {};
     const debt = d.debt || {};
     const rev12 = (d.series_12m || []).reduce((s, m) => s + (m.amount || 0), 0);
-    const disp = d.display || {};
+    const disp = d.display || {}, h = d.history, years = yearsBlock(d.years, h);
+    const mixed = !!h && (d.series_12m || []).some((m) => m.old);   // 12 tháng này có tháng ở hệ thống cũ: không ghi từng siêu thị
 
     container.innerHTML = html`
         <section class="kd-view-banner">
@@ -51,17 +56,20 @@ function renderBody(container, d) {
         <div class="kd-kpi-grid">
             <div class="kd-kpi-card"><div class="kd-kpi-label">Doanh số 12 tháng</div>
                 <div class="kd-kpi-value">${formatVNDShort(rev12)}</div>
-                <div class="kd-kpi-sub">TB tháng ${formatVNDShort(p.avg_monthly || 0)} · ${formatNumber(p.orders || 0)} đơn</div></div>
+                <div class="kd-kpi-sub">TB tháng ${h && p.avg_monthly == null ? '—' : formatVNDShort(p.avg_monthly || 0)} · ${formatNumber(p.orders || 0)} đơn${h ? ' trên ERPNext' : ''}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Công nợ</div>
                 <div class="kd-kpi-value danger">${formatVNDShort(debt.outstanding || 0)}</div>
                 <div class="kd-kpi-sub">Quá 90d: ${formatVNDShort(debt.buckets?.d90p || 0)}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Nhịp tái đặt</div>
                 <div class="kd-kpi-value">${cyc.avg_days != null ? formatNumber(cyc.avg_days) + 'd' : '—'}</div>
-                <div class="kd-kpi-sub">Đơn cuối: ${cyc.last_order ? formatDate(cyc.last_order) : '—'} (${cyc.days_since != null ? cyc.days_since + 'd trước' : '—'})</div></div>
+                <div class="kd-kpi-sub">${!cyc.last_order && h?.last ? `Mua gần nhất ${escapeHtml(h.last)}, ở hệ thống cũ`
+                    : `Đơn cuối: ${cyc.last_order ? formatDate(cyc.last_order) : '—'} (${cyc.days_since != null ? cyc.days_since + 'd trước' : '—'})`}</div></div>
         </div>
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Doanh số 12 tháng</h3>
-            <div class="kd-chart-wrap"><canvas id="kd-kh-12m"></canvas></div></div>
+            <div class="kd-chart-wrap"><canvas id="kd-kh-12m"></canvas></div></div>${years ? `
+
+        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Thực bán từng năm</h3>${years}</div>` : ''}
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Cơ cấu nhóm hàng (12 tháng)</h3>
             ${(d.top_sku_mix || []).length ? pagedTable({
@@ -70,10 +78,10 @@ function renderBody(container, d) {
                     { key: 'amount', label: 'Doanh số', render: (r) => formatVNDShort(r.amount) },
                     { key: 'pct', label: '%', render: (r) => r.pct != null ? r.pct.toFixed(1) + '%' : '—' },
                 ], rows: d.top_sku_mix,
-            }) : '<div class="kd-text-sm kd-text-muted">Chưa có dữ liệu.</div>'}</div>
+            }) : `<div class="kd-text-sm kd-text-muted">${h ? 'Không mua trong 12 tháng qua.' : 'Chưa có dữ liệu.'}</div>`}</div>
 
         ${p.channel === 'mt' && (d.outlets || []).length ? `
-        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">🏬 Siêu thị (12 tháng)</h3>
+        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">🏬 Siêu thị (${mixed ? `chỉ hoá đơn trên ERPNext, sau ${escapeHtml(h.label)}` : '12 tháng'})</h3>
             ${pagedTable({
                 columns: [
                     { key: 'shipping_address_name', label: 'Siêu thị', render: (r) => escapeHtml(r.shipping_address_name) },
@@ -93,19 +101,20 @@ function renderBody(container, d) {
                     { key: 'name', label: 'Số HĐ', render: (r) => escapeHtml(r.name) },
                     { key: 'grand_total', label: 'Tổng', render: (r) => formatVNDShort(r.grand_total) },
                     { key: 'outstanding', label: 'Còn nợ', render: (r) => formatVNDShort(r.outstanding) },
-                ], rows: d.invoices || [],
-            })}</div>
+                ], rows: d.invoices || [], ...(h ? { emptyMessage: 'Chưa có hoá đơn trên ERPNext' } : {}),
+            })}</div>${sourceNote(h?.linked ? h : null)}
     `;
 }
 
 async function renderChart(series) {
     const el = document.getElementById('kd-kh-12m');
     if (!el || !series.length) return;
-    const Chart = await loadChartLib();
+    // Năm trước toàn 0 = khách mới, hoặc mã cũ chưa nối: không vẽ đường số 0.
+    const Chart = await loadChartLib(), ly = lastYearLine(series.some((s) => s.ly) ? series : [], { order: -1 });
     charts.destroy();
     charts.add(new Chart(el, {
         type: 'bar',
-        data: { labels: series.map((s) => s.month), datasets: [{ data: series.map((s) => s.amount), backgroundColor: '#3b82f6', borderRadius: 4 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => formatVNDShort(c.parsed.y) } } }, scales: { y: { ticks: { callback: (v) => formatVNDShort(v) } } } },
+        data: { labels: series.map((s) => s.month), datasets: [{ data: series.map((s) => s.amount), backgroundColor: '#3b82f6', borderRadius: 4, ...(ly && { label: 'Doanh số' }) }, ...(ly ? [ly] : [])] },
+        options: { responsive: true, maintainAspectRatio: false, ...(ly && { interaction: { mode: 'index', intersect: false } }), plugins: { legend: ly ? { position: 'bottom', reverse: true, labels: { boxWidth: 12, font: { size: 11 } } } : { display: false }, tooltip: { itemSort: (a, b) => a.datasetIndex - b.datasetIndex, callbacks: { label: (c) => `${ly ? `${c.dataset.label}: ` : ''}${formatVNDShort(c.parsed.y)}`, footer: oldMonthFooter(series) } } }, scales: { y: { ticks: { callback: (v) => formatVNDShort(v) } } } },
     }));
 }

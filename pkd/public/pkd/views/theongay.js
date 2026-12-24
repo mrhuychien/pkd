@@ -8,6 +8,7 @@ import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry, CH_COLORS } from '../components/chart.js';
+import { sourceNote } from '../components/old-figures.js';
 
 const ddCharts = chartRegistry();
 const DD_CHANNELS = ['', 'npp', 'mt', 'dulich', 'showroom', 'khac'];
@@ -131,12 +132,45 @@ function markSelectedDay() {
     });
 }
 
+// ── Hệ thống cũ (d.history) chỉ có số CẢ tháng: d.ref = cả tháng này của năm trước, và của chính tháng này khi nó nằm ở hệ thống cũ ──
+/** Câu nói vì sao không so được với tháng trước; so được, hay không dùng số cũ → ''. */
+function prevMissing(d) {
+    if (!d.history || d.ref?.this) return '';
+    const p = d.period, prev = escapeHtml(p.prev_label);
+    if (d.ref?.gap) return `Không hệ thống nào có đủ số T${p.thang}/${p.nam} nên không so được với tháng trước và năm trước.`;
+    if (d.totals.prev_gross_aligned != null) return '';
+    return `Chưa so được với ${prev}: ${d.cum.prev ? 'không hệ thống nào có đủ số tháng đó' : 'hệ thống cũ chỉ có số cả tháng'}.`;
+}
+
+/** Một dòng dưới bốn ô: cả tháng này của năm trước + vì sao chưa so được với tháng trước. */
+function refLine(d) {
+    const r = d.ref || {}, v = r.prev, s = [];
+    if (v) s.push(`Cùng tháng năm trước (${escapeHtml(v.label)}, cả tháng): bán ra <b>${formatVNDShort(v.gross)}</b> · trả về ${formatVNDShort(Math.abs(v.returns))} · thực bán <b>${formatVNDShort(v.net)}</b>.`);
+    if (r.growth_pct != null) s.push(`Bán ra so với tháng đó ${pctBadge(r.growth_pct)}.`);
+    else if (r.reached_pct != null) s.push(`Bán ra đến nay bằng <b>${r.reached_pct.toFixed(1)}%</b> của cả tháng đó.`);
+    if (prevMissing(d)) s.push(prevMissing(d));
+    return s.length ? `
+        <div class="kd-text-sm kd-mt-2">${s.join(' ')}</div>` : '';
+}
+
+/** Hộp báo khi đang xem tháng của hệ thống cũ. mixed: tháng đó có cả hoá đơn ERPNext nên vẫn vẽ được phần theo ngày. */
+const oldMonthBox = (old, p) => (old ? `
+        <div class="kd-tet-note kd-tet-note-warn kd-mt-2">${old.mixed
+            ? `Tháng ${p.thang}/${p.nam} có phần nằm ở hệ thống cũ, chỉ có số cả tháng. Biểu đồ và bảng theo ngày bên dưới chỉ gồm hoá đơn trên ERPNext, nên thấp hơn bốn ô ở trên.`
+            : `Tháng ${p.thang}/${p.nam} nằm ở hệ thống cũ, chỉ có số cả tháng. Hệ thống đó không ghi từng ngày, từng hoá đơn nên không có biểu đồ và bảng theo ngày.`}</div>` : '');
+
 function renderDaily(body, d) {
-    const t = d.totals || {};
     const p = d.period || {};
+    const old = d.ref?.this;   // tháng đang xem nằm ở hệ thống cũ: bốn ô lấy số cả tháng
+    const t = old ? { ...d.totals, ...old, avg_per_day: old.gross / p.days_total,
+        return_rate_pct: old.gross ? -old.returns / old.gross * 100 : null } : (d.totals || {});
+    const none = d.ref?.gap && !old && !t.invoices && !t.ret_invoices;   // tháng không hệ thống nào có số: "—", không phải 0
+    const money = (v) => (none ? '—' : formatVNDShort(v || 0));
     const filtered = d.channel ? ` · kênh <b>${escapeHtml(CH_LABEL[d.channel] || d.channel)}</b>` : '';
     const nCmp = p.cmp_days != null ? p.cmp_days : (p.days_passed || 0);   // số ngày backend thật sự so
-    const cmpNote = p.days_passed ? `vs ${escapeHtml(p.prev_label)} (cùng ${nCmp} ngày đầu)` : '';
+    const noPrev = !!prevMissing(d), noLine = noPrev || (d.history && !d.cum.prev);
+    const cmpNote = noPrev ? `so với ${escapeHtml(p.prev_label)}` : p.days_passed ? `vs ${escapeHtml(p.prev_label)} (cùng ${nCmp} ngày đầu)` : '';
+    const growth = (v) => (old || none ? '' : `${pctBadge(noPrev ? null : v)} ${cmpNote}`);
     const best = t.best_day;
 
     if (!p.days_passed) {
@@ -147,24 +181,25 @@ function renderDaily(body, d) {
 
     body.innerHTML = html`
         <div class="kd-text-sm kd-text-muted kd-mb-2">
-            Tháng <b>${p.thang}/${p.nam}</b> · ${p.is_current ? `đã qua ${p.days_passed}/${p.days_total} ngày` : `đủ ${p.days_total} ngày`}${filtered} ·
-            doanh số <b>chưa VAT</b>, toàn bộ hoá đơn (trừ opening) · trả về = hoá đơn trả hàng · so cùng kỳ tháng trước cùng số ngày
+            Tháng <b>${p.thang}/${p.nam}</b> · ${old ? `số cả tháng${old.mixed ? ', gồm phần ở hệ thống cũ' : ' của hệ thống cũ'}${filtered} · <b>chưa VAT</b>`
+                : `${p.is_current ? `đã qua ${p.days_passed}/${p.days_total} ngày` : `đủ ${p.days_total} ngày`}${filtered} ·
+            doanh số <b>chưa VAT</b>, toàn bộ hoá đơn (trừ opening) · trả về = hoá đơn trả hàng${noPrev ? '' : ' · so cùng kỳ tháng trước cùng số ngày'}`}
         </div>
 
         <div class="kd-stat-grid">
             <div class="kd-stat-tile kd-stat-success"><div class="kd-stat-label">Bán ra tháng</div>
-                <div class="kd-stat-value" style="font-size:1.6rem;">${formatVNDShort(t.gross || 0)}</div>
-                <div class="kd-stat-sub">${pctBadge(t.gross_growth_pct)} ${cmpNote}</div></div>
+                <div class="kd-stat-value" style="font-size:1.6rem;">${money(t.gross)}</div>
+                <div class="kd-stat-sub">${growth(t.gross_growth_pct)}</div></div>
             <div class="kd-stat-tile kd-stat-danger"><div class="kd-stat-label">Trả về</div>
-                <div class="kd-stat-value" style="font-size:1.6rem;">${formatVNDShort(t.returns || 0)}</div>
-                <div class="kd-stat-sub">tỷ lệ trả ${t.return_rate_pct != null ? t.return_rate_pct.toFixed(2) + '%' : '—'} · ${formatNumber(t.ret_invoices || 0)} HĐ trả</div></div>
+                <div class="kd-stat-value" style="font-size:1.6rem;">${money(t.returns)}</div>
+                <div class="kd-stat-sub">tỷ lệ trả ${t.return_rate_pct != null ? t.return_rate_pct.toFixed(2) + '%' : '—'}${old || none ? '' : ` · ${formatNumber(t.ret_invoices || 0)} HĐ trả`}</div></div>
             <div class="kd-stat-tile kd-stat-success"><div class="kd-stat-label">Thực bán</div>
-                <div class="kd-stat-value" style="font-size:1.6rem;">${formatVNDShort(t.net || 0)}</div>
-                <div class="kd-stat-sub">${pctBadge(t.net_growth_pct)} ${cmpNote}</div></div>
+                <div class="kd-stat-value" style="font-size:1.6rem;">${money(t.net)}</div>
+                <div class="kd-stat-sub">${growth(t.net_growth_pct)}</div></div>
             <div class="kd-stat-tile kd-stat-warning"><div class="kd-stat-label">Bán ra TB / ngày</div>
-                <div class="kd-stat-value" style="font-size:1.6rem;">${t.avg_per_day != null ? formatVNDShort(t.avg_per_day) : '—'}</div>
-                <div class="kd-stat-sub">${t.run_rate != null ? `ước cả tháng ${formatVNDShort(t.run_rate)}` : `${formatNumber(t.selling_days || 0)} ngày có bán`}</div></div>
-        </div>
+                <div class="kd-stat-value" style="font-size:1.6rem;">${t.avg_per_day != null ? money(t.avg_per_day) : '—'}</div>
+                <div class="kd-stat-sub">${old ? `chia đều ${p.days_total} ngày` : none ? '' : t.run_rate != null ? `ước cả tháng ${formatVNDShort(t.run_rate)}` : `${formatNumber(t.selling_days || 0)} ngày có bán`}</div></div>
+        </div>${refLine(d)}${oldMonthBox(old, p)}${(old && !old.mixed) || none ? '' : `
         <div class="kd-text-sm kd-mt-2">
             ${best ? `🏆 Ngày bán cao nhất: <b>${ddDate(best.date)} (${escapeHtml(best.dow)})</b> — ${formatVNDShort(best.gross)} · ` : ''}
             ${formatNumber(t.invoices || 0)} hoá đơn bán · ${formatNumber(t.buyers || 0)} khách mua · ${formatNumber(t.selling_days || 0)} ngày có bán
@@ -185,7 +220,7 @@ function renderDaily(body, d) {
             })}</div>
         </div>
 
-        <div class="kd-card kd-mt-2"><h3 class="kd-font-bold">Luỹ kế thực bán — tháng này vs ${escapeHtml(p.prev_label)}</h3>
+        <div class="kd-card kd-mt-2"><h3 class="kd-font-bold">Luỹ kế thực bán${noLine ? ' trong tháng' : ` — tháng này vs ${escapeHtml(p.prev_label)}`}</h3>
             <div class="kd-chart-wrap"><canvas id="kd-dd-cum"></canvas></div></div>
 
         <div class="kd-card kd-mt-2">
@@ -201,7 +236,7 @@ function renderDaily(body, d) {
             </div>
             <div id="kd-dd-cust-sum" class="kd-text-sm kd-text-muted kd-mt-2"></div>
             <div id="kd-dd-cust-table" class="kd-mt-2"></div>
-        </div>
+        </div>`}${d.ref || noPrev ? sourceNote(d.history) : ''}
     `;
     renderDayTable();
     renderCustTable();
@@ -340,7 +375,7 @@ async function renderDailyCharts(d) {
               backgroundColor: 'rgba(59,130,246,.08)', fill: true, tension: 0.25, pointRadius: 2, spanGaps: false },
             { label: `${d.period.prev_label} (cùng ngày)`, data: prev, borderColor: '#94a3b8',
               backgroundColor: 'transparent', borderDash: [6, 4], tension: 0.25, pointRadius: 0 },
-        ] },
+        ].slice(0, d.history && (!cum.prev || prevMissing(d)) ? 1 : 2) },   // tháng trước ở hệ thống cũ: không có số từng ngày để vẽ
         options: {
             responsive: true, maintainAspectRatio: false,
             interaction: { mode: 'index', intersect: false },

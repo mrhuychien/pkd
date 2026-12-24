@@ -11,6 +11,7 @@ from __future__ import annotations
 import frappe
 from frappe.utils import add_days, flt, getdate
 
+from pkd.api._history import lifetime
 from pkd.api.utils import get_settings
 
 # Xếp hạng segment từ TỐT → XẤU (để phát hiện "rớt segment").
@@ -42,11 +43,21 @@ def _classify(last_order, first_order, rev90, prev90, ref, settings) -> str:
 	return "Ổn định"
 
 
-def segment_map(groups: list[str], ref_date) -> dict:
+def life_segment(span, first, last, rev90, prev90, ref, settings) -> str:
+	"""_classify với lần mua đầu / cuối tính cả hệ thống cũ (span = History.spans().get(khách)); chưa có lần nào → "Chưa mua"."""
+	first, last = lifetime(span, first, last)
+	return _classify(min(last, ref), first, rev90, prev90, ref, settings) if last else "Chưa mua"
+
+
+def segment_map(groups: list[str], ref_date, so=None) -> dict:
 	"""{customer: segment} cho mọi khách CÓ ĐƠN thuộc `groups`, tính tại ref_date.
 
 	(Khách "Chưa mua" không có trong map này — cần roster đầy đủ, xem
 	customers_in_groups.)
+
+	so (số hệ thống cũ, xem _history): lần mua đầu / cuối tính cả hệ thống cũ — khách quen có hoá đơn ERPNext đầu tiên gần đây
+	không phải khách "Mới", khách của kênh chỉ mua ở hệ thống cũ là "Ngủ đông" / "Mất" chứ không phải "Chưa mua". Còn chạm
+	tháng của hệ thống cũ thì không xét tăng / giảm (History.unsettled).
 	"""
 	if not groups:
 		return {}
@@ -54,35 +65,44 @@ def segment_map(groups: list[str], ref_date) -> dict:
 	ref = getdate(ref_date)
 	w90 = add_days(ref, -90)
 	w180 = add_days(ref, -180)
-	rows = frappe.db.sql(
+
+	def read(column, who) -> list:
 		# Gom per-customer trong 1 query (tránh N+1): last/first order + rev cửa sổ 90/90.
-		"""
-		SELECT si.customer AS cust,
-		       MAX(si.posting_date) AS last_order,
-		       MIN(si.posting_date) AS first_order,
-		       SUM(CASE WHEN si.posting_date > %(w90)s THEN si.net_total ELSE 0 END) AS rev90,
-		       SUM(CASE WHEN si.posting_date > %(w180)s AND si.posting_date <= %(w90)s
-		                THEN si.net_total ELSE 0 END) AS prev90
-		FROM `tabSales Invoice` si
-		WHERE si.docstatus = 1
-		  AND IFNULL(si.is_opening, 'No') != 'Yes'
-		  AND si.posting_date <= %(ref)s
-		  AND si.customer_group IN %(groups)s
-		GROUP BY si.customer
-		""",
-		{"w90": w90, "w180": w180, "ref": ref, "groups": tuple(groups)},
-		as_dict=True,
-	)
-	return {
-		r.cust: _classify(r.last_order, r.first_order, r.rev90, r.prev90, ref, settings)
-		for r in rows
-	}
+		return list(frappe.db.sql(
+			f"""
+			SELECT si.customer AS cust,
+			       MAX(si.posting_date) AS last_order,
+			       MIN(si.posting_date) AS first_order,
+			       SUM(CASE WHEN si.posting_date > %(w90)s THEN si.net_total ELSE 0 END) AS rev90,
+			       SUM(CASE WHEN si.posting_date > %(w180)s AND si.posting_date <= %(w90)s
+			                THEN si.net_total ELSE 0 END) AS prev90
+			FROM `tabSales Invoice` si
+			WHERE si.docstatus = 1
+			  AND IFNULL(si.is_opening, 'No') != 'Yes'
+			  AND si.posting_date <= %(ref)s
+			  AND {column} IN %(who)s
+			GROUP BY si.customer
+			""",
+			{"w90": w90, "w180": w180, "ref": ref, "who": tuple(who)},
+			as_dict=True,
+		))
+
+	rows, spans, partial = read("si.customer_group", groups), {}, False
+	if so:
+		spans, partial = so.spans(), so.unsettled(ref)
+		seen = {r.cust for r in rows}
+		# Khách của kênh chưa có hoá đơn nào mang nhóm của kênh: chỉ mua ở hệ thống cũ, hoặc vừa được chuyển nhóm.
+		rest = [c.name for c in customers_in_groups(groups) if c.name not in seen and c.name in spans and spans[c.name][0] <= ref]
+		found = {r.cust: r for r in read("si.customer", rest)} if rest else {}
+		rows += [found.get(c) or frappe._dict(cust=c, first_order=None, last_order=None, rev90=0, prev90=0) for c in rest]
+	return {r.cust: life_segment(spans.get(r.cust), r.first_order, r.last_order, r.rev90, None if partial else r.prev90,
+		ref, settings) for r in rows}
 
 
 def order_stats(groups: list[str], ref_date=None) -> dict:
-	"""{customer: {orders, first_order, last_order, avg_cycle, days_since}} — nhịp tái đặt.
+	"""{customer: {orders, first_order, first_buy, last_order, avg_cycle, days_since}} — nhịp tái đặt.
 
-	avg_cycle = (last-first)/(orders-1) ngày; None nếu < 2 đơn.
+	avg_cycle = (last-first)/(orders-1) ngày; None nếu < 2 đơn. first_buy: hoá đơn đầu tiên không phải trả hàng (có thể None).
 	"""
 	if not groups:
 		return {}
@@ -92,6 +112,7 @@ def order_stats(groups: list[str], ref_date=None) -> dict:
 		SELECT si.customer AS cust,
 		       COUNT(*) AS orders,
 		       MIN(si.posting_date) AS first_order,
+		       MIN(CASE WHEN IFNULL(si.is_return, 0) = 0 THEN si.posting_date END) AS first_buy,
 		       MAX(si.posting_date) AS last_order
 		FROM `tabSales Invoice` si
 		WHERE si.docstatus = 1
@@ -111,6 +132,7 @@ def order_stats(groups: list[str], ref_date=None) -> dict:
 		out[r.cust] = {
 			"orders": r.orders,
 			"first_order": first_o,
+			"first_buy": getdate(r.first_buy) if r.first_buy else None,
 			"last_order": last_o,
 			"avg_cycle": avg_cycle,
 			"days_since": (ref - last_o).days,

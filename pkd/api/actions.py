@@ -5,13 +5,15 @@ qua_nhip (NPP quá nhịp tái đặt) · no_31_60 (nợ mới vào 31–60, m�
 rot_segment (NPP rớt phân khúc) · mt_im_lang (chuỗi MT im lặng) ·
 thieu_sku (NPP thiếu SKU mix). Mỗi item có route để tap → drill-down khách.
 Doanh số loại opening; công nợ giữ opening. Không margin.
+hist=1 (xem _history): phân khúc tính cả lần mua ở hệ thống cũ — khách quen không bị coi là "Mới".
 """
 
 from __future__ import annotations
 
 import frappe
-from frappe.utils import flt, get_first_day, getdate, nowdate
+from frappe.utils import add_days, flt, get_first_day, getdate, nowdate
 
+from pkd.api._history import with_history
 from pkd.api._metrics import (
 	SEGMENT_RANK,
 	customer_names,
@@ -83,12 +85,12 @@ def _q_no_31_60(today, all_groups, limit) -> list[dict]:
 	]
 
 
-def _q_rot_segment(today, limit) -> list[dict]:
+def _q_rot_segment(today, limit, so=None) -> list[dict]:
 	"""NPP: segment hôm nay xấu hơn segment đầu tháng (anchor)."""
 	npp = groups_of("npp")
 	anchor = get_first_day(today)
-	seg_now = segment_map(npp, today)
-	seg_anchor = segment_map(npp, anchor)
+	seg_now = segment_map(npp, today, so)
+	seg_anchor = segment_map(npp, anchor, so)
 	items = []
 	for cust, now_seg in seg_now.items():
 		from_seg = seg_anchor.get(cust)
@@ -146,7 +148,7 @@ def _q_thieu_sku(settings, today, limit) -> list[dict]:
 	return items[:limit]
 
 
-def _compute_queues(channel: str | None, limit: int) -> list[dict]:
+def _compute_queues(channel: str | None, limit: int, so=None) -> list[dict]:
 	"""Tính 5 queue (đầy đủ items). channel=None → tất cả; else lọc theo kênh (+ 'all')."""
 	settings = get_settings()
 	today = getdate(nowdate())
@@ -155,7 +157,7 @@ def _compute_queues(channel: str | None, limit: int) -> list[dict]:
 	raw = {
 		"qua_nhip": _q_qua_nhip(settings, today, limit),
 		"no_31_60": _q_no_31_60(today, all_groups, limit),
-		"rot_segment": _q_rot_segment(today, limit),
+		"rot_segment": _q_rot_segment(today, limit, so),
 		"mt_im_lang": _q_mt_im_lang(settings, today, limit),
 		"thieu_sku": _q_thieu_sku(settings, today, limit),
 	}
@@ -179,18 +181,21 @@ def _compute_queues(channel: str | None, limit: int) -> list[dict]:
 				"channel": meta["channel"],
 				"count": len(items),
 				"items": items,
+				# 90 ngày qua còn tháng của hệ thống cũ, mà nhóm hàng của từng khách chỉ đếm trên hoá đơn
+				**({"erp_only": so.meta()["label"]} if so and qid == "thieu_sku" and so.touches(add_days(today, -90), today) else {}),
 			}
 		)
 	return queues
 
 
-def queue_counts(channel: str | None = None) -> dict:
+def queue_counts(channel: str | None = None, so=None) -> dict:
 	"""{queue_id: count} — dùng cho badge Tổng quan (overview.action_counts)."""
-	return {q["id"]: q["count"] for q in _compute_queues(channel, limit=50)}
+	return {q["id"]: q["count"] for q in _compute_queues(channel, limit=50, so=so)}
 
 
 @frappe.whitelist()
-def get_action_queues(channel=None):
-	"""5 hàng đợi hành động, mỗi queue tối đa 50 item; item có route để drill-down."""
+def get_action_queues(channel=None, hist=None):
+	"""5 hàng đợi hành động, mỗi queue tối đa 50 item; item có route để drill-down. hist=1: erp_only = nhãn mốc ("T4/2026") khi
+	hàng đợi chỉ tính được hoá đơn trên ERPNext, sau mốc đó."""
 	_guard()
-	return {"queues": _compute_queues(channel, limit=50)}
+	return with_history(hist, lambda so: {"queues": _compute_queues(channel, limit=50, so=so)})

@@ -87,7 +87,7 @@ export async function renderVnMap(container, provinces) {
         const p = val[n];
         tip.innerHTML = `<b>${escapeHtml(n)}</b>${o !== n ? `<span class="kd-text-muted"> · phần ${escapeHtml(o)} cũ</span>` : ''}<br>
             Thực bán: <b>${p ? formatVNDShort(p.net) : '0'}</b>${p && p.share_pct != null ? ` (${p.share_pct.toFixed(1)}%)` : ''}<br>
-            Khách mua: ${p ? formatNumber(p.buyers) : 0}`;
+            Khách mua: ${p ? (p.buyers == null ? '—' : formatNumber(p.buyers)) : 0}`;
         tip.hidden = false;
         const r = wrap.getBoundingClientRect();
         const tx = Math.min(e.clientX - r.left + 12, r.width - 170);

@@ -5,6 +5,7 @@ import { banner } from '../components/banner.js';
 import { showToast } from '../components/toast.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
+import { lastYearLine, oldMonthFooter, sourceNote } from '../components/old-figures.js';
 
 const charts = chartRegistry();
 
@@ -30,8 +31,10 @@ export async function render({ container }) {
     }
 }
 
+const custLink = (r) => `<a href="#/khach/${encodeURIComponent(r.customer)}" class="kd-link">${escapeHtml(r.customer_name)}</a>`;
+
 function renderBody(d) {
-    const nc = d.new_customers || {};
+    const nc = d.new_customers || {}, back = d.returning_customers;
     const sor = d.second_order_rate;
     const territoryBlock = d.territory_clean
         ? `<div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Doanh số theo tỉnh/khu vực (12 tháng)</h3>
@@ -41,7 +44,7 @@ function renderBody(d) {
                      { key: 'amount', label: 'Doanh số', render: (r) => formatVNDShort(r.amount) },
                      { key: 'invoices', label: 'Số HĐ', render: (r) => formatNumber(r.invoices) },
                  ], rows: d.by_territory || [],
-             })}</div>`
+             })}${d.history?.territory_partial ? '<div class="kd-old-note">Chỉ gồm hoá đơn trên ERPNext: hệ thống cũ không ghi khu vực.</div>' : ''}</div>`
         : `<div class="kd-card kd-mt-3" style="border-left:4px solid var(--kd-warning);background:rgba(245,158,11,.06);">
              <b>⚠️ Dữ liệu tỉnh/khu vực chưa sạch</b>
              <div class="kd-text-sm">Nhiều hoá đơn thiếu <code>territory</code> hoặc để mặc định. Cần chuẩn hoá tỉnh trước khi phân tích theo khu vực.</div></div>`;
@@ -77,18 +80,21 @@ function renderBody(d) {
             ${(nc.list || []).length ? pagedTable({
                 columns: [{ key: 'customer_name', label: 'Khách', render: (r) => `<a href="#/khach/${escapeHtml(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` }],
                 rows: nc.list,
-            }) : '<div class="kd-text-sm kd-text-muted">Chưa có khách mới tháng này.</div>'}</div>
+            }) : '<div class="kd-text-sm kd-text-muted">Chưa có khách mới tháng này.</div>'}</div>${back?.count ? `
+        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Khách cũ mua lại trong tháng (${back.count})</h3>
+            ${pagedTable({ columns: [{ key: 'customer_name', label: 'Khách', render: custLink }], rows: back.list })}
+            <div class="kd-old-note">Từng mua ở hệ thống cũ, nghỉ lâu rồi nay mua lại; không tính là khách mới.</div></div>` : ''}${sourceNote(d.history)}
     `;
 }
 
 async function renderChart(series) {
     const el = document.getElementById('kd-dl-12m');
     if (!el || !series.length) return;
-    const Chart = await loadChartLib();
+    const Chart = await loadChartLib(), ly = lastYearLine(series);
     charts.destroy();
     charts.add(new Chart(el, {
         type: 'line',
-        data: { labels: series.map((s) => s.month), datasets: [{ data: series.map((s) => s.amount), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,.12)', fill: true, tension: 0.3 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => formatVNDShort(c.parsed.y) } } }, scales: { y: { ticks: { callback: (v) => formatVNDShort(v) } } } },
+        data: { labels: series.map((s) => s.month), datasets: [{ data: series.map((s) => s.amount), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,.12)', fill: true, tension: 0.3, ...(ly && { label: 'Doanh số' }) }, ...(ly ? [ly] : [])] },
+        options: { responsive: true, maintainAspectRatio: false, ...(ly && { interaction: { mode: 'index', intersect: false } }), plugins: { legend: ly ? { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } : { display: false }, tooltip: { callbacks: { label: (c) => `${ly ? `${c.dataset.label}: ` : ''}${formatVNDShort(c.parsed.y)}`, footer: oldMonthFooter(series) } } }, scales: { y: { ticks: { callback: (v) => formatVNDShort(v) } } } },
     }));
 }

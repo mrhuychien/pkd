@@ -55,7 +55,7 @@ export async function render({ container }) {
             <h3 class="kd-font-bold kd-mb-2">Top NPP trưng bày <span class="kd-text-sm kd-text-muted">(doanh số: tham khảo)</span></h3>
             ${pagedTable({
                 columns: [
-                    { key: 'customer_name', label: 'NPP', render: (r) => `<a href="#${r.route}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` },
+                    { key: 'customer_name', label: 'NPP', render: (r) => `<a href="#${escapeHtml(r.route)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` },
                     { key: 'approved', label: 'Lượt duyệt', render: (r) => formatNumber(r.approved) },
                     { key: 'revenue_mtd', label: 'DS MTD (tham khảo)', render: (r) => formatVNDShort(r.revenue_mtd) },
                     { key: 'growth_pct', label: 'vs kỳ trước', render: (r) => pctBadge(r.growth_pct) },

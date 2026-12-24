@@ -1,18 +1,18 @@
 // Chart.js lazy-load 1 lần từ CDN + tiện ích destroy để tránh leak khi re-render.
 // (Tập trung ở đây thay vì lặp trong từng view.)
 
-let chartLib = null;
+let chartLib = null;   // lời hứa dùng chung: hai khối cùng gọi không nạp thư viện hai lần
 
 export function loadChartLib() {
-    if (chartLib) return Promise.resolve(chartLib);
-    return new Promise((resolve, reject) => {
-        if (window.Chart) { chartLib = window.Chart; return resolve(chartLib); }
+    chartLib ||= new Promise((resolve, reject) => {
+        if (window.Chart) return resolve(window.Chart);
         const s = document.createElement('script');
         s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js';
-        s.onload  = () => { chartLib = window.Chart; resolve(chartLib); };
-        s.onerror = () => reject(new Error('Không tải được Chart.js'));
+        s.onload  = () => resolve(window.Chart);
+        s.onerror = () => { chartLib = null; reject(new Error('Không tải được Chart.js')); };
         document.head.appendChild(s);
     });
+    return chartLib;
 }
 
 /**

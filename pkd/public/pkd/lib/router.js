@@ -75,8 +75,10 @@ async function dispatch() {
 
 export function start() {
     window.addEventListener('hashchange', dispatch);
-    window.addEventListener('DOMContentLoaded', dispatch, { once: true });
-    if (document.readyState !== 'loading') dispatch();
+    // MỘT lần: script module chạy khi readyState = 'interactive', rồi DOMContentLoaded mới bắn — nghe cả hai thì màn đầu dựng hai
+    // lần (gọi mọi API hai lần, có lúc biểu đồ nằm lại trên canvas đã bị thay).
+    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', dispatch, { once: true });
+    else dispatch();
 }
 
 /** Re-dispatch route hiện tại (dùng cho nút Làm mới). */

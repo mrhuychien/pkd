@@ -6,7 +6,7 @@ import * as store from './lib/store.js';
 
 // Dấu vết build — đổi mỗi lần sửa shell/routes. Gõ `PKD.build` trong Console
 // để biết trình duyệt đang chạy bản nào (chẩn đoán shell cũ/mới tức thì).
-const BUILD = 'path-r7';
+const BUILD = 'path-r8';
 
 // ─── 1. Sanity check ───────────────────────────────────────────────────
 if (!window.PKD_CONTEXT) {
@@ -39,6 +39,7 @@ const withV = (path) => (ASSET_V ? `${path}?v=${ASSET_V}` : path);
 const VIEW_MODULES = {
     '/'         : () => import(withV('./views/tongquan.js')),
     '/theongay' : () => import(withV('./views/theongay.js')),
+    '/lichsu'   : () => import(withV('./views/lichsu.js')),
     '/npp'      : () => import(withV('./views/npp.js')),
     '/mt'       : () => import(withV('./views/mt.js')),
     '/dulich'   : () => import(withV('./views/dulich.js')),
@@ -65,6 +66,7 @@ const VIEW_MODULES = {
 const TITLES = {
     '/'         : 'Tổng quan',
     '/theongay' : 'Theo ngày',
+    '/lichsu'   : 'Lịch sử bán hàng',
     '/npp'      : 'Kênh NPP',
     '/mt'       : 'Kênh MT',
     '/dulich'   : 'Kênh Du lịch',
@@ -85,16 +87,20 @@ const TITLES = {
     '/npp-tt'   : 'Thanh toán NPP',
 };
 
+let _turn = 0;   // màn mở sau cùng: màn đã rời mà nay mới tải xong thì không được vẽ hay báo lỗi đè lên màn đang xem
 async function renderRoute(routeKey, ctx) {
+    const my = ++_turn;
     const viewEl = document.getElementById('kd-view');
     viewEl.innerHTML = '<div class="kd-skeleton" style="height:200px;"></div>';
     try {
         const loader = VIEW_MODULES[routeKey];
         if (!loader) throw new Error(`Không có view cho ${routeKey}`);
         const mod = await loader();
+        if (my !== _turn) return;
         if (typeof mod.render !== 'function') throw new Error(`View ${routeKey} thiếu render()`);
         await mod.render({ container: viewEl, title: TITLES[routeKey] || 'PKD', route: routeKey, ...ctx });
     } catch (err) {
+        if (my !== _turn) return;
         console.error(err);
         viewEl.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div>
             <div class="kd-empty-title">Lỗi tải trang</div>
@@ -104,7 +110,8 @@ async function renderRoute(routeKey, ctx) {
 
 // ─── 5b. Desktop nav ngang (8 mục; CSS ẩn trên mobile) ─────────────────
 const DESK_NAV = [
-    ['/', '🏠 Tổng quan'], ['/theongay', '📅 Theo ngày'], ['/npp', '📦 NPP'], ['/mt', '🏬 MT'], ['/dulich', '🧳 Du lịch'],
+    ['/', '🏠 Tổng quan'], ['/theongay', '📅 Theo ngày'], ['/lichsu', '🕰 Lịch sử bán hàng'],
+    ['/npp', '📦 NPP'], ['/mt', '🏬 MT'], ['/dulich', '🧳 Du lịch'],
     ['/ql-ov', '🛠 Quản lý kênh'],
     ['/trungbay', '🎁 Trưng bày'], ['/tet', '🧧 Tết'], ['/chitieu', '🎯 Chỉ tiêu'], ['/khampha', '🔍 Khám phá'],
 ];
@@ -128,7 +135,7 @@ function highlightDesktopNav(path) {
 }
 
 // ─── 6. Routes ─────────────────────────────────────────────────────────
-const simple = ['/', '/theongay', '/npp', '/mt', '/dulich', '/them', '/trungbay', '/tet', '/chitieu', '/khampha',
+const simple = ['/', '/theongay', '/lichsu', '/npp', '/mt', '/dulich', '/them', '/trungbay', '/tet', '/chitieu', '/khampha',
                 '/ql-ov', '/ql-sp', '/ql-khach', '/ql-target', '/ql-alert', '/ql-debt', '/ql-ds', '/quan-tri', '/npp-tt'];
 simple.forEach((r) => {
     router.add(r, ({ query }) => { highlightActiveRoute(r); return renderRoute(r, { query }); });

@@ -106,6 +106,9 @@ def channel_map() -> dict:
 			mapping[g] = key
 
 	frappe.cache().set_value(_CHANNEL_MAP_CACHE, mapping, expires_in_sec=600)
+	from pkd.api import _history   # _history đọc từ file này nên không nhập được ở đầu file
+
+	_history.forget_channels()
 	return mapping
 
 
@@ -149,10 +152,10 @@ def shift_period(period: dict, months: int) -> dict:
 	"""Dịch kỳ month-aligned lùi `months` tháng, GIỮ số ngày đã trôi.
 
 	prev tháng: months=1; YoY: months=12. (frappe-sales-analytics luật #2:
-	prev_end = prev_first + (days_passed-1)).
+	prev_end = prev_first + (days_passed-1)), không quá ngày cuối của tháng đó: ngày 31/12 so với 01/11–30/11.
 	"""
 	start = add_months(period["start"], -months)
-	end = add_days(start, period["days_passed"] - 1)
+	end = min(getdate(add_days(start, period["days_passed"] - 1)), getdate(get_last_day(start)))
 	return {
 		"start": start,
 		"end": end,
