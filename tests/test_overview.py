@@ -88,7 +88,7 @@ def overview_(w):
 		c("các khoá khác giữ nguyên", all(base["total"][k] == d["total"][k] for k in ("today", "mtd", "returns_mtd", "net_mtd",
 			"run_rate", "target", "invoices", "buyers", "growth_pct")) and base["mix_item_group"] == d["mix_item_group"]
 			and d["history"] == {"cutover": CUT, "label": "T4/2026"} and "ly_month" not in base["total"] and "history" not in base)
-	# Công nợ: cùng cách tính DSO, theo kênh cấu hình (không gồm Khác).
+	# Công nợ: cùng cách tính DSO, theo kênh cấu hình (không gồm Khác); nợ theo kênh HIỆN TẠI của khách, doanh số theo hoá đơn.
 	four = CH[:4]
 	groups = {k: [g for g, x in S.KENH_NHOM.items() if x == k] for k in four}
 	for day in ("2026-12-24", "2027-06-15"):
@@ -101,8 +101,8 @@ def overview_(w):
 				d = debt.get_debt_aging(ch, 1)
 				for got, keys in [(d["dso"], [ch] if ch else four)] + [(x["dso"], [x["key"]]) for x in d["by_channel"]]:
 					gs = tuple(g for k in keys for g in groups[k])
-					owed = float(frappe.db.sql("SELECT IFNULL(SUM(outstanding_amount), 0) FROM `tabSales Invoice` WHERE docstatus = 1 "
-						"AND customer_group IN %(g)s", {"g": gs})[0][0])
+					owed = float(frappe.db.sql("SELECT IFNULL(SUM(si.outstanding_amount), 0) FROM `tabSales Invoice` si "
+						"JOIN `tabCustomer` c ON c.name = si.customer WHERE si.docstatus = 1 AND c.customer_group IN %(g)s", {"g": gs})[0][0])
 					by = K.expect(w, a, t, by="channel")
 					rev = sum(float(by.get(k, K.ZERO)["net"]) for k in keys)
 					if not near(got, owed / rev * days, 0.051):
@@ -264,6 +264,7 @@ def want_governance(w, day, ch) -> dict:
 
 def governance_(w):
 	print("\n── Giám sát ──")
+	frappe.db.sql("DELETE FROM `tabGL Entry`")
 	for i, k in enumerate(sorted(w.customer_group)):
 		insert("GL Entry", name=f"GL-THU-{i}", is_cancelled=0, party_type="Customer", party=k, debit=9_000_000 + 1_000_000 * i,
 			credit=0, posting_date="2026-06-01", account="131 - HGC")

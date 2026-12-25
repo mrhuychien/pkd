@@ -1,6 +1,6 @@
 // Thao tác trên cổng /kd: gõ và dán số tiền, hộp nhập chỉ tiêu, máy chủ báo lỗi, nút sang trang. Trang + view thật, API thật trên MariaDB.
 //
-//	node tests/ui_thaotac.mjs [nhóm …]     nhóm = tien muctieu chitieu loi cauloi luuhong bieudo bang; không ghi = tất cả
+//	node tests/ui_thaotac.mjs [nhóm …]     nhóm = tien muctieu chitieu loi cauloi luuhong bieudo bang duongdan; không ghi = tất cả
 //
 // DB = BC_TEST_DB (mặc định pkd_test_ui_thaotac) + "_<cổng>", bị XOÁ và dựng lại; cổng = UI_PORTS, mặc định 8224.
 import { chay, cho, coSieuThi, haiSieuThi, J, chu, hong, man } from './ui_lib.mjs';
@@ -318,6 +318,26 @@ const NHOM = {
         await q.evaluate(() => { location.hash = '#/ql-sp?k=npp'; }); await cho(100); await T.yen(q);
         T.same('Tăng mạnh: quay lại màn thì nút đang tô khớp với bảng', [gia[0], pt[0], await xem()], [['Giá trị'], ['%'], pt]);
         await q.context().close();
+    },
+
+    /** Mã khách có "/", "%" nằm thẳng trong đường dẫn máy chủ trả về (route = "/khach/<mã>"): bấm tên khách vẫn mở đúng trang. */
+    async duongdan() {
+        const KH = ['Đại lý thử A/B', 'Đại lý thử 100% C'], hoi = [], cuaA = await w.api('pkd.api.customer.get_customer_detail', { customer: A });
+        const p = await w.mo('#/npp', { chan: async (ten, a, that) => {
+            if (ten === 'get_customer_detail') { hoi.push(a.customer); return { ...cuaA, profile: { ...cuaA.profile, name: a.customer, customer_name: a.customer } }; }
+            if (ten !== 'get_npp_dashboard') return undefined;
+            const d = await that();
+            d.debt.top = KH.map((k) => ({ ...d.debt.top[0], customer: k, customer_name: k, route: `/khach/${k}` }));
+            return d;
+        } });
+        const mo = [];
+        for (const k of KH) {
+            await T.bam(p, `#kd-npp-body a:text-is("${k}")`);
+            mo.push(await chu(p, '.kd-view-banner-title'));
+            await p.goBack(); await cho(50); await T.yen(p);
+        }
+        T.same('bấm tên khách có "/", "%" trong mã: mở đúng khách', [hoi, mo, p.loi], [KH, KH, []]);
+        await p.context().close();
     },
 };
 

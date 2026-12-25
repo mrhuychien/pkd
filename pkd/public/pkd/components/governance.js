@@ -4,7 +4,7 @@
 // Attribution ROSTER (khách hiện thuộc kênh) — khác snapshot của Kinh doanh chung.
 
 import { html } from '../lib/dom.js';
-import { formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
+import { formatDate, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import { pagedTable } from './data-table.js';
 import { loadChartLib } from './chart.js';
 import { oldMonthFooter, sourceNote } from './old-figures.js';
@@ -72,8 +72,8 @@ export function governanceHtml(d, { source = true } = {}) {
 
     return html`
         <div class="kd-text-sm kd-text-muted kd-mb-2">
-            Phạm vi: <b>${escapeHtml(meta.label || '')}</b> · tính đến ${escapeHtml(meta.asof || '')} ·
-            tập khách theo <b>roster</b> (khách hiện thuộc kênh — có thể lệch nhẹ với "Kinh doanh chung" vốn theo nhóm ghi trên hoá đơn) ·
+            Phạm vi: <b>${escapeHtml(meta.label || '')}</b> · tính đến ${formatDate(meta.asof)} ·
+            tính theo <b>khách hiện thuộc kênh</b> (có thể lệch nhẹ với "Kinh doanh chung", vốn theo nhóm khách ghi trên hoá đơn) ·
             doanh số chưa VAT · "rời bỏ" = quá ${meta.lost_days || 90} ngày không mua
         </div>${partialNote(d)}
 
@@ -136,7 +136,7 @@ export function governanceHtml(d, { source = true } = {}) {
                 <div class="kd-gov-row"><span>Tổng khách có doanh số 12T</span><b>${formatNumber(cc.buyers_12m)}</b></div>
                 <div class="kd-text-sm kd-text-muted kd-mt-2">Tập trung càng cao → rủi ro phụ thuộc càng lớn.</div>
             </div>
-            <div class="kd-card"><h3 class="kd-font-bold">Tín hiệu công nợ (GL)</h3>
+            <div class="kd-card"><h3 class="kd-font-bold">Tín hiệu công nợ (theo sổ cái)</h3>
                 <div class="kd-gov-row"><span>Tổng công nợ</span><b>${formatVNDShort(debt.balance)}</b></div>
                 <div class="kd-gov-row"><span>Quá hạn</span><b style="color:var(--kd-warning);">${formatVNDShort(debt.overdue)}</b></div>
                 <div class="kd-gov-row"><span>Quá hạn &gt;90 ngày</span><b style="color:var(--kd-danger);">${formatVNDShort(debt.over_90)}</b></div>

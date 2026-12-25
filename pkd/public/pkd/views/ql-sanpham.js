@@ -1,5 +1,5 @@
 import { html } from '../lib/dom.js';
-import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
+import { formatCurrency, formatDate, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
@@ -290,7 +290,7 @@ async function loadSlow() {
             pageSize: 10,
             render: (slice) => `
             <table class="kd-table"><thead><tr><th>SKU</th><th>Bán cuối</th><th class="kd-text-end">Số ngày</th><th class="kd-text-end">Thùng (12T)</th></tr></thead>
-            <tbody>${slice.map((r) => `<tr><td data-label="SKU">${escapeHtml(r.item_name)}</td><td data-label="Bán cuối">${escapeHtml(r.last_sold)}</td><td data-label="Số ngày" class="kd-text-end">${r.days_since}</td><td data-label="Thùng" class="kd-text-end">${formatNumber(r.qty)}</td></tr>`).join('')}</tbody></table>`,
+            <tbody>${slice.map((r) => `<tr><td data-label="SKU">${escapeHtml(r.item_name)}</td><td data-label="Bán cuối">${formatDate(r.last_sold)}</td><td data-label="Số ngày" class="kd-text-end">${r.days_since}</td><td data-label="Thùng" class="kd-text-end">${formatNumber(r.qty)}</td></tr>`).join('')}</tbody></table>`,
         }) + note;
     } catch (err) { if (fresh()) showError(root, err, loadSlow); }
 }
@@ -306,7 +306,7 @@ async function loadDepth() {
         if (!fresh()) return;
         const rows = d.rows || [];
         root.innerHTML = !rows.length ? '<div class="kd-text-muted">Chưa có dữ liệu.</div>' :
-            `<p class="kd-text-sm kd-text-muted">⚠️ = danh mục mỏng (< ${d.thin} SKU) → ưu tiên cross-sell.${erpOnly(' Bảng này ', '.')}</p>` + paged({
+            `<p class="kd-text-sm kd-text-muted">⚠️ = danh mục mỏng (< ${d.thin} SKU) → nên chào thêm mã hàng.${erpOnly(' Bảng này ', '.')}</p>` + paged({
                 rows,
                 pageSize: 10,
                 render: (slice) => `

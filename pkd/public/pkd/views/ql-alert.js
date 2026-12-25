@@ -7,7 +7,7 @@ import { showError } from '../components/error-state.js';
 import { paged } from '../components/data-table.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
 
-// ─── Cần xử lý / Action Center theo kênh (port từ npp quan-ly-alert) ─────────
+// ─── Cần xử lý theo kênh (port từ npp quan-ly-alert) ─────────────────────────
 let _k = 'npp';
 
 const SEG_BADGE = { 'Mới': 'primary', 'Tăng trưởng': 'success', 'Ổn định': 'muted', 'Suy giảm': 'warning', 'Ngủ đông': 'warning', 'Mất': 'danger', 'Chưa mua': 'muted' };
@@ -25,7 +25,7 @@ export async function render({ container, query }) {
     _k = channelOf(query);
     const noun = CHANNEL_NOUN[_k];
     container.innerHTML = html`
-        ${banner({ title: 'Cần xử lý (Action Center)', subtitle: `${noun} kênh ${CHANNEL_LABEL[_k]} ưu tiên theo GIÁ TRỊ RỦI RO` })}
+        ${banner({ title: 'Cần xử lý', subtitle: `${noun} kênh ${CHANNEL_LABEL[_k]} ưu tiên theo GIÁ TRỊ RỦI RO` })}
         ${qlNav('al', _k)}
         <div id="kd-ac-body"><div class="kd-skeleton" style="height:280px;"></div></div>
     `;

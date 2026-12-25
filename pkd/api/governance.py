@@ -264,9 +264,9 @@ def _governance(channel, so) -> dict:
 		}
 	movers_all = [] if partial_90 else [mover(r) for r in cust_rows]
 	down = sorted((m for m in movers_all if m["prev90"] > 0 and m["delta"] < 0),
-		key=lambda m: m["delta"])[:10]
+		key=lambda m: (m["delta"], m["customer"]))[:10]
 	up = sorted((m for m in movers_all if m["delta"] > 0),
-		key=lambda m: m["delta"], reverse=True)[:10]
+		key=lambda m: (-m["delta"], m["customer"]))[:10]
 
 	# ── Tập trung Pareto (12 tháng) ─────────────────────────────────────────
 	rev12_total = sum(rev12.values())   # net toàn bộ (mẫu số DSO)
@@ -289,7 +289,10 @@ def _governance(channel, so) -> dict:
 	# ── Tín hiệu công nợ (GL — nguồn chuẩn duy nhất; GIỮ opening).
 	# Dùng ROSTER (không phải danh sách có hoá đơn bán) để không sót khách
 	# chỉ còn số dư opening/journal mà chưa từng có hoá đơn thường.
-	cd = channel_debt(names, today) if names and names != ("__none__",) else {}
+	# Khách đã ngừng (disabled) không có trong roster của kênh nhưng còn nợ thì vẫn tính.
+	from pkd.api.manager import closed_debtors
+
+	cd = channel_debt(names + closed_debtors(channel, names) if channel else names, today)
 	balance = sum(v["balance"] for v in cd.values())
 	overdue = sum(v["overdue"] for v in cd.values())
 	over_90 = sum(v["buckets"]["over_90"] for v in cd.values())

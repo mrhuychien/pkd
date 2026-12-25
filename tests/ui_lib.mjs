@@ -54,6 +54,22 @@ export async function bang(page, sel) {
     for (let i = 0; ra && i < 60 && await page.$(nut); i++) { await page.click(nut); ra.rows.push(...(await doc()).rows); }
     return ra;
 }
+/** Thẻ có tiêu đề chứa ten. */
+export const khoi = (p, ten) => p.locator('#kd-view .kd-card', { has: p.locator('h3', { hasText: ten }) }).first();
+/** Các dòng của bảng trong khung, đủ mọi trang: {nhãn cột (data-label): chữ, $: các link}. bang() ở trên tìm nút sang trang trong chính sel. */
+export async function dongBang(khung, phan = 'tbody') {
+    const doc = () => khung.locator(`${phan} tr`).evaluateAll((l) => l.map((r) => ({
+        ...Object.fromEntries([...r.cells].map((c) => [c.dataset.label || '', c.innerText.replace(/\s+/g, ' ').trim()])),
+        $: [...r.querySelectorAll('a[href^="#"]')].map((a) => a.getAttribute('href')).join(' '),
+    })));
+    const ra = await doc(), sau = khung.locator('[data-pt-next]:not([disabled])');
+    while (phan === 'tbody' && await sau.count()) { await sau.first().click(); ra.push(...await doc()); }
+    return ra;
+}
+/** Ô số có nhãn bắt đầu bằng ten → [số lớn, từng dòng nhỏ…]. */
+export const oSo = (p, ten) => p.locator('#kd-view .kd-kpi-card').evaluateAll((l, t) => [...(l.find((x) => x.querySelector('.kd-kpi-label')?.textContent.trim().startsWith(t))?.children || [])]
+    .slice(1).map((e) => e.innerText.replace(/\s+/g, ' ').trim()), ten);
+export const chuCua = async (loc) => (await loc.allInnerTexts()).map(sq);
 /** Biểu đồ trên canvas#id → {labels, sets: [{label, type, data}]} | null. */
 export const bieuDo = (page, id) => page.evaluate((i) => {
     const c = window.Chart?.getChart(i);
@@ -145,6 +161,11 @@ export async function san({ ten, db, cong }) {
             page.on('response', (r) => { if (r.status() >= 400 && minh(r.url())) page.loi.push(`${r.status()} ${r.request().postData() || r.url()}`.slice(0, 300)); });
             page.on('request', (r) => { if (minh(r.url())) page.dangGoi++; });
             for (const v of ['requestfinished', 'requestfailed']) page.on(v, (r) => { if (minh(r.url())) page.dangGoi--; });
+            // Đồng hồ của trình duyệt theo "hôm nay" của máy chủ: năm mặc định của Chỉ tiêu, "Tháng này" của Khám phá, "còn N ngày" của Tết lấy giờ máy người xem.
+            await page.addInitScript((lech) => {
+                const D = Date;
+                window.Date = class Date extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + lech); } static now() { return D.now() + lech; } };
+            }, Date.parse(`${ngay}T10:00:00`) - Date.now());
             if (chan) {
                 await page.route((u) => u.pathname === '/' && u.href.startsWith(goc), async (r) => {
                     const a = Object.fromEntries(new URLSearchParams(r.request().postData() || '')), that = async () => (await (await r.fetch()).json()).message;

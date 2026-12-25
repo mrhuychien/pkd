@@ -12,15 +12,15 @@ Sau `migrate → build --app pkd → restart → refresh`, đăng nhập user c�
 | # | Route | Kỳ vọng |
 |---|---|---|
 | 1 | `#/` Tổng quan | KPI×4, 3 thẻ kênh, 5 hàng đợi (badge count), donut mix; thẻ Tết nếu trong cửa sổ |
-| 2 | `#/npp` | coverage, bar 12m, segment chips + biến động, Pareto, SKU thiếu, quá nhịp, aging |
-| 3 | `#/mt` | hygiene (ẩn siêu thị nếu addr thiếu), bảng chuỗi (trailing/MTD), tap chuỗi → outlets, im lặng |
-| 4 | `#/dulich` | by territory (hoặc cảnh báo bẩn), khách mới, đơn-2, quiet regulars, 12m |
+| 2 | `#/npp` | NPP còn mua hàng, mua đủ nhóm hàng, cột 12 tháng, nhóm khách + biến động, Pareto, NPP mua chưa đủ 3 nhóm, quá nhịp, công nợ theo tuổi nợ |
+| 3 | `#/mt` | bảng chuỗi (3 tháng gần nhất / MTD), bấm chuỗi → từng siêu thị (ẩn nếu hoá đơn thiếu địa chỉ giao), im lặng |
+| 4 | `#/dulich` | theo khu vực (hoặc cảnh báo khách chưa ghi khu vực), khách mới, đơn thứ hai, khách quen im lặng, 12 tháng |
 | 5 | `#/them` | menu 4 mục |
 | 6 | `#/trungbay` | chương trình + rank NPP/NVBH; empty nếu chưa cài salep / thiếu Channel Manager |
-| 7 | `#/tet` | chart 4 mùa theo D-N, thẻ tiến độ, MT chưa đơn |
-| 8 | `#/chitieu` | ma trận 12×3 + đèn; tap ô → modal nhập → lưu → refresh |
+| 7 | `#/tet` | biểu đồ 4 mùa theo D-N, thẻ tiến độ, MT chưa đơn; tháng 5–10 chưa bán hàng Tết: câu nói rõ + nút xem mùa trước |
+| 8 | `#/chitieu` | ma trận 12×3 + đèn; bấm ô → hộp nhập → lưu → bảng cập nhật; tháng chưa tới ghi "chưa tới", không chấm phần trăm |
 | 9 | `#/khampha` | filter → bảng + bar top15 (có dòng ngay cả khi Nhóm hàng để "Tất cả"); nút Tải CSV ra file |
-| 10 | `#/khach/<id>` | hồ sơ + badges + 12m + SKU + aging + 20 HĐ (mở từ mọi bảng/queue) |
+| 10 | `#/khach/<id>` | hồ sơ + nhãn + 12 tháng + mã hàng + tuổi nợ + 20 HĐ (mở từ mọi bảng/hàng đợi, kể cả khách có dấu "/" trong mã) |
 | 11 | `#/lichsu` | Lịch sử bán hàng: 5 tab, ô chọn kênh; chưa nạp số cũ → một khung nói rõ vì sao |
 
 ## Số của hệ thống cũ (đã nạp ở `/bc#/nap-lich-su`)
@@ -32,9 +32,12 @@ Sau `migrate → build --app pkd → restart → refresh`, đăng nhập user c�
 
 ## Đối chiếu số liệu (Gate 2)
 - [ ] Doanh số MTD 1 tháng bất kỳ khớp report chuẩn ERPNext (đã loại `is_opening`).
-- [ ] So kỳ period-aligned (MTD vs prev cùng số ngày; YoY dịch 12 tháng).
-- [ ] Công nợ giữ opening; aging theo `COALESCE(due_date, posting_date)`.
+- [ ] So kỳ cùng số ngày (MTD với tháng trước tới cùng ngày; YoY dịch 12 tháng).
+- [ ] Công nợ lấy từ sổ cái: khớp Accounts Receivable của ERPNext, gồm số dư đầu kỳ, bút toán, tiền trả chưa gắn vào hoá đơn. Tuổi nợ tính từ ngày đến hạn.
+- [ ] Cùng một khách: công nợ ở `#/khach/<id>`, Quản lý kênh › Khách hàng và Công nợ như nhau; tổng nợ kênh ở `#/npp`, Tổng quan kênh, Giám sát như nhau.
+- [ ] Quản lý kênh › Mục tiêu: dán `150.000.000` hoặc gõ `150 tr` → lưu đúng 150 triệu đồng.
 - [ ] Không có cột giá vốn/margin ở bất kỳ số nào (grep `incoming_rate` = 0).
 
 ## Chặn quyền
 - [ ] User KHÔNG có `Sales Dashboard` mở `/kd` → trang 403 (server chặn, không chỉ ẩn nút).
+- [ ] Tài khoản tạo từ `/kd` › Quản trị người dùng mở được Chỉ tiêu, Khám phá, Tết (danh sách nhóm hàng không báo lỗi quyền).

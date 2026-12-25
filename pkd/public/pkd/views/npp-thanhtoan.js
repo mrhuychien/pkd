@@ -84,14 +84,14 @@ function renderReport(body, d) {
             hạn thanh toán <b>${formatDate(p.deadline)}</b> · thưởng <b>${parseFloat(Number(p.thuong_pct || 0).toFixed(2))}%</b> doanh số ·
             tính đến ${formatDate(p.asof)}.<br>
             Quá hạn: ${tiers}. ${escapeHtml(PHASE_NOTE[p.phase] || '')}
-            <br>Doanh số thưởng = net trước VAT của tháng; phải thu = hoá đơn đến hạn còn nợ (giữ opening).
+            <br>Doanh số thưởng = thực bán chưa VAT của tháng; phải thu = hoá đơn đến hạn còn nợ, gồm cả hoá đơn đầu kỳ.
         </div>
 
         <div class="kd-stat-grid">
-            <div class="kd-stat-tile kd-stat-danger"><div class="kd-stat-label">Cắt thưởng (>${p.cat_tu - 1}d)</div>
+            <div class="kd-stat-tile kd-stat-danger"><div class="kd-stat-label">Cắt thưởng (từ ${p.cat_tu} ngày)</div>
                 <div class="kd-stat-value">${formatNumber(s.n_cut)}</div>
                 <div class="kd-stat-sub">NPP quá hạn nặng</div></div>
-            <div class="kd-stat-tile kd-stat-warning"><div class="kd-stat-label">Phạt 50% (${p.phat_tu}–${p.cat_tu - 1}d)</div>
+            <div class="kd-stat-tile kd-stat-warning"><div class="kd-stat-label">Phạt 50% (${p.phat_tu}–${p.cat_tu - 1} ngày)</div>
                 <div class="kd-stat-value">${formatNumber(s.n_penalty)}</div>
                 <div class="kd-stat-sub">NPP bị giảm nửa thưởng</div></div>
             <div class="kd-stat-tile"><div class="kd-stat-label">Còn nợ đến hạn</div>

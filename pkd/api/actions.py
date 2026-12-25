@@ -13,6 +13,7 @@ from __future__ import annotations
 import frappe
 from frappe.utils import add_days, flt, get_first_day, getdate, nowdate
 
+from pkd.api._debt_gl import channel_debt, debtors
 from pkd.api._history import with_history
 from pkd.api._metrics import (
 	SEGMENT_RANK,
@@ -21,7 +22,7 @@ from pkd.api._metrics import (
 	segment_map,
 	sku_group_count,
 )
-from pkd.api.utils import _guard, get_settings, groups_of
+from pkd.api.utils import _guard, days_text, get_settings, groups_of
 
 # Metadata hiển thị mỗi queue.
 QUEUE_META = {
@@ -29,7 +30,7 @@ QUEUE_META = {
 	"no_31_60": {"label": "Nợ mới vào 31–60 ngày", "channel": "all"},
 	"rot_segment": {"label": "Rớt phân khúc (NPP)", "channel": "npp"},
 	"mt_im_lang": {"label": "Chuỗi MT im lặng", "channel": "mt"},
-	"thieu_sku": {"label": "Thiếu SKU mix (NPP)", "channel": "npp"},
+	"thieu_sku": {"label": "Mua ít nhóm hàng trong 90 ngày (NPP)", "channel": "npp"},
 }
 
 QUEUE_ORDER = ["qua_nhip", "no_31_60", "rot_segment", "mt_im_lang", "thieu_sku"]
@@ -51,38 +52,24 @@ def _q_qua_nhip(settings, today, limit) -> list[dict]:
 			items.append(
 				{
 					"customer": cust,
-					"metric": f"nhịp ~{round(cyc)}d",
+					"metric": f"nhịp {days_text(cyc)}",
 					"value": int(s["days_since"]),
 					"route": _route(cust),
 				}
 			)
-	items.sort(key=lambda x: x["value"], reverse=True)
+	items.sort(key=lambda x: (-x["value"], x["customer"]))
 	return items[:limit]
 
 
 def _q_no_31_60(today, all_groups, limit) -> list[dict]:
-	"""Mọi kênh: khách có nợ trong bucket 31–60 ngày (giữ opening), sort tiền."""
-	if not all_groups:
-		return []
-	rows = frappe.db.sql(
-		"""
-		SELECT si.customer AS cust, SUM(si.outstanding_amount) AS val
-		FROM `tabSales Invoice` si
-		WHERE si.docstatus = 1
-		  AND si.outstanding_amount > 0
-		  AND DATEDIFF(%(today)s, COALESCE(si.due_date, si.posting_date)) BETWEEN 31 AND 60
-		  AND si.customer_group IN %(groups)s
-		GROUP BY si.customer
-		ORDER BY val DESC
-		LIMIT %(limit)s
-		""",
-		{"today": today, "groups": tuple(all_groups), "limit": limit},
-		as_dict=True,
-	)
-	return [
-		{"customer": r.cust, "metric": "₫ nợ 31–60d", "value": flt(r.val), "route": _route(r.cust)}
-		for r in rows
+	"""Mọi kênh: khách có nợ trong bucket 31–60 ngày (sổ cái, giữ opening), sort tiền."""
+	items = [
+		{"customer": c, "metric": "₫ nợ 31–60 ngày", "value": v["buckets"]["d31_60"], "route": _route(c)}
+		for c, v in channel_debt(debtors(all_groups), today).items()
+		if v["buckets"]["d31_60"] > 0
 	]
+	items.sort(key=lambda x: (-x["value"], x["customer"]))
+	return items[:limit]
 
 
 def _q_rot_segment(today, limit, so=None) -> list[dict]:
@@ -106,7 +93,7 @@ def _q_rot_segment(today, limit, so=None) -> list[dict]:
 					"route": _route(cust),
 				}
 			)
-	items.sort(key=lambda x: x["value"], reverse=True)
+	items.sort(key=lambda x: (-x["value"], x["customer"]))
 	return items[:limit]
 
 
@@ -125,7 +112,7 @@ def _q_mt_im_lang(settings, today, limit) -> list[dict]:
 		for cust, s in stats.items()
 		if s["days_since"] >= threshold
 	]
-	items.sort(key=lambda x: x["value"], reverse=True)
+	items.sort(key=lambda x: (-x["value"], x["customer"]))
 	return items[:limit]
 
 
@@ -144,7 +131,7 @@ def _q_thieu_sku(settings, today, limit) -> list[dict]:
 		for cust, n in counts.items()
 		if n < min_sku
 	]
-	items.sort(key=lambda x: x["value"])  # ít nhóm nhất lên đầu
+	items.sort(key=lambda x: (x["value"], x["customer"]))  # ít nhóm nhất lên đầu
 	return items[:limit]
 
 

@@ -134,14 +134,15 @@ def quit_live(w, customer, after) -> None:
 @contextlib.contextmanager
 def billed(w, *bills):
 	"""Trong khối này có thêm các hoá đơn {day, customer, amount: âm = trả hàng, item: mã | None = dòng không ghi mã (name = tên hàng
-	ghi tay), opening: True = hoá đơn đầu kỳ}, ghi nhóm khách hiện tại; vào cả w.live (trừ hoá đơn đầu kỳ)."""
+	ghi tay), uom: đơn vị trên hoá đơn, mặc định Hộp, opening: True = hoá đơn đầu kỳ}, ghi nhóm khách hiện tại; vào cả w.live (trừ hoá
+	đơn đầu kỳ)."""
 	every, w.live = w.live, list(w.live)
 	for i, b in enumerate(bills):
 		name, day, back, item = f"SI-THEM-{i}", datetime.date.fromisoformat(b["day"]), int(b["amount"] < 0), b.get("item", "MH05")
 		who, group = b["customer"], w.customer_group[b["customer"]]
 		insert("Sales Invoice", name=name, docstatus=1, posting_date=day, customer=who, customer_name=w.customer_name[who], customer_group=group,
 			net_total=b["amount"], grand_total=b["amount"], outstanding_amount=0, is_return=back, is_opening="Yes" if b.get("opening") else "No")
-		insert("Sales Invoice Item", name=f"SII-THEM-{i}", parent=name, parenttype="Sales Invoice", docstatus=1, item_code=item, uom="Hộp",
+		insert("Sales Invoice Item", name=f"SII-THEM-{i}", parent=name, parenttype="Sales Invoice", docstatus=1, item_code=item, uom=b.get("uom", "Hộp"),
 			item_name=b.get("name") or w.item_name.get(item, "Dòng không ghi mã"), item_group=w.item_group.get(item), qty=-1 if back else 1, net_amount=b["amount"])
 		if not b.get("opening"):
 			w.live.append({"date": day, "invoice": name, "customer": who, "customer_name": w.customer_name[who], "customer_group": group,
@@ -234,6 +235,16 @@ def owe() -> None:
 	"""Khoảng một phần năm số hoá đơn bán còn nợ 30% (thế giới gốc đã thu đủ)."""
 	frappe.db.sql("UPDATE `tabSales Invoice` SET outstanding_amount = ROUND(grand_total * 0.3) WHERE is_return = 0 AND docstatus = 1 "
 		"AND MOD(CRC32(name), 5) = 0")
+	ledger()
+
+
+def ledger() -> None:
+	"""Sổ cái khớp với hoá đơn: mỗi khách một bút toán = tổng "còn nợ" của các hoá đơn đã duyệt."""
+	frappe.db.sql("DELETE FROM `tabGL Entry` WHERE name LIKE 'GLE-%'")
+	for i, (name, owed) in enumerate(frappe.db.sql("SELECT customer, SUM(outstanding_amount) FROM `tabSales Invoice` "
+			"WHERE docstatus = 1 GROUP BY customer ORDER BY customer")):
+		insert("GL Entry", name=f"GLE-{i:04d}", posting_date="2026-05-31", account="131 - HGC", party_type="Customer", party=name, debit=owed,
+			credit=0, is_cancelled=0)
 	frappe.db.commit()
 
 
@@ -264,11 +275,6 @@ def full_world(them=(), **kw):
 		if boxed(code):
 			frappe.db.sql("UPDATE `tabSales Invoice Item` SET uom = 'Thùng' WHERE item_code = %s", code)
 	owe()
-	for i, (name, owed) in enumerate(frappe.db.sql("SELECT customer, SUM(outstanding_amount) FROM `tabSales Invoice` "
-			"WHERE docstatus = 1 GROUP BY customer")):
-		insert("GL Entry", name=f"GLE-{i:04d}", posting_date="2026-05-31", account="131 - HGC", party_type="Customer", party=name, debit=owed,
-			credit=0, is_cancelled=0)
-	frappe.db.commit()
 	forget()
 	return w
 

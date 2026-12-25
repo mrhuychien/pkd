@@ -49,10 +49,11 @@ COMPARES = (None, "", "prev", "yoy")
 FORMATS = ("json", "csv")
 
 
-def _series(cfg, measure, date_from, date_to, channel, item_group, limit) -> dict:
-	"""Trả {key: value} cho 1 khoảng ngày. Mảnh SQL lấy từ cfg (whitelist)."""
+def _series(cfg, measure, date_from, date_to, channel, item_group) -> dict:
+	"""Trả {key: value} cho 1 khoảng ngày. Mảnh SQL lấy từ cfg (whitelist). Hoá đơn không ghi chiều đang xem (khu vực, điểm giao, mã
+	hàng): khoá "", để các dòng cộng lại đúng bằng tổng."""
 	use_line = (measure == "boxes") or (item_group is not None) or (cfg["level"] == "line")
-	params = {"df": date_from, "dt": date_to, "limit": int(limit)}
+	params = {"df": date_from, "dt": date_to}
 	where = [
 		"si.docstatus = 1",
 		"IFNULL(si.is_opening, 'No') != 'Yes'",
@@ -82,20 +83,15 @@ def _series(cfg, measure, date_from, date_to, channel, item_group, limit) -> dic
 	q = (
 		f"SELECT {grp} AS k, {val} AS v FROM {frm} "
 		f"WHERE {' AND '.join(where)} "
-		f"GROUP BY {grp} ORDER BY v DESC LIMIT %(limit)s"
+		f"GROUP BY {grp}"
 	)
-	rows = frappe.db.sql(q, params, as_dict=True)
-
-	if cfg.get("special") == "channel":
-		# Gộp customer_group → 3 kênh.
-		cmap = channel_map()
-		agg = {}
-		for r in rows:
-			key = cmap.get(r.k)
-			if key:
-				agg[key] = agg.get(key, 0.0) + flt(r.v)
-		return agg
-	return {r.k: flt(r.v) for r in rows if r.k is not None}
+	# Kênh: gộp customer_group → kênh; nhóm ngoài mọi kênh → "Khác".
+	cmap = channel_map() if cfg.get("special") == "channel" else None
+	out: dict = {}
+	for r in frappe.db.sql(q, params, as_dict=True):
+		key = (r.k or "") if cmap is None else (cmap.get(r.k) or "khac")
+		out[key] = out.get(key, 0.0) + flt(r.v)
+	return out
 
 
 def _labels(dimension, cfg, keys) -> dict:
@@ -106,24 +102,24 @@ def _labels(dimension, cfg, keys) -> dict:
 	if lookup == "customer":
 		rows = frappe.get_all("Customer", filters={"name": ["in", list(keys)]}, fields=["name", "customer_name"])
 		m = {r.name: r.customer_name for r in rows}
-		return {k: m.get(k, k) for k in keys}
+		return {k: m.get(k) or k for k in keys}
 	if lookup == "item":
 		rows = frappe.get_all("Item", filters={"name": ["in", list(keys)]}, fields=["name", "item_name"])
 		m = {r.name: r.item_name for r in rows}
-		return {k: m.get(k, k) for k in keys}
+		return {k: m.get(k) or k or "(trống)" for k in keys}
 	return {k: (k if k not in (None, "") else "(trống)") for k in keys}
 
 
 def _build_rows(dimension, cfg, measure, date_from, date_to, channel, item_group, compare, limit, no_prev=False):
 	"""no_prev: hoá đơn trên ERPNext không đủ số của kỳ so sánh → prev_value, growth_pct None (không phải 0)."""
-	main = _series(cfg, measure, date_from, date_to, channel, item_group, limit)
+	main = _series(cfg, measure, date_from, date_to, channel, item_group)
 	prev = None
 	if compare in ("prev", "yoy"):
 		pf, pt = shift_range(date_from, date_to, compare)
 		if pf and pt:
-			prev = {} if no_prev else _series(cfg, measure, pf, pt, channel, item_group, limit)
+			prev = {} if no_prev else _series(cfg, measure, pf, pt, channel, item_group)
 
-	ordered = sorted(main.items(), key=lambda kv: kv[1], reverse=True)
+	ordered = sorted(main.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]   # cắt sau cùng: kỳ so sánh phải còn đủ mọi khoá
 	labels = _labels(dimension, cfg, [k for k, _ in ordered])
 	rows = []
 	for k, v in ordered:
@@ -137,17 +133,17 @@ def _build_rows(dimension, cfg, measure, date_from, date_to, channel, item_group
 
 
 def _to_csv(rows, dimension, measure, has_compare) -> str:
+	def num(v):
+		"""Số tròn viết không có phần lẻ: Excel đặt kiểu Việt Nam đọc "5400000.0" thành chữ, không cộng được."""
+		v = v if v is None else round(v, 0 if measure == "amount" else 2)
+		return int(v) if v is not None and v == int(v) else v
+
 	buf = io.StringIO()
 	w = csv.writer(buf)
-	header = ["key", dimension, "amount" if measure == "amount" else "boxes"]
-	if has_compare:
-		header += ["prev_value", "growth_pct"]
-	w.writerow(header)
+	w.writerow(["Mã", DIMS[dimension]["label"], "Doanh số chưa VAT (đồng)" if measure == "amount" else "Số thùng",
+		*(["Kỳ so sánh", "Tăng trưởng (%)"] if has_compare else [])])
 	for r in rows:
-		line = [r["key"], r["label"], r["value"]]
-		if has_compare:
-			line += [r.get("prev_value", ""), r.get("growth_pct", "")]
-		w.writerow(line)
+		w.writerow([r["key"], r["label"], num(r["value"]), *([num(r.get("prev_value")), r.get("growth_pct")] if has_compare else [])])
 	return buf.getvalue()
 
 

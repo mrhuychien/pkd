@@ -2,7 +2,7 @@
 """customer.get_customer_detail — hồ sơ 1 khách (blueprint Mục 8).
 
 Quyền = _guard() (QĐ #2: trong phòng ai cũng xem như nhau, không scope theo khách).
-Doanh số loại opening; công nợ giữ opening. Không margin. Display từ salep try/except.
+Doanh số loại opening; công nợ theo sổ cái, giữ opening. Không margin. Display từ salep try/except.
 hist=1 (xem _history): 12 tháng, hạng, phân khúc, cơ cấu nhóm hàng tính cả hệ thống cũ, thêm doanh số từng năm. Số đơn, nhịp
 đặt hàng, siêu thị, hoá đơn chỉ có trên ERPNext.
 """
@@ -13,6 +13,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_months, add_days, flt, get_first_day, getdate, nowdate
 
+from pkd.api._debt_gl import aging, channel_debt
 from pkd.api._history import growth, month_label, plus_old, twelve_months, with_history
 from pkd.api._metrics import life_segment
 from pkd.api.report import _fiscal_years, with_old_years
@@ -156,29 +157,9 @@ def _customer_detail(customer, so) -> dict:
 			"qua_nhip": bool(avg_cycle and days_since > avg_cycle * hs),
 		}
 
-	# Công nợ.
-	debt_row = frappe.db.sql(
-		"""
-		SELECT
-		  SUM(si.outstanding_amount) AS total,
-		  SUM(CASE WHEN DATEDIFF(%(t)s, COALESCE(si.due_date, si.posting_date)) <= 0 THEN si.outstanding_amount ELSE 0 END) AS cur,
-		  SUM(CASE WHEN DATEDIFF(%(t)s, COALESCE(si.due_date, si.posting_date)) BETWEEN 1 AND 30 THEN si.outstanding_amount ELSE 0 END) AS d1_30,
-		  SUM(CASE WHEN DATEDIFF(%(t)s, COALESCE(si.due_date, si.posting_date)) BETWEEN 31 AND 60 THEN si.outstanding_amount ELSE 0 END) AS d31_60,
-		  SUM(CASE WHEN DATEDIFF(%(t)s, COALESCE(si.due_date, si.posting_date)) BETWEEN 61 AND 90 THEN si.outstanding_amount ELSE 0 END) AS d61_90,
-		  SUM(CASE WHEN DATEDIFF(%(t)s, COALESCE(si.due_date, si.posting_date)) > 90 THEN si.outstanding_amount ELSE 0 END) AS d90p
-		FROM `tabSales Invoice` si
-		WHERE si.docstatus = 1 AND si.outstanding_amount > 0 AND si.customer = %(c)s
-		""",
-		{"t": today, "c": customer},
-		as_dict=True,
-	)[0]
-	debt = {
-		"outstanding": flt(debt_row.total),
-		"buckets": {
-			"current": flt(debt_row.cur), "d1_30": flt(debt_row.d1_30), "d31_60": flt(debt_row.d31_60),
-			"d61_90": flt(debt_row.d61_90), "d90p": flt(debt_row.d90p), "total": flt(debt_row.total),
-		},
-	}
+	# Công nợ (sổ cái, cùng cách với Quản lý kênh).
+	owed = channel_debt([customer], today)
+	debt = {"outstanding": owed[customer]["balance"], "unmatched": owed[customer]["unmatched"], "buckets": aging(owed)}
 
 	# SKU mix (12 tháng).
 	sku_rows = frappe.db.sql(
@@ -187,7 +168,7 @@ def _customer_detail(customer, so) -> dict:
 		FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON si.name = sii.parent
 		WHERE si.docstatus = 1 AND IFNULL(si.is_opening, 'No') != 'Yes'
 		  AND si.customer = %(c)s AND si.posting_date > %(y1)s
-		GROUP BY sii.item_group ORDER BY amt DESC
+		GROUP BY sii.item_group ORDER BY amt DESC, sii.item_group
 		""",
 		{"c": customer, "y1": mix_after},
 		as_dict=True,
@@ -257,7 +238,7 @@ def _customer_outlets(customer, today):
 		FROM `tabSales Invoice` si
 		WHERE si.docstatus = 1 AND IFNULL(si.is_opening, 'No') != 'Yes'
 		  AND si.customer = %(c)s AND si.posting_date > %(y1)s
-		GROUP BY si.shipping_address_name ORDER BY amt DESC
+		GROUP BY si.shipping_address_name ORDER BY amt DESC, si.shipping_address_name
 		""",
 		{"c": customer, "y1": add_months(today, -12)},
 		as_dict=True,

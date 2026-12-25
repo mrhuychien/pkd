@@ -12,6 +12,7 @@ from __future__ import annotations
 import frappe
 from frappe.utils import add_months, add_days, flt, get_first_day, get_last_day, getdate, nowdate
 
+from pkd.api._debt_gl import aging, channel_debt, debtors, gl_balances
 from pkd.api._history import (
 	came_back,
 	growth,
@@ -33,7 +34,7 @@ from pkd.api._metrics import (
 	segment_map,
 	sku_group_count,
 )
-from pkd.api.debt import _aging_buckets, _top_debtors, channel_dso
+from pkd.api.debt import channel_dso, top_debtors
 from pkd.api.utils import (
 	CHANNEL_LABELS,
 	_guard,
@@ -77,23 +78,6 @@ def _series_12m(groups, today, channel=None, so=None) -> list[dict]:
 		ym = d.strftime("%Y-%m")
 		out.append({"month": ym, "amount": found.get(ym, 0.0)})
 	return out
-
-
-def _outstanding_by_customer(groups) -> dict:
-	if not groups:
-		return {}
-	rows = frappe.db.sql(
-		"""
-		SELECT si.customer AS cust, SUM(si.outstanding_amount) AS amt
-		FROM `tabSales Invoice` si
-		WHERE si.docstatus = 1 AND si.outstanding_amount > 0
-		  AND si.customer_group IN %(g)s
-		GROUP BY si.customer
-		""",
-		{"g": tuple(groups)},
-		as_dict=True,
-	)
-	return {r.cust: flt(r.amt) for r in rows}
 
 
 def _pareto(rev_by_cust: dict) -> dict:
@@ -144,6 +128,7 @@ def _npp(so) -> dict:
 		"bought_mtd": len(bought_mtd),
 		"total": total,
 		"pct": pct(len(active), total),
+		"days": win,
 	}
 
 	rev_mtd = revenue_by_customer(npp, period["start"], today)
@@ -178,7 +163,7 @@ def _npp(so) -> dict:
 			changes.append(
 				{"customer": cust, "from": os_, "to": ns, "drop": SEGMENT_RANK[ns] - SEGMENT_RANK[os_]}
 			)
-	changes.sort(key=lambda x: x["drop"], reverse=True)
+	changes.sort(key=lambda x: (-x["drop"], x["customer"]))
 	changes = changes[:50]
 	cnames = customer_names([c["customer"] for c in changes])
 	for c in changes:
@@ -189,13 +174,15 @@ def _npp(so) -> dict:
 	sku_counts = sku_group_count(npp, 90, today)
 	sku_ok = sum(1 for n in sku_counts.values() if n >= min_sku)
 	thieu = [{"customer": c, "groups_bought": n} for c, n in sku_counts.items() if n < min_sku]
-	thieu.sort(key=lambda x: x["groups_bought"])
+	thieu.sort(key=lambda x: (x["groups_bought"], x["customer"]))
+	short = len(thieu)
 	thieu = thieu[:50]
 	tnames = customer_names([t["customer"] for t in thieu])
 	for t in thieu:
 		t["customer_name"] = tnames.get(t["customer"]) or t["customer"]
 		t["route"] = f"/khach/{t['customer']}"
-	sku_mix = {"du_nhom_pct": (round(sku_ok / len(sku_counts) * 100, 1) if sku_counts else None), "thieu": thieu}
+	sku_mix = {"du_nhom_pct": (round(sku_ok / len(sku_counts) * 100, 1) if sku_counts else None), "thieu": thieu,
+		"short": short, "min_groups": min_sku, "days": 90}
 
 	# Quá nhịp tái đặt.
 	hs = flt(settings.he_so_qua_nhip) or 1.5
@@ -207,14 +194,15 @@ def _npp(so) -> dict:
 			overdue.append(
 				{"customer": cust, "avg_cycle": round(cyc, 1), "days_since": s["days_since"], "route": f"/khach/{cust}"}
 			)
-	overdue.sort(key=lambda x: x["days_since"], reverse=True)
+	overdue.sort(key=lambda x: (-x["days_since"], x["customer"]))
 	overdue = overdue[:50]
 	onames = customer_names([o["customer"] for o in overdue])
 	for o in overdue:
 		o["customer_name"] = onames.get(o["customer"]) or o["customer"]
 
-	debt_buckets = _aging_buckets(npp, today)
-	debt = {"buckets": debt_buckets, "dso": channel_dso(debt_buckets["total"], "npp", today, so), "top": _top_debtors(npp, today, 15)}
+	debts = channel_debt(debtors(npp), today)
+	debt_buckets = aging(debts)
+	debt = {"buckets": debt_buckets, "dso": channel_dso(debt_buckets["total"], "npp", today, so), "top": top_debtors(debts, 15)}
 
 	out = {
 		"coverage": coverage,
@@ -342,10 +330,10 @@ def _mt(chain, so) -> dict:
 	prev_map = revenue_by_customer(mt, add_months(today, -2 * n), add_months(today, -n))
 	yoy_map = revenue_by_customer(mt, add_months(today, -12 - n), add_months(today, -12))
 	stats = order_stats(mt, today)
-	out_map = _outstanding_by_customer(mt)
 	silence = int(settings.mt_ngay_im_lang or 30)
 
-	custs = set(mtd_map) | set(trail_map) | set(stats) | set(out_map)
+	custs = set(mtd_map) | set(trail_map) | set(stats) | {c for c, v in gl_balances(debtors(mt)).items() if v > 0}
+	balances = gl_balances(custs)   # cả chuỗi nay đã sang kênh khác mà còn hoá đơn ghi kênh MT
 	names = customer_names(list(custs))
 	yoy = _mt_year_ago(today, n, so) if so else None
 	if yoy and yoy["ok"]:
@@ -365,7 +353,7 @@ def _mt(chain, so) -> dict:
 				"yoy_pct": growth_pct(trail_map.get(c, 0.0), yoy_map.get(c, 0.0)),
 				"last_invoice": iso(s.get("last_order")) if s.get("last_order") else None,
 				"days_silent": s.get("days_since"),
-				"outstanding": flt(out_map.get(c, 0.0)),
+				"outstanding": balances.get(c, 0.0),
 				"route": f"/khach/{c}",
 			}
 		)
@@ -374,14 +362,14 @@ def _mt(chain, so) -> dict:
 		if yoy:
 			two = [yoy_cur.get(c, 0.0), yoy_prev.get(c, 0.0)] if yoy["ok"] else None
 			chains[-1].update(yoy=two, yoy_pct=growth(*two) if two else None)
-	chains.sort(key=lambda x: x["trailing_3m"], reverse=True)
+	chains.sort(key=lambda x: (-x["trailing_3m"], x["customer_name"], x["customer"]))
 
 	result = {
 		"hygiene": {"addr_pct": addr_pct, "addr_ok": addr_ok},
 		"chains": chains,
 		"trailing_months": n,
 		"silence_days": silence,
-		"meta": {"note": "Sell-in, nhiễu theo PO — ưu tiên trailing 3 tháng"},
+		"meta": {"note": f"số bán vào chuỗi, lên xuống theo từng đơn đặt nên hãy nhìn số {n} tháng"},
 	}
 	if so:
 		result["history"] = so.meta()
@@ -409,7 +397,7 @@ def _mt_outlets(mt, chain, today, n, period) -> list[dict]:
 		  AND si.customer_group IN %(g)s
 		  AND si.posting_date >= %(ts)s
 		GROUP BY si.shipping_address_name
-		ORDER BY trail DESC
+		ORDER BY trail DESC, si.shipping_address_name
 		""",
 		{"ms": period["start"], "ts": add_months(today, -n), "today": today, "chain": chain, "g": tuple(mt)},
 		as_dict=True,
@@ -481,7 +469,7 @@ def _tourism(so) -> dict:
 		cyc = s["avg_cycle"]
 		if s["orders"] >= 3 and cyc and cyc > 0 and s["days_since"] > cyc * hs:
 			quiet.append({"customer": c, "avg_cycle": round(cyc, 1), "days_since": s["days_since"], "route": f"/khach/{c}"})
-	quiet.sort(key=lambda x: x["days_since"], reverse=True)
+	quiet.sort(key=lambda x: (-x["days_since"], x["customer"]))
 	quiet = quiet[:50]
 	qnames = customer_names([q["customer"] for q in quiet])
 	for q in quiet:
@@ -513,7 +501,7 @@ def _tourism_territory(dl, today):
 		  AND IFNULL(si.is_opening, 'No') != 'Yes'
 		  AND si.posting_date BETWEEN %(s)s AND %(e)s
 		  AND si.customer_group IN %(g)s
-		GROUP BY si.territory ORDER BY amt DESC
+		GROUP BY si.territory ORDER BY amt DESC, si.territory
 		""",
 		{"s": add_months(today, -12), "e": today, "g": tuple(dl)},
 		as_dict=True,

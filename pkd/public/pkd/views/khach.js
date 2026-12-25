@@ -1,6 +1,8 @@
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
+import { daysText } from '../lib/days.js';
+import { some, unmatchedNote } from '../components/aging.js';
 import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
@@ -57,12 +59,12 @@ function renderBody(container, d) {
                 <div class="kd-kpi-value">${formatVNDShort(rev12)}</div>
                 <div class="kd-kpi-sub">TB tháng ${h && p.avg_monthly == null ? '—' : formatVNDShort(p.avg_monthly || 0)} · ${formatNumber(p.orders || 0)} đơn${h ? ' trên ERPNext' : ''}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Công nợ</div>
-                <div class="kd-kpi-value danger">${formatVNDShort(debt.outstanding || 0)}</div>
-                <div class="kd-kpi-sub">Quá 90d: ${formatVNDShort(debt.buckets?.d90p || 0)}</div></div>
+                <div class="kd-kpi-value ${some(debt.outstanding) ? 'danger' : ''}">${formatVNDShort(debt.outstanding || 0)}</div>
+                <div class="kd-kpi-sub">${some(-debt.outstanding) ? 'Khách đang trả trước' : `Quá 90 ngày: ${formatVNDShort(debt.buckets?.d90p || 0)}`}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Nhịp tái đặt</div>
-                <div class="kd-kpi-value">${cyc.avg_days != null ? formatNumber(cyc.avg_days) + 'd' : '—'}</div>
+                <div class="kd-kpi-value">${cyc.avg_days != null ? daysText(cyc.avg_days) : '—'}</div>
                 <div class="kd-kpi-sub">${!cyc.last_order && h?.last ? `Mua gần nhất ${escapeHtml(h.last)}, ở hệ thống cũ`
-                    : `Đơn cuối: ${cyc.last_order ? formatDate(cyc.last_order) : '—'} (${cyc.days_since != null ? cyc.days_since + 'd trước' : '—'})`}</div></div>
+                    : `Đơn cuối: ${cyc.last_order ? formatDate(cyc.last_order) : '—'} (${cyc.days_since != null ? `${formatNumber(cyc.days_since)} ngày trước` : '—'})`}</div></div>
         </div>
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Doanh số 12 tháng</h3>
@@ -70,7 +72,7 @@ function renderBody(container, d) {
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Thực bán từng năm</h3>${years}</div>` : ''}
 
-        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Cơ cấu nhóm hàng (12 tháng)</h3>
+        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Cơ cấu nhóm hàng (đã mua trong 12 tháng)</h3>
             ${(d.top_sku_mix || []).length ? pagedTable({
                 columns: [
                     { key: 'item_group', label: 'Nhóm hàng', render: (r) => escapeHtml(r.item_group || '(trống)') },
@@ -101,7 +103,7 @@ function renderBody(container, d) {
                     { key: 'grand_total', label: 'Tổng', render: (r) => formatVNDShort(r.grand_total) },
                     { key: 'outstanding', label: 'Còn nợ', render: (r) => formatVNDShort(r.outstanding) },
                 ], rows: d.invoices || [], ...(h ? { emptyMessage: 'Chưa có hoá đơn trên ERPNext' } : {}),
-            })}</div>${sourceNote(h?.linked ? h : null)}
+            })}${(d.invoices || []).some((r) => some(r.outstanding)) ? unmatchedNote(debt.unmatched) : ''}</div>${sourceNote(h?.linked ? h : null)}
     `;
 }
 

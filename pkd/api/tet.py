@@ -391,7 +391,7 @@ def _accum(channel, cmap, cur_tet, prev_tet, n, off_today, phase, prev_cov, so=N
 			"route": f"/khach/{r.cust}", "cur": cur, "prev": prev, "growth_pct": growth(cur, prev)})
 		if old_only(r.cust):
 			out["rows"][-1].update(route=None, old_only=True)
-	out["rows"].sort(key=lambda x: x["cur"], reverse=True)
+	out["rows"].sort(key=lambda x: (-x["cur"], -x["prev"], x["customer_name"]))
 	tc, tp = sum(x["cur"] for x in out["rows"]), sum(x["prev"] for x in out["rows"])
 	out["total"] = {"cur": tc, "prev": tp, "growth_pct": growth(tc, tp)}
 	out["prev_from"], out["prev_to"] = (str(ps), str(pe)) if prev_tet else (None, None)

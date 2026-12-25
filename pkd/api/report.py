@@ -303,7 +303,7 @@ def _business_report(fiscal_year, channel, so) -> dict:
 			  AND IFNULL(si.is_opening, 'No') != 'Yes'
 			  AND si.posting_date BETWEEN %(s)s AND %(e)s{chf}
 			GROUP BY si.customer
-			ORDER BY net DESC
+			ORDER BY net DESC, si.customer
 			{limit}
 			""",
 			params,
@@ -349,7 +349,7 @@ def _business_report(fiscal_year, channel, so) -> dict:
 			  AND IFNULL(si.is_opening, 'No') != 'Yes'
 			  AND si.posting_date BETWEEN %(s)s AND %(e)s{f}
 			GROUP BY sii.item_code, sii.item_name
-			ORDER BY {order_col} DESC
+			ORDER BY {order_col} DESC, sii.item_code, sii.item_name
 			{limit}
 			""",
 			p,
@@ -413,6 +413,7 @@ def _business_report(fiscal_year, channel, so) -> dict:
 		"fiscal_years": [f["name"] for f in fys],
 		"fiscal_year": fy["name"],
 		"period": {"start": str(start), "end": str(end)},
+		"asof": nowdate(),
 		"channel": channel,
 		"totals": {
 			"gross": gross,

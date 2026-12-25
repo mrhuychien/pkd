@@ -4,7 +4,7 @@ const VND = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
 
 export function formatNumber(n) {
     if (n === null || n === undefined || isNaN(n)) return '0';
-    return VND.format(Math.round(Number(n)));
+    return VND.format(Math.round(Number(n)) || 0);   // || 0: bỏ "-0"
 }
 
 export function formatCurrency(n) {

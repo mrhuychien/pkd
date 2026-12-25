@@ -103,7 +103,7 @@ def _closed(acc: dict) -> dict:
 
 def _top_customers(by_cust: dict, names: dict) -> dict:
 	"""Top 10 khách theo thực bán hàng Tết + phần còn lại; % trên TỔNG (không phải trên top 10)."""
-	rows = sorted(((c, a["gross"] + a["returns"]) for c, a in by_cust.items()), key=lambda x: x[1], reverse=True)
+	rows = sorted(((c, a["gross"] + a["returns"]) for c, a in by_cust.items()), key=lambda x: (-x[1], names.get(x[0]) or x[0]))
 	rows = [x for x in rows if x[1] > 0]
 	total = sum(v for _, v in rows)
 	rest = rows[TOP_N:]
@@ -151,7 +151,7 @@ def _products(start, end, igs, chf, chparams, old=None) -> list[dict]:
 			out.append(at[code])
 		x = at[code]
 		x.update({k: x[k] + v[k] for k in ("gross", "returns", "net", "qty")}, qty_out=None, qty_ret=None, customers=None)
-	return sorted(out, key=lambda x: x["net"], reverse=True)
+	return sorted(out, key=lambda x: (-x["net"], x["item_name"] or "", x["item_code"] or ""))
 
 
 def _outlets(start, end, igs, cmap) -> list[dict]:
@@ -186,7 +186,7 @@ def _outlets(start, end, igs, cmap) -> list[dict]:
 		"gross": flt(r.gross), "returns": flt(r.ret), "net": flt(r.gross) + flt(r.ret),
 		"invoices": cint(r.inv), "last_date": str(r.last_d) if r.last_d else None,
 	} for r in rows]
-	return sorted(out, key=lambda x: x["net"], reverse=True)
+	return sorted(out, key=lambda x: (-x["net"], x["customer_name"], x["outlet"]))
 
 
 def _customer_table(key, label, cur: dict, prev: dict, names: dict, comparable: bool, inside=False) -> dict:
@@ -214,7 +214,7 @@ def _customer_table(key, label, cur: dict, prev: dict, names: dict, comparable: 
 		route = _route(cust)
 		rows.append({"customer": cust, "customer_name": names.get(cust) or cust,
 			"route": route, **line(c, p), **({} if route else {"old_only": True, **({} if inside else {"attain_pct": None})})})
-	rows.sort(key=lambda r: (r["net"], r["prev_net"]), reverse=True)
+	rows.sort(key=lambda r: (-r["net"], -r["prev_net"], r["customer_name"]))
 	return {"key": key, "label": label, "rows": rows, "total": line(tc, tp)}
 
 

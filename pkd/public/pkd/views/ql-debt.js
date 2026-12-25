@@ -2,6 +2,7 @@ import { html } from '../lib/dom.js';
 import { formatCurrency, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
+import { agingNote } from '../components/aging.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { paged } from '../components/data-table.js';
@@ -18,7 +19,7 @@ const BUCKETS = [
 export async function render({ container, query }) {
     _k = channelOf(query);
     container.innerHTML = html`
-        ${banner({ title: 'Công nợ & Tuổi nợ', subtitle: `Aging kênh ${CHANNEL_LABEL[_k]} · nợ quá hạn · hạn mức` })}
+        ${banner({ title: 'Công nợ & Tuổi nợ', subtitle: `Kênh ${CHANNEL_LABEL[_k]} · nợ quá hạn · hạn mức` })}
         ${qlNav('db', _k)}
         <div id="kd-db-body"><div class="kd-skeleton" style="height:280px;"></div></div>
     `;
@@ -42,7 +43,7 @@ function renderDebt(d) {
         <div class="kd-kpi-grid">
             <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng công nợ kênh</div>
                 <div class="kd-kpi-value">${formatVNDShort(t.debt || 0)}</div>
-                <div class="kd-kpi-sub">Số dư sổ cái (GL) · kênh ${escapeHtml(CHANNEL_LABEL[_k])}</div></div>
+                <div class="kd-kpi-sub">Theo sổ cái · kênh ${escapeHtml(CHANNEL_LABEL[_k])}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Nợ quá hạn</div>
                 <div class="kd-kpi-value danger">${formatVNDShort(t.overdue || 0)}</div>
                 <div class="kd-kpi-sub">${t.npp_with_debt || 0} ${escapeHtml(noun)} có nợ quá hạn</div></div>
@@ -57,7 +58,7 @@ function renderDebt(d) {
                     <div class="kd-kpi-label">${label}</div>
                     <div class="kd-kpi-value ${color === 'danger' ? 'danger' : (color === 'warning' ? 'warning' : '')}">${formatVNDShort(b[k] || 0)}</div>
                 </div>`).join('')}
-        </div>
+        </div>${agingNote(t, true)}
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Top ${escapeHtml(noun)} nợ quá hạn</h3>
             ${top.length ? paged({
@@ -67,7 +68,7 @@ function renderDebt(d) {
                 <thead><tr><th>${noun}</th><th>Tỉnh</th><th class="kd-text-end">Nợ quá hạn</th></tr></thead>
                 <tbody>
                     ${slice.map((r) => html`<tr>
-                        <td data-label="${noun}"><a href="#/ql-khach?k=${_k}&c=${encodeURIComponent(r.customer)}" class="kd-link">${escapeHtml(r.customer_name)}</a></td>
+                        <td data-label="${noun}"><a href="#/ql-khach?k=${_k}&c=${encodeURIComponent(r.customer)}" class="kd-link">${escapeHtml(r.customer_name)}</a>${r.closed ? ' <span class="kd-badge kd-badge-muted">đã ngừng</span>' : ''}</td>
                         <td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td>
                         <td data-label="Nợ quá hạn" class="kd-text-end"><strong style="color:var(--kd-danger);">${formatCurrency(r.overdue)}</strong></td>
                     </tr>`).join('')}
@@ -91,7 +92,7 @@ function renderDebt(d) {
                     </tr>`).join('')}
                 </tbody>
             </table>`,
-            }) : `<p class="kd-text-sm kd-text-muted kd-mt-2">Chưa thiết lập hạn mức tín dụng (Customer Credit Limit) cho ${escapeHtml(noun)} nào.</p>`}
+            }) : `<p class="kd-text-sm kd-text-muted kd-mt-2">Chưa đặt hạn mức tín dụng cho ${escapeHtml(noun)} nào.</p>`}
         </div>
     `;
 }

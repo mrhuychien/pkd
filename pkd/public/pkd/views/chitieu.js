@@ -16,10 +16,9 @@ let _ly = {};          // (thang|kenh) -> thực bán cả tháng đó năm trư
 
 function cellKey(thang, kenh) { return `${thang}|${kenh}`; }
 
-// Đèn semantic: xanh ≥ pace, vàng ≥ 80% pace, đỏ < 80% pace.
+// Đèn semantic: xanh ≥ pace, vàng ≥ 80% pace, đỏ < 80% pace. pace 0 = tháng chưa tới: chưa có gì để chấm.
 function lightClass(attain, pace) {
-    if (attain === null || attain === undefined) return 'kd-cell-empty';
-    if (!pace) return 'kd-cell-green';
+    if (attain === null || attain === undefined || !pace) return 'kd-cell-empty';
     if (attain >= pace) return 'kd-cell-green';
     if (attain >= pace * 0.8) return 'kd-cell-amber';
     return 'kd-cell-red';
@@ -74,11 +73,11 @@ function renderGrid(attMap) {
             const a = attMap[cellKey(thang, key)] || {};
             const target = a.target, actual = a.actual || 0;
             const attain = gap ? null : a.attainment_pct, pace = a.pace_pct;
-            const lc = lightClass(attain, pace);
+            const lc = lightClass(attain, pace), later = pace === 0 && !actual;
             const inner = target != null
                 ? `<div>${formatVNDShort(target)}</div>
-                   <div class="kd-text-sm kd-text-muted">TH ${gap ? '—' : formatVNDShort(actual)}</div>
-                   <span class="kd-cell-light ${lc}">${attain != null ? attain.toFixed(0) + '%' : '—'}</span>`
+                   <div class="kd-text-sm kd-text-muted">TH ${gap || later ? '—' : formatVNDShort(actual)}</div>
+                   <span class="kd-cell-light ${lc}">${later ? 'chưa tới' : attain != null ? attain.toFixed(0) + '%' : '—'}</span>`
                 : `<span class="kd-cell-light kd-cell-empty">+ nhập</span>`;
             tds += `<td data-label="${label}" class="kd-matrix-cell" data-thang="${thang}" data-kenh="${key}">${inner}${a.ly == null ? '' : `<div class="kd-old-ly">T${thang}/${_nam - 1}: ${formatVNDShort(a.ly)}</div>`}</td>`;
         });

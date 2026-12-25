@@ -250,7 +250,7 @@ def _province_sales(fiscal_year, channel, so) -> dict:
 				x["invoices"] = None
 
 	total_net = sum(p["net"] for p in provinces.values()) + sum(u["net"] for u in unmatched.values())
-	out = sorted(provinces.values(), key=lambda p: p["net"], reverse=True)
+	out = sorted(provinces.values(), key=lambda p: (-p["net"], p["province"]))
 	for p in out:
 		p["share_pct"] = pct(p["net"], total_net)
 
@@ -261,6 +261,6 @@ def _province_sales(fiscal_year, channel, so) -> dict:
 		"channel": channel,
 		"total_net": total_net,
 		"provinces": out,
-		"unmatched": sorted(unmatched.values(), key=lambda u: u["net"], reverse=True),
+		"unmatched": sorted(unmatched.values(), key=lambda u: (-u["net"], u["raw"])),
 		**extra,
 	}

@@ -1,6 +1,7 @@
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
+import { daysText } from '../lib/days.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
@@ -47,7 +48,7 @@ function renderBody(d) {
              })}${d.history?.territory_partial ? '<div class="kd-old-note">Chỉ gồm hoá đơn trên ERPNext: hệ thống cũ không ghi khu vực.</div>' : ''}</div>`
         : `<div class="kd-card kd-mt-3" style="border-left:4px solid var(--kd-warning);background:rgba(245,158,11,.06);">
              <b>⚠️ Dữ liệu tỉnh/khu vực chưa sạch</b>
-             <div class="kd-text-sm">Nhiều hoá đơn thiếu <code>territory</code> hoặc để mặc định. Cần chuẩn hoá tỉnh trước khi phân tích theo khu vực.</div></div>`;
+             <div class="kd-text-sm">Nhiều hoá đơn để trống khu vực hoặc để mặc định. Cần chuẩn hoá tỉnh trước khi phân tích theo khu vực.</div></div>`;
 
     document.getElementById('kd-dl-body').innerHTML = html`
         <div class="kd-kpi-grid">
@@ -71,8 +72,8 @@ function renderBody(d) {
             ${(d.quiet_regulars || []).length ? pagedTable({
                 columns: [
                     { key: 'customer_name', label: 'Khách', render: (r) => `<a href="#/khach/${escapeHtml(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` },
-                    { key: 'days_since', label: 'Ngày từ đơn cuối', render: (r) => `${formatNumber(r.days_since)}d` },
-                    { key: 'avg_cycle', label: 'Nhịp TB', render: (r) => `${formatNumber(r.avg_cycle)}d` },
+                    { key: 'days_since', label: 'Từ đơn cuối', render: (r) => `${formatNumber(r.days_since)} ngày` },
+                    { key: 'avg_cycle', label: 'Nhịp TB', render: (r) => daysText(r.avg_cycle) },
                 ], rows: d.quiet_regulars,
             }) : '<div class="kd-text-sm kd-text-muted">Không có khách quen im ắng.</div>'}</div>
 

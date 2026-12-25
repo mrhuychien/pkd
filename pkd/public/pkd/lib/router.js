@@ -11,8 +11,13 @@ function compile(pattern) {
     const paramNames = [];
     const regexStr = pattern
         .replace(/\//g, '\\/')
-        .replace(/:([^/]+)/g, (_, name) => { paramNames.push(name); return '([^/?]+)'; });
+        .replace(/:([^/]+)/g, (_, name) => { paramNames.push(name); return '(.+)'; });   // mã khách có thể có "/": "Cửa hàng A/B"
     return { regex: new RegExp(`^${regexStr}$`), paramNames };
+}
+
+/** Giải mã một phần của đường dẫn. Dấu "%" viết thẳng trong mã ("Quà 5% A") không phải ký tự đã mã hoá: chừa ra trước. */
+function decode(s) {
+    try { return decodeURIComponent(s.replace(/%(?![0-9a-f]{2})/gi, '%25')); } catch { return s; }
 }
 
 export function add(pattern, handler) {
@@ -47,7 +52,7 @@ async function dispatch() {
         const m = path.match(regex);
         if (!m) continue;
         const params = {};
-        paramNames.forEach((name, i) => { params[name] = decodeURIComponent(m[i + 1]); });
+        paramNames.forEach((name, i) => { params[name] = decode(m[i + 1]); });
         if (onBeforeNavigate) {
             try { await onBeforeNavigate({ path, params, query }); } catch (e) { console.error(e); }
         }

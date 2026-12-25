@@ -29,11 +29,11 @@ export async function render({ container }) {
     }
     if (!body.isConnected) return;   // đã sang màn khác
     if (!d.available) {
-        body.innerHTML = emptyState({ icon: '🧩', title: 'Chưa có dữ liệu trưng bày', message: 'Bench chưa cài app salep hoặc chưa có chương trình.' });
+        body.innerHTML = emptyState({ icon: '🧩', title: 'Chưa có dữ liệu trưng bày', message: 'Chưa có chương trình trưng bày nào, hoặc site này chưa cài app Salep.' });
         return;
     }
     if (d.authorized_salep === false) {
-        body.innerHTML = emptyState({ icon: '🔒', title: 'Cần quyền Channel Manager', message: 'Nhờ quản trị gán role "Channel Manager" để xem dữ liệu trưng bày.' });
+        body.innerHTML = emptyState({ icon: '🔒', title: 'Cần quyền Channel Manager', message: 'Nhờ quản trị cấp vai trò "Channel Manager" để xem dữ liệu trưng bày.' });
         return;
     }
 

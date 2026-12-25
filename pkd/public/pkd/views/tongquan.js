@@ -156,7 +156,7 @@ function renderKpis(ov) {
             <div class="kd-kpi-sub">Trả về ${formatVNDShort(t.returns_mtd || 0)} · Thực bán <b>${formatVNDShort(t.net_mtd != null ? t.net_mtd : (t.mtd || 0))}</b></div>
         </div>
         <div class="kd-kpi-card">
-            <div class="kd-kpi-label">Run-rate (ước cả tháng)</div>
+            <div class="kd-kpi-label">Ước cả tháng này</div>
             <div class="kd-kpi-value">${formatVNDShort(t.run_rate || 0)}</div>
             <div class="kd-kpi-sub">Nhịp kỳ vọng ${pace != null ? pace.toFixed(0) : '—'}% · ${formatNumber(t.invoices || 0)} HĐ · ${formatNumber(t.buyers || 0)} KH</div>
         </div>
@@ -260,7 +260,7 @@ async function renderMix(mix) {
 
 // ═══════════════════════════════════════════════════════════════════════
 // KINH DOANH CHUNG — báo cáo quản trị theo năm tài chính (port từ Grafana)
-// Bán ra / Trả về (is_return) / Thực bán / Tỷ lệ trả; theo tháng, theo kênh,
+// Bán ra / Trả về / Thực bán / Tỷ lệ trả; theo tháng, theo kênh,
 // ngành hàng, top khách, top sản phẩm. Đơn vị hiển thị: TRIỆU đồng.
 // ═══════════════════════════════════════════════════════════════════════
 
@@ -431,7 +431,7 @@ function renderBusinessReport(body, d) {
         </div>`).join('');
 
     body.innerHTML = html`
-        <div class="kd-text-sm kd-text-muted kd-mb-2">Năm tài chính ${escapeHtml(d.fiscal_year)} (${formatDate(d.period.start)} → ${formatDate(d.period.end)})${filtered} · đơn vị: triệu đồng · <b>doanh số CHƯA VAT</b> (net_total) · trả về = hoá đơn is_return · so sánh với ${escapeHtml(prevLabel)}</div>${note ? `
+        <div class="kd-text-sm kd-text-muted kd-mb-2">Năm tài chính ${escapeHtml(d.fiscal_year)} (${formatDate(d.period.start)} → ${formatDate(d.period.end)})${filtered} · đơn vị: triệu đồng · <b>doanh số CHƯA VAT</b> · trả về = hoá đơn trả hàng · so sánh với ${escapeHtml(prevLabel)}</div>${note ? `
         <div class="kd-text-sm kd-text-muted kd-mb-2">${note}</div>` : ''}
 
         <div class="kd-stat-grid">
@@ -461,7 +461,7 @@ function renderBusinessReport(body, d) {
             ${lostFirst ? `<div class="kd-text-sm kd-text-muted">Chưa tính được luỹ kế của năm này: thiếu số ${monthList(thieu)}.</div>` : `
             <div class="kd-chart-wrap"><canvas id="kd-bc-cum"></canvas></div>
             <div class="kd-text-sm kd-text-muted kd-mt-2">${noPrevLine ? `Không vẽ năm trước: thiếu số ${monthList(thieuTruoc)}.`
-                : `So theo THỨ TỰ tháng trong năm tài chính (T1 của FY này ↔ T1 của FY trước) — khoảng cách 2 đường là mức tăng/giảm tích luỹ.${
+                : `So theo thứ tự tháng trong năm tài chính: tháng đầu năm này với tháng đầu năm trước. Khoảng cách 2 đường là mức tăng/giảm tích luỹ.${
                     gapMonths(d.history).length ? ' Năm có tháng thiếu số thì đường luỹ kế dừng trước tháng đó.' : ''}`}</div>`}</div>
 
         <div class="kd-grid-2 kd-mt-2">
@@ -477,7 +477,7 @@ function renderBusinessReport(body, d) {
             </div>
         </div>
 
-        <h4 class="kd-font-bold kd-text-sm kd-mt-2 kd-mb-2">Kết quả theo kênh (triệu đ · luôn đủ 4 kênh, không theo bộ lọc)</h4>
+        <h4 class="kd-font-bold kd-text-sm kd-mt-2 kd-mb-2">Kết quả theo kênh (triệu đ · luôn đủ các kênh, không theo bộ lọc)</h4>
         <div class="kd-mini-grid">${miniPanels}</div>
 
         <div class="kd-grid-2 kd-mt-2">
@@ -549,8 +549,7 @@ async function renderProvinceBlock(p) {
         emptyMessage: 'Chưa có doanh số trong kỳ',
     }) + (rows.some((r) => r.buyers === null) ? '<div class="kd-text-sm kd-text-muted kd-mt-2">Số khách chỉ đếm được khi cả năm nằm trên ERPNext.</div>' : '');
     const srcLabel = p.source === 'customer'
-        ? 'suy từ hồ sơ khách (hoá đơn CHƯA có cột tỉnh — tạo Custom Field custom_tinh trên Sales Invoice để chính xác hơn)'
-        : `cột <code>${escapeHtml(p.source)}</code> trên hoá đơn`;
+        ? 'tỉnh trong hồ sơ khách (hoá đơn trên ERPNext chưa có cột tỉnh)' : 'cột tỉnh trên hoá đơn';
     // Số hệ thống cũ gộp theo tỉnh đã ghi ở khách trong file cũ, không theo cột tỉnh của hoá đơn.
     const h = p.history, allOld = h?.cur && p.period.end.slice(0, 7) <= h.cutover;
     const source = allOld ? 'tỉnh ghi ở khách trong hệ thống cũ' : `${srcLabel}${h?.cur ? '; phần của hệ thống cũ theo tỉnh ghi ở khách' : ''}`;
@@ -570,8 +569,10 @@ async function renderProvinceBlock(p) {
 async function renderBusinessCharts(d) {
     const Chart = await loadChartLib();
     bcCharts.destroy();
-    const M = (v) => Math.round((v || 0) / 1e6);
-    const thieu = gapMonths(d.history), Mt = (m, v) => (!v && thieu.includes(m.key) ? null : M(v));   // tháng thiếu số: để trống
+    const M = (v) => Math.round((v || 0) / 1e6) || 0;   // || 0: bỏ "-0"
+    // Để trống tháng thiếu số và tháng chưa tới, để đường luỹ kế dừng ở tháng này chứ không chạy ngang tới cuối năm.
+    const thieu = gapMonths(d.history), later = (key) => Boolean(d.asof && key > d.asof.slice(0, 7));
+    const blank = (m, v) => !v && (thieu.includes(m.key) || later(m.key)), Mt = (m, v) => (blank(m, v) ? null : M(v));
     const labels = (d.months || []).map((m) => m.label);
     const money = (ctx) => `${ctx.dataset.label}: ${formatVNDShort(ctx.parsed.y * 1e6)}`;
     const commonBar = {
@@ -601,10 +602,11 @@ async function renderBusinessCharts(d) {
     }));
 
     // 1b) Luỹ kế thực bán năm nay vs năm trước (2 đường, cùng index tháng).
-    //     Luỹ kế chỉ có nghĩa khi mọi tháng tính từ đầu năm đều đủ số: gặp tháng thiếu số thì đường dừng ở đó.
-    const cum = (arr) => { let s = 0; return arr.map((v) => (s = v == null || s == null ? null : s + v)); };
-    const cumCur = cum((d.months || []).map((m) => Mt(m, (m.gross || 0) + (m.returns || 0))));
-    const cumPrevAll = cum(prevMonths.map((m) => Mt(m, (m.gross || 0) + (m.returns || 0))));
+    //     Luỹ kế chỉ có nghĩa khi mọi tháng tính từ đầu năm đều đủ số: gặp tháng thiếu số hay chưa tới thì đường dừng ở đó.
+    //     Cộng số đồng rồi mới làm tròn, để điểm cuối bằng ô Thực bán.
+    const cum = (months) => { let s = 0; return months.map((m) => { const v = (m.gross || 0) + (m.returns || 0); s = s == null || blank(m, v) ? null : s + v; return s == null ? null : M(s); }); };
+    const cumCur = cum(d.months || []);
+    const cumPrevAll = cum(prevMonths);
     const cumPrev = labels.map((_, i) => (cumPrevAll[i] != null ? cumPrevAll[i] : null));
     const elc = document.getElementById('kd-bc-cum');
     if (elc) bcCharts.add(new Chart(elc, {

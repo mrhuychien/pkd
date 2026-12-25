@@ -20,7 +20,7 @@ function pctBadge(v) {
 function chainNote({ yoy, history: h, chains = [], trailing_months: n }) {
     if (!yoy) return '';
     return `<div class="kd-old-note">${yoy.ok ? `YoY chỉ so các tháng đã trọn: ${yoy.label} với ${yoy.prev_label}; dưới phần trăm là hai số đó.`
-        : `Chưa tính YoY: ${yoy.label} hoặc ${yoy.prev_label} có tháng chưa đủ số.`}${yoy.start.slice(0, 7) <= h.cutover ? ` Trailing ${n}T chỉ tính hoá đơn trên ERPNext, sau ${escapeHtml(h.label)}, nên chưa so được với kỳ trước.`
+        : `Chưa tính YoY: ${yoy.label} hoặc ${yoy.prev_label} có tháng chưa đủ số.`}${yoy.start.slice(0, 7) <= h.cutover ? ` Cột ${n} tháng gần nhất chỉ tính hoá đơn trên ERPNext, sau ${escapeHtml(h.label)}, nên chưa so được với kỳ trước.`
         : chains.some((c) => c.growth_pct != null) ? '' : ` Chưa so được với kỳ trước: ${n} tháng trước đó chưa có đủ hoá đơn trên ERPNext.`}</div>`;
 }
 
@@ -47,7 +47,7 @@ function goneCard({ gone, yoy }) {
 
 export async function render({ container }) {
     container.innerHTML = html`
-        ${banner({ title: 'Kênh MT', subtitle: 'Chuỗi siêu thị — sell-in, nhiễu theo PO (ưu tiên trailing 3 tháng)' })}
+        ${banner({ title: 'Kênh MT', subtitle: 'Số bán vào chuỗi lên xuống theo từng đơn đặt, nên hãy nhìn số nhiều tháng' })}
         <a href="#/ql-ov?k=mt" class="kd-cta-block" id="kd-mt-qlk"><i class="fas fa-toolbox"></i><span>Quản lý kênh MT (phân tích sâu)</span><i class="fas fa-chevron-right"></i></a>
         <div id="kd-mt-body"><div class="kd-skeleton" style="height:400px;"></div></div>
     `;
@@ -73,7 +73,7 @@ function renderBody(d) {
     const hygieneWarn = !hy.addr_ok
         ? `<div class="kd-card" style="border-left:4px solid var(--kd-warning);background:rgba(245,158,11,.06);">
              <b>⚠️ Dữ liệu địa chỉ giao chưa đủ (${hy.addr_pct != null ? hy.addr_pct.toFixed(0) : 0}%)</b>
-             <div class="kd-text-sm">Bảng chi tiết siêu thị bị ẩn để tránh số liệu sai. Cần gắn <code>shipping_address_name</code> cho hoá đơn MT.</div></div>`
+             <div class="kd-text-sm">Bảng chi tiết siêu thị bị ẩn để tránh số liệu sai. Cần chọn địa chỉ giao hàng trên hoá đơn MT.</div></div>`
         : '';
 
     document.getElementById('kd-mt-body').innerHTML = html`
@@ -83,12 +83,12 @@ function renderBody(d) {
             ${pagedTable({
                 columns: [
                     { key: 'customer_name', label: 'Chuỗi', render: chainCell },
-                    { key: 'trailing_3m', label: 'Trailing 3T', render: (r) => `<b>${formatVNDShort(r.trailing_3m)}</b>` },
+                    { key: 'trailing_3m', label: `${d.trailing_months ?? 3} tháng gần nhất`, render: (r) => `<b>${formatVNDShort(r.trailing_3m)}</b>` },
                     { key: 'mtd', label: 'MTD', render: (r) => formatVNDShort(r.mtd) },
                     { key: 'growth_pct', label: 'vs kỳ trước', render: (r) => pctBadge(r.growth_pct) },
                     { key: 'yoy_pct', label: yoy ? `YoY (${yoy.label})` : 'YoY', render: (r) => (yoy ? growthCell(r.yoy) : pctBadge(r.yoy_pct)) },
                     { key: 'outstanding', label: 'Nợ', render: (r) => formatVNDShort(r.outstanding) },
-                    { key: 'days_silent', label: 'Im lặng', render: (r) => r.days_silent != null ? `${formatNumber(r.days_silent)}d` : '—' },
+                    { key: 'days_silent', label: 'Im lặng', render: (r) => r.days_silent != null ? `${formatNumber(r.days_silent)} ngày` : '—' },
                 ], rows: d.chains || [],
             })}${chainNote(d)}
         </div>
@@ -99,7 +99,7 @@ function renderBody(d) {
             ${silent.length ? pagedTable({
                 columns: [
                     { key: 'customer_name', label: 'Chuỗi', render: (r) => `<a href="#/khach/${escapeHtml(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` },
-                    { key: 'days_silent', label: 'Ngày im lặng', render: (r) => `${formatNumber(r.days_silent)}d` },
+                    { key: 'days_silent', label: 'Im lặng', render: (r) => `${formatNumber(r.days_silent)} ngày` },
                     { key: 'last_invoice', label: 'HĐ gần nhất', render: (r) => r.last_invoice ? formatDate(r.last_invoice) : '—' },
                 ], rows: silent,
             }) : '<div class="kd-text-sm kd-text-muted">Không có chuỗi im lặng.</div>'}</div>${goneCard(d)}${yoy ? sourceNote(d.history) : ''}
@@ -136,7 +136,7 @@ async function loadOutlets(customer, name) {
                 ${outlets.length ? pagedTable({
                     columns: [
                         { key: 'shipping_address_name', label: 'Siêu thị', render: (r) => escapeHtml(r.shipping_address_name) },
-                        { key: 'trailing_3m', label: 'Trailing 3T', render: (r) => formatVNDShort(r.trailing_3m) },
+                        { key: 'trailing_3m', label: `${d.trailing_months ?? 3} tháng gần nhất`, render: (r) => formatVNDShort(r.trailing_3m) },
                         { key: 'mtd', label: 'MTD', render: (r) => formatVNDShort(r.mtd) },
                         { key: 'last_invoice', label: 'HĐ gần nhất', render: (r) => r.last_invoice ? formatDate(r.last_invoice) : '—' },
                     ], rows: outlets,

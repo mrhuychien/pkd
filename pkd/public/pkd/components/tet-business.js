@@ -89,6 +89,9 @@ export function tetBusinessHtml(d) {
     const gapCur = gapMonths(d.history, 'cur').map((m) => Number(m.replace('-', ''))), gapPrev = monthList(gapMonths(d.history, 'prev'));
     const prevNote = d.prev && d.prev.coverage !== 'full'
         ? `<div class="kd-tet-note">ℹ️ ${gapPrev ? `Mùa Tết ${d.prev.tet_year} thiếu số ${gapPrev} (không hệ thống nào có đủ)` : `Hệ thống chưa có đủ dữ liệu mùa Tết ${d.prev.tet_year}`}, nên các cột "Năm trước" chưa dùng để so sánh được và cột "% đạt mục tiêu" để trống.</div>` : '';
+    // Màn toàn số 0 (đầu năm tài chính, kênh không bán hàng Tết): nói vì sao, mở được mùa trước nếu có số.
+    const nothing = !t.gross && !t.returns && !gapCur.length ? `<div class="kd-tet-note">ℹ️ Chưa có hoá đơn hàng Tết nào${d.channel ? ' của kênh đã chọn' : ''} trong ${scope}.${
+        d.prev && d.prev.coverage !== 'none' ? ` <button type="button" class="kd-btn-sm" data-tet-year="${d.prev.tet_year}">Xem mùa Tết ${d.prev.tet_year}</button>` : ''}</div>` : '';
     // Số hàng Tết CẢ năm trước (chỉ khi năm đó đủ số), cùng đơn vị triệu với số lớn ngay trên. Gọi tên năm tài chính: mùa bán hàng
     // Tết ngắn hơn, màn Lịch sử bán hàng có số riêng của mùa.
     const pv = d.prev?.totals;
@@ -99,7 +102,7 @@ export function tetBusinessHtml(d) {
         <div class="kd-text-sm kd-text-muted kd-mb-2">
             Hàng Tết trong ${scope} · chưa VAT, đơn vị ô số &amp; biểu đồ cột: <b>triệu đồng</b>${d.channel ? ' · theo kênh đã chọn' : ''}
             ${(d.tet_item_groups || []).length ? ` · gồm nhóm hàng: ${d.tet_item_groups.map(escapeHtml).join(', ')}` : ''}
-        </div>
+        </div>${nothing}
         <div class="kd-stat-grid">
             <div class="kd-stat-tile kd-stat-tet"><div class="kd-stat-label">Doanh số hàng Tết</div>
                 <div class="kd-stat-value">${trieu(t.gross)}</div><div class="kd-stat-sub">bán ra${before('gross')}</div></div>

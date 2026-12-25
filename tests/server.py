@@ -156,6 +156,12 @@ def _ham(cmd: str):
 	raise frappe.PermissionError(f"Not allowed: {cmd}")
 
 
+def _goi(fn, args: dict):
+	"""Như frappe.call() của site thật: tham số nào hàm không nhận thì bỏ, không báo lỗi."""
+	nhan = inspect.signature(fn).parameters
+	return fn(**{k: v for k, v in args.items() if k in nhan or any(x.kind is x.VAR_KEYWORD for x in nhan.values())})
+
+
 _LOCAL = set(vars(frappe.local))
 
 
@@ -206,7 +212,7 @@ class H(bc.H):
 		cmd = args.pop("cmd", "") if path == "/" else path.removeprefix(API)
 		_request_moi(req, cmd)
 		try:
-			out = 200, json.dumps({"message": _ham(cmd)(**args)}, default=str)
+			out = 200, json.dumps({"message": _goi(_ham(cmd), args)}, default=str)
 			frappe.db.commit()
 		except Exception as e:
 			frappe.db.rollback()

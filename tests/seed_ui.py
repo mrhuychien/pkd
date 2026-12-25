@@ -25,10 +25,19 @@ import seed_ui_ls  # noqa: E402
 import frappe  # noqa: E402  (giả)
 
 
+# Công nợ chỉ có trên sổ cái (âm = khách trả): trả mà chưa gắn vào hoá đơn nào · nợ ghi bằng bút toán, không có hoá đơn · trả trước.
+# Thêm hai ca có sẵn của full_world(): NPP Thử Nghiệm F đã ngừng mà còn nợ, NPP Thử Nghiệm D nay thuộc MT.
+NO_SO_CAI = {"NPP Thử Nghiệm A": -3_000_000, "NPP Thử Nghiệm B": 7_000_000, "NPP Thử Nghiệm C": -9_000_000, "Siêu thị thử 02": -1_500_000}
+
+
 def _bao_cao(ngay: str) -> None:
-	"""Phần riêng của các màn báo cáo: hoá đơn sau ngày đó chưa có; chỉ tiêu của vài tháng, có tháng chia theo nhóm hàng."""
+	"""Phần riêng của các màn báo cáo: hoá đơn sau ngày đó chưa có; chỉ tiêu của vài tháng, có tháng chia theo nhóm hàng; công nợ."""
 	frappe.db.sql("UPDATE `tabSales Invoice` SET docstatus = 2 WHERE posting_date > %s", ngay)
-	for i, (nam, thang, kenh, tien) in enumerate((n, t, k, v * t) for n, t in ((2026, 12), (2026, 11), (2026, 4), (2025, 12))
+	K.ledger()
+	for i, (khach, tien) in enumerate(NO_SO_CAI.items()):
+		K.insert("GL Entry", name=f"GL-UI-{i}", posting_date="2026-06-01", account="131 - HGC", party_type="Customer", party=khach,
+			debit=max(tien, 0), credit=max(-tien, 0), is_cancelled=0)
+	for i, (nam, thang, kenh, tien) in enumerate((n, t, k, v * t) for n, t in ((2027, 1), (2026, 12), (2026, 11), (2026, 4), (2025, 12))
 			for k, v in (("Nhà phân phối", 70_000_000), ("Siêu thị", 40_000_000))):
 		ma = K.insert("Channel Sales Target", name=f"CT-UI-{i}", nam=nam, thang=str(thang), kenh=kenh, chi_tieu_thang=tien)
 		if thang == 12:

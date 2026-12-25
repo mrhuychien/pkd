@@ -7,7 +7,7 @@
 // tính lại ở đây cũng đúng. Ca không có trong seed (tháng hở, chuỗi có địa chỉ giao, phản hồi về muộn…): sửa phản hồi thật trên đường về.
 // DB = BC_TEST_DB (mặc định pkd_test_ui_b) + "_<cổng>", bị XOÁ và dựng lại; cổng = UI_PORTS (ba cổng), mặc định 8210,8211,8212.
 import { spawnSync } from 'child_process';
-import { bieuDo, cap, chay, cho, chu, dauVet, doan, so, sq, tang, tien } from './ui_lib.mjs';
+import { bieuDo, cap, chay, cho, chu, chuCua, dauVet, doan, dongBang, khoi, oSo, so, sq, tang, tien } from './ui_lib.mjs';
 
 const CONG = (process.env.UI_PORTS || '8210,8211,8212').split(','), CHON = process.argv.slice(2), thu = (man) => !CHON.length || CHON.includes(man);
 const DON_VI = { npp: 'NPP', mt: 'Chuỗi', dulich: 'Khách' }, A = 'NPP Thử Nghiệm A', C = 'NPP Thử Nghiệm C', E = encodeURIComponent;
@@ -17,26 +17,11 @@ let T;
 const CA = new Map(), ca = (ten, co) => CA.set(ten, CA.get(ten) || !!co);
 
 // ─── Đọc màn ─────────────────────────────────────────────────────────────────
-/** Thẻ có tiêu đề chứa ten. */
-const khoi = (p, ten) => p.locator('#kd-view .kd-card', { has: p.locator('h3', { hasText: ten }) }).first();
-/** Các dòng của bảng trong khung, đủ mọi trang: {nhãn cột (data-label): chữ, $: các link}. bang() của ui_lib chỉ đọc được trang đầu. */
-async function dongBang(khung, phan = 'tbody') {
-    const doc = () => khung.locator(`${phan} tr`).evaluateAll((l) => l.map((r) => ({
-        ...Object.fromEntries([...r.cells].map((c) => [c.dataset.label || '', c.innerText.replace(/\s+/g, ' ').trim()])),
-        $: [...r.querySelectorAll('a[href^="#"]')].map((a) => a.getAttribute('href')).join(' '),
-    })));
-    const ra = await doc(), sau = khung.locator('[data-pt-next]:not([disabled])');
-    while (phan === 'tbody' && await sau.count()) { await sau.first().click(); ra.push(...await doc()); }
-    return ra;
-}
 const chiCot = (rows, cot) => rows.map((r) => cot.map((c) => r[c]));
 const lien = (s) => s.replace(/\s/g, '').toUpperCase();   // đầu cột: CSS đổi chữ hoa, có chỗ xuống dòng
 /** Những tên cột KHÔNG thấy ở đầu bảng (máy tính đọc tên cột ở đây, không đọc data-label). */
 const thieuCot = async (khung, ...ten) => { const l = (await khung.locator('thead th').allInnerTexts()).map(lien); return bo(...ten).filter((t) => !l.some((x) => x.startsWith(lien(t)))); };
-/** Ô số có nhãn bắt đầu bằng ten → [số lớn, từng dòng nhỏ…]. */
-const oSo = (p, ten) => p.locator('#kd-view .kd-kpi-card').evaluateAll((l, t) => [...(l.find((x) => x.querySelector('.kd-kpi-label')?.textContent.trim().startsWith(t))?.children || [])]
-    .slice(1).map((e) => e.innerText.replace(/\s+/g, ' ').trim()), ten);
-const chuCua = async (loc) => (await loc.allInnerTexts()).map(sq);
+const ngayTB = (v) => (v < 0.5 ? 'dưới 1 ngày' : `${so(v)} ngày`);   // chu kỳ đặt hàng
 /** Biểu đồ + chú giải khi trỏ vào: chữ của từng đường (tháng 5 triệu), chữ cuối của từng tháng. */
 const bieuDoCu = async (p, id) => ({ ...await bieuDo(p, id), ...await p.evaluate((i) => {
     const c = window.Chart.getChart(i), f = c.options.plugins.tooltip.callbacks;
@@ -134,21 +119,24 @@ async function tungNam(p, years, h, nhan) {
 const KIEM = {
     async npp(p, d, h, q, nhan) {
         await haiDuong(p, 'kd-npp-12m', d.series_12m, nhan);
-        const erp = bo(h.partial && 'Chỉ tính hoá đơn trên ERPNext');   // coverage 90 ngày và SKU mix luôn chỉ đếm hoá đơn
+        const erp = bo(h.partial && 'Chỉ tính hoá đơn trên ERPNext');   // hai ô 90 ngày luôn chỉ đếm hoá đơn
         ca('npp: khách cũ chưa nối', h.unlinked); ca('npp: 90 ngày qua còn tháng của hệ thống cũ', h.partial); ca('npp: 90 ngày qua đều trên ERPNext', !h.partial);
         T.same(`${nhan}: DSO, nguồn số, khách chưa nối`, [(await oSo(p, 'Tổng nợ NPP'))[1], await chuCua(p.locator('#kd-view .kd-old-note'))], [d.debt.dso == null ? 'DSO —' : `DSO ~${Math.round(d.debt.dso)} ngày`,
             [...erp, nguon(h, h.unlinked ? `Biểu đồ 12 tháng và Pareto có cả ${h.unlinked} khách của hệ thống cũ chưa nối với khách trên ERPNext.` : '')]]);
-        T.same(`${nhan}: coverage, SKU mix ${h.partial ? 'nói rõ' : 'không nói thừa'} là chỉ tính hoá đơn trên ERPNext`, [(await oSo(p, 'Coverage')).slice(2), (await oSo(p, 'SKU mix')).slice(2),
-            await chuCua(khoi(p, 'Thiếu SKU mix').locator('.kd-old-note'))], [erp, erp, erp]);
+        const du = `${d.sku_mix.min_groups} nhóm trong 90 ngày`;
+        T.same(`${nhan}: hai ô 90 ngày nói rõ khoảng ngày`, [(await oSo(p, 'NPP còn mua hàng'))[1], (await oSo(p, 'Mua đủ nhóm hàng'))[1]], [
+            `${(d.coverage.pct || 0).toFixed(0)}% có mua trong 90 ngày qua · tháng này: ${so(d.coverage.bought_mtd)}`, `Từ ${du} trở lên · ${so(d.sku_mix.short)} NPP chưa đủ`]);
+        T.same(`${nhan}: hai ô 90 ngày ${h.partial ? 'nói rõ' : 'không nói thừa'} là chỉ tính hoá đơn trên ERPNext`, [(await oSo(p, 'NPP còn mua hàng')).slice(2), (await oSo(p, 'Mua đủ nhóm hàng')).slice(2),
+            await chuCua(khoi(p, `Mua chưa đủ ${du}`).locator('.kd-old-note'))], [erp, erp, erp]);
     },
     async mt(p, d, h, q, nhan) {
         const y = d.yoy, g = d.gone, u = g?.unlinked || { count: 0 }, n = (g?.count || 0) + u.count, cot = y ? `YoY (${y.label})` : 'YoY', bangC = khoi(p, 'Chuỗi siêu thị'), the = khoi(p, 'tới nay chưa');
         const erp = y && y.start.slice(0, 7) <= h.cutover, truoc = d.chains.some((r) => r.growth_pct != null);
         ca('mt: so được cả với kỳ trước', y?.ok && truoc && !erp); ca('mt: 3 tháng gần nhất chạm hệ thống cũ', erp); ca('mt: chuỗi chưa mua lại', g?.count); ca('mt: chuỗi cũ chưa nối', u.count); ca('mt: mọi chuỗi chưa mua lại đều đã nối', g?.count && !u.count); ca('mt: năm trước đã ở ERPNext', !y);
-        T.same(`${nhan}: bảng chuỗi`, chiCot(await dongBang(bangC), ['Trailing 3T', 'vs kỳ trước', cot]), d.chains.map((r) => [tien(r.trailing_3m), phan(r.growth_pct, 1, ' '), y ? oTang(r.yoy) : phan(r.yoy_pct, 1, ' ')]));
+        T.same(`${nhan}: bảng chuỗi`, chiCot(await dongBang(bangC), ['3 tháng gần nhất', 'vs kỳ trước', cot]), d.chains.map((r) => [tien(r.trailing_3m), phan(r.growth_pct, 1, ' '), y ? oTang(r.yoy) : phan(r.yoy_pct, 1, ' ')]));
         T.same(`${nhan}: câu dưới bảng chuỗi`, await chuCua(bangC.locator('.kd-old-note')), y ? [bo(
             y.ok ? `YoY chỉ so các tháng đã trọn: ${y.label} với ${y.prev_label}; dưới phần trăm là hai số đó.` : `Chưa tính YoY: ${y.label} hoặc ${y.prev_label} có tháng chưa đủ số.`,
-            erp ? `Trailing 3T chỉ tính hoá đơn trên ERPNext, sau ${h.label}, nên chưa so được với kỳ trước.` : !truoc && 'Chưa so được với kỳ trước: 3 tháng trước đó chưa có đủ hoá đơn trên ERPNext.').join(' ')] : []);
+            erp ? `Cột 3 tháng gần nhất chỉ tính hoá đơn trên ERPNext, sau ${h.label}, nên chưa so được với kỳ trước.` : !truoc && 'Chưa so được với kỳ trước: 3 tháng trước đó chưa có đủ hoá đơn trên ERPNext.').join(' ')] : []);
         T.same(`${nhan}: chuỗi có mua năm trước mà nay chưa mua; chuỗi chưa nối đếm riêng, là chưa rõ`, n ? [(await chuCua(the.locator('h3')))[0], (await chuCua(the.locator('.kd-text-sm.kd-mb-2')))[0],
             await dongBang(the), await chuCua(the.locator('.kd-old-note'))] : await the.count(), n
             ? [`Có mua ${y.prev_label}, từ ${doan(y.start, y.start)} tới nay chưa ${g.count ? `mua (${g.count})` : 'thấy hoá đơn'}`, bo(g.count && `${g.count} chuỗi đã nghỉ: năm trước mua ${tien(g.total)} trong ${y.prev_label}.`,
@@ -169,7 +157,7 @@ const KIEM = {
         const sieuThi = (d.outlets || []).length, cham = d.series_12m.some((m) => m.old), y = d.cycle, nghi = !y.last_order && h.last;
         ca('khach: chỉ mua ở hệ thống cũ', nghi); ca('khach: bảng siêu thị', sieuThi && cham); ca('khach: không hoá đơn nào', !d.invoices.length); ca('khach: 12 tháng không mua', !d.top_sku_mix.length);
         T.same(`${nhan}: đơn trên ERPNext, lần mua gần nhất, nguồn số`, [(await oSo(p, 'Doanh số 12 tháng'))[1], (await oSo(p, 'Nhịp tái đặt'))[1], await chuCua(p.locator('#kd-view .kd-old-note'))],
-            [`TB tháng ${d.profile.avg_monthly == null ? '—' : tien(d.profile.avg_monthly)} · ${d.profile.orders} đơn trên ERPNext`, nghi ? `Mua gần nhất ${h.last}, ở hệ thống cũ` : `Đơn cuối: ${y.last_order ? `${ngay(y.last_order)} (${y.days_since}d trước)` : '— (—)'}`,
+            [`TB tháng ${d.profile.avg_monthly == null ? '—' : tien(d.profile.avg_monthly)} · ${d.profile.orders} đơn trên ERPNext`, nghi ? `Mua gần nhất ${h.last}, ở hệ thống cũ` : `Đơn cuối: ${y.last_order ? `${ngay(y.last_order)} (${so(y.days_since)} ngày trước)` : '— (—)'}`,
                 h.linked ? [nguon(h)] : []]);
         T.same(`${nhan}: bảng siêu thị, bảng trống nói đúng`, [await p.locator('#kd-view h3', { hasText: 'Siêu thị (' }).allInnerTexts(), /Chưa có.*$/.exec((await chuCua(khoi(p, '20 hoá đơn gần nhất')))[0])?.[0],
             /(?:Không mua|Chưa có dữ liệu).*$/.exec((await chuCua(khoi(p, 'Cơ cấu nhóm hàng')))[0])?.[0]], [bo(sieuThi && `🏬 Siêu thị (${cham ? `chỉ hoá đơn trên ERPNext, sau ${h.label}` : '12 tháng'})`),
@@ -184,12 +172,12 @@ const KIEM = {
             bo(...cauSo(g, 'ql-ov'), u?.count && `Doanh số gồm cả ${u.count} khách của hệ thống cũ chưa nối với khách trên ERPNext: ${tien(u.revenue)}, không có ở “Danh sách ${DON_VI[k]}”.`).join(' ')]);
         T.same(`${nhan}: sản lượng, khách hoạt động, DSO`, [await oSo(p, 'Sản lượng'), (await oSo(p, `${DON_VI[k]} hoạt động`))[1], (await oSo(p, 'Tổng công nợ'))[1], /DSO: .*$/.exec(await chu(p, '#kd-ql-risk'))?.[0]],
             [bo(`${so(t.qty)} thùng`, `${so(t.orders)} đơn · TB/đơn ${tien(t.aov)}`, h.partial && 'Chỉ tính hoá đơn trên ERPNext'),
-            `😴 ${t.dormant} ngủ đông · 🆕 ${t.new} mới${t.back ? ` · 🔁 ${t.back} quay lại` : ''}`, `DSO ${dso(t.dso)} · số dư GL`, `DSO: ${dso(d.risk.dso)}`]);
+            `😴 ${t.dormant} ngủ đông · 🆕 ${t.new} mới${t.back ? ` · 🔁 ${t.back} quay lại` : ''}`, `DSO ${dso(t.dso)} · theo sổ cái`, `DSO: ${dso(d.risk.dso)}`]);
         await xuHuong(p, 'kd-ql-trend', d.monthly, h, nhan, ` Doanh số ở đây tính theo khách đang thuộc kênh; màn Kênh ${{ npp: 'NPP', mt: 'MT', dulich: 'Du lịch' }[k]} tính theo kênh lúc bán, nên hai tổng có thể lệch nhau.`);
         T.check(`${nhan}: câu nguồn số chỉ ở biểu đồ xu hướng`, (await chu(p, '#kd-view')).split('🕰').length === 2, await chuCua(p.locator('#kd-view .kd-old-note')));
         T.same(`${nhan}: danh sách khách, nhãn Quay lại, lần mua ở hệ thống cũ`, chiCot(await dongBang(p.locator('#kd-ql-table')), [DON_VI[k], 'Doanh số', 'Chu kỳ']), d.customers.slice().sort((a, b) => b.revenue - a.revenue)
             .map((r) => [`${r.customer_name}${r.is_new ? ' Mới' : ''}${r.is_back ? ' Quay lại' : ''} ${r.customer}`, dong_(r.revenue),
-                `${r.last_old ? `mua ${r.last_old} (hệ thống cũ)` : r.avg_cycle ? `${r.avg_cycle}d` : '—'}${r.days_since != null ? ` · ${r.days_since}d` : ''}${r.overdue_reorder ? ' ⏰' : ''}`]));
+                `${r.last_old ? `mua ${r.last_old} (hệ thống cũ)` : r.avg_cycle ? ngayTB(r.avg_cycle) : '—'}${r.days_since != null ? ` · đã ${so(r.days_since)} ngày` : ''}${r.overdue_reorder ? ' ⏰' : ''}`]));
     },
     async 'ql-sp'(p, d, h, q, nhan) {
         const c = d.compare, lan = !!c || d.top.some((r) => 'compare' in r), mv = d.movers, cot = cotMa(c, '%Thay đổi'), co = (l, x) => (l || []).some((r) => r.item_code === x.item_code);
@@ -214,11 +202,11 @@ const KIEM = {
         const s = d.sales, f = d.profile, c = d.products_compare, lan = d.products.some((r) => 'compare' in r), cu = h.linked, thung = cu && h.partial, dau = await chu(p, '#kd-d-body .kd-card');
         caMa(c, d.products, 'ql-khach'); ca('ql-khach: chỉ mua ở hệ thống cũ', f.last_old);
         T.check(`${nhan}: hồ sơ: mua từ bao giờ, đơn trên ERPNext, lần mua gần nhất`, bo(cu && `Mua từ ${h.first} (hệ thống cũ)`, `${f.orders_all} đơn trên ERPNext`,
-            f.last_old ? `Mua gần nhất ${f.last_old}, ở hệ thống cũ` : `Đặt gần nhất: ${ngay(f.last_order)} (${f.days_since} ngày trước)`).every((x) => dau.includes(x)), dau);
+            f.last_old ? `Mua gần nhất ${f.last_old}, ở hệ thống cũ` : `Đặt gần nhất: ${ngay(f.last_order)} (${so(f.days_since)} ngày trước)`).every((x) => dau.includes(x)), dau);
         T.same(`${nhan}: ô Doanh số, Sản lượng, nhóm hàng, DSO, câu dưới lưới ô số`, [await oSo(p, 'Doanh số'), await oSo(p, 'Sản lượng'),
             (await oSo(p, 'Độ đa dạng'))[1], (await oSo(p, 'Tổng công nợ'))[1], (await chuCua(p.locator('.kd-kpi-grid > .kd-old-note'))).join('')],
-            [[tien(s.revenue), ...dongSo(s, h)], bo(`${so(s.qty)} thùng`, `${s.orders} đơn · TB/đơn ${tien(s.aov)}`, thung && 'Chỉ tính hoá đơn trên ERPNext'), `${d.item_groups.bought}/${d.item_groups.total_groups} nhóm hàng`,
-                `DSO ${d.finance.dso == null ? '—' : `~${Math.round(d.finance.dso)} ngày`}`, cauSo(s, 'ql-khach').join(' ')]);
+            [[tien(s.revenue), ...dongSo(s, h)], bo(`${so(s.qty)} thùng`, `${s.orders} đơn · TB/đơn ${tien(s.aov)}`, thung && 'Chỉ tính hoá đơn trên ERPNext'), `${d.item_groups.bought}/${d.item_groups.total_groups} nhóm hàng kênh bán 12 tháng qua`,
+                `${d.finance.debt < 0 ? 'Khách đang trả trước' : `DSO ${d.finance.dso == null ? '—' : `~${Math.round(d.finance.dso)} ngày`}`} · theo sổ cái`, cauSo(s, 'ql-khach').join(' ')]);
         await xuHuong(p, 'kd-d-trend', s.monthly, h, nhan);
         await tungNam(p, d.years, h, nhan);
         const bangSp = khoi(p, 'Sản phẩm (top theo doanh số)'), cot = cotMa(c, '+/-'), mover = async (ten) => [await chuCua(khoi(p, ten).locator('.kd-old-mover')), sq(await khoi(p, ten).locator('.kd-mt-2').first().innerText())];
@@ -270,7 +258,7 @@ const MAU_CHUYEN = {
     npp: ['#kd-view', 'Biểu đồ 12 tháng và Pareto có cả 1 khách của hệ thống cũ chưa nối với khách trên ERPNext.'],
 };
 const MAU = {
-    npp: ['#kd-view', 'SKU MIX ĐẠT 100% 0 KH thiếu nhóm hàng TỔNG NỢ NPP 30 tr'],
+    npp: ['#kd-view', 'MUA ĐỦ NHÓM HÀNG 100% Từ 3 nhóm trong 90 ngày trở lên · 0 NPP chưa đủ TỔNG NỢ NPP 25 tr'],
     mt: ['#kd-mt-body', 'Có mua T9–T11/2025, từ T9/2026 tới nay chưa thấy hoá đơn Chưa rõ: 3 chuỗi của hệ thống cũ chưa nối với khách trên ERPNext, đã mua 819 tr trong T9–T11/2025.'],
     [`khach ${C}`]: ['.kd-old-years', '2026-2027 0 ₫ đang chạy 2025-2026 2,6 tỷ ▲ 19.9% 2024-2025 2,2 tỷ ▲ 19.4% 2023-2024 1,8 tỷ — 2022-2023 442 tr từ T1/2023'],
     'ql-ov npp 12': ['#kd-ql-kpis', '5,1 tỷ ▼ 57.8% vs năm trước (hết T11) 5,0 tỷ / 12 tỷ Bằng 36.2% cả T1–T12/2025 (14 tỷ)'],
@@ -363,7 +351,7 @@ const RIENG = {
     async 'ql-ov'(w) {
         const p = await w.mo('#/ql-ov?k=npp', sua('overview', (d) => { d.history.gap = ['2026-11', '2026-12']; Object.assign(d.growth, { prev: null, ly: null }); d.totals.dso = d.risk.dso = null; }));
         T.same('ql-ov thiếu tháng trong kỳ: không phần trăm nào, nói thiếu tháng nào, DSO trống', [(await oSo(p, 'Doanh số (')).slice(1), await chuCua(p.locator('#kd-ql-kpis > .kd-old-note')), (await oSo(p, 'Tổng công nợ'))[1], (await chu(p, '#kd-ql-risk')).slice(-6)],
-            [['— vs kỳ trước', '— vs năm trước'], ['Kỳ này thiếu số T11–T12/2026 nên thấp hơn thực tế, chưa so được với kỳ trước và năm trước.'], 'DSO — · số dư GL', 'DSO: —']);
+            [['— vs kỳ trước', '— vs năm trước'], ['Kỳ này thiếu số T11–T12/2026 nên thấp hơn thực tế, chưa so được với kỳ trước và năm trước.'], 'DSO — · theo sổ cái', 'DSO: —']);
         await p.fill('#kd-ql-search', 'nghiệm c');
         T.same('ql-ov: ô tìm vẫn lọc danh sách', chiCot(await dongBang(p.locator('#kd-ql-table')), ['NPP', 'Chu kỳ']), [[`${C} ${C}`, 'mua T4/2026 (hệ thống cũ)']]);
         await T.bam(p, '.kd-ql-view');

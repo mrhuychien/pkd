@@ -182,7 +182,7 @@ function renderDaily(body, d) {
         <div class="kd-text-sm kd-text-muted kd-mb-2">
             Tháng <b>${p.thang}/${p.nam}</b> · ${old ? `số cả tháng${old.mixed ? ', gồm phần ở hệ thống cũ' : ' của hệ thống cũ'}${filtered} · <b>chưa VAT</b>`
                 : `${p.is_current ? `đã qua ${p.days_passed}/${p.days_total} ngày` : `đủ ${p.days_total} ngày`}${filtered} ·
-            doanh số <b>chưa VAT</b>, toàn bộ hoá đơn (trừ opening) · trả về = hoá đơn trả hàng${noPrev ? '' : ' · so cùng kỳ tháng trước cùng số ngày'}`}
+            doanh số <b>chưa VAT</b>, toàn bộ hoá đơn, không gồm hoá đơn đầu kỳ · trả về = hoá đơn trả hàng${noPrev ? '' : ' · so cùng kỳ tháng trước cùng số ngày'}`}
         </div>
 
         <div class="kd-stat-grid">

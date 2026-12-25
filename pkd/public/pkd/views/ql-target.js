@@ -84,8 +84,8 @@ async function load(months) {
         if (d.available === false) {
             document.getElementById('kd-tg2-totals').innerHTML = '';
             document.getElementById('kd-tg2-table').innerHTML = emptyState({
-                icon: '🧩', title: 'Chưa có field mục tiêu theo khách',
-                message: d.message || 'Cần app npp (Customer.custom_monthly_target). Dùng #/chitieu cho chỉ tiêu kênh.',
+                icon: '🧩', title: 'Chưa có mục tiêu theo khách',
+                message: d.message || 'Mục tiêu từng khách do app NPP quản lý, site này chưa cài app đó. Chỉ tiêu theo kênh vẫn đặt được ở màn Chỉ tiêu.',
             });
             return;
         }

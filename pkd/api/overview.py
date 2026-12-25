@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """overview.get_overview — Tổng quan toàn phòng (blueprint Mục 8).
 
-Doanh số: docstatus=1 + loại is_opening. Công nợ (aging): giữ opening.
+Doanh số: docstatus=1 + loại is_opening. Công nợ (aging): sổ cái (_debt_gl), giữ opening.
 So kỳ period-aligned. Attribution theo si.customer_group. Không margin/COGS.
 hist=1 (xem _history): tham chiếu CẢ tháng này năm trước (số hệ thống cũ chỉ có theo tháng) và DSO trên đủ 12 tháng.
 """
@@ -11,6 +11,7 @@ from __future__ import annotations
 import frappe
 from frappe.utils import add_months, flt, get_first_day, get_last_day, getdate
 
+from pkd.api._debt_gl import aging, channel_debt, debtors
 from pkd.api._history import growth, month_label, reached, with_history, year_before
 from pkd.api.utils import (
 	BOX_UOMS,
@@ -122,7 +123,7 @@ def _mix_item_group(start, end, limit: int = 10) -> list[dict]:
 		  AND IFNULL(si.is_opening, 'No') != 'Yes'
 		  AND si.posting_date BETWEEN %(start)s AND %(end)s
 		GROUP BY sii.item_group
-		ORDER BY amount DESC
+		ORDER BY amount DESC, sii.item_group
 		""",
 		{"start": start, "end": end},
 		as_dict=True,
@@ -140,42 +141,12 @@ def _mix_item_group(start, end, limit: int = 10) -> list[dict]:
 
 
 def _aging_total(today, so=None) -> dict:
-	"""Aging công nợ TOÀN BỘ khách (COALESCE(due_date,posting_date)). GIỮ opening."""
-	row = frappe.db.sql(
-		"""
-		SELECT
-		  SUM(CASE WHEN DATEDIFF(%(today)s, COALESCE(si.due_date, si.posting_date)) <= 0
-		           THEN si.outstanding_amount ELSE 0 END) AS current_amt,
-		  SUM(CASE WHEN DATEDIFF(%(today)s, COALESCE(si.due_date, si.posting_date)) BETWEEN 1 AND 30
-		           THEN si.outstanding_amount ELSE 0 END) AS d1_30,
-		  SUM(CASE WHEN DATEDIFF(%(today)s, COALESCE(si.due_date, si.posting_date)) BETWEEN 31 AND 60
-		           THEN si.outstanding_amount ELSE 0 END) AS d31_60,
-		  SUM(CASE WHEN DATEDIFF(%(today)s, COALESCE(si.due_date, si.posting_date)) BETWEEN 61 AND 90
-		           THEN si.outstanding_amount ELSE 0 END) AS d61_90,
-		  SUM(CASE WHEN DATEDIFF(%(today)s, COALESCE(si.due_date, si.posting_date)) > 90
-		           THEN si.outstanding_amount ELSE 0 END) AS d90p,
-		  SUM(si.outstanding_amount) AS total
-		FROM `tabSales Invoice` si
-		WHERE si.docstatus = 1
-		  AND si.outstanding_amount > 0
-		""",
-		{"today": today},
-		as_dict=True,
-	)[0]
-	total_debt = flt(row.total)
+	"""Công nợ + tuổi nợ TOÀN BỘ khách (aging()) + dso."""
+	out = aging(channel_debt(debtors(), today))
 	# DSO = nợ / doanh số 12 tháng × 365 (doanh số loại opening).
 	rev12, days = (so.revenue_12m(_revenue_window, today) if so
 		else (_revenue_window(add_months(getdate(today), -12), today), 365))
-	dso = round(total_debt / rev12 * days, 1) if rev12 else None
-	return {
-		"current": flt(row.current_amt),
-		"d1_30": flt(row.d1_30),
-		"d31_60": flt(row.d31_60),
-		"d61_90": flt(row.d61_90),
-		"d90p": flt(row.d90p),
-		"total": total_debt,
-		"dso": dso,
-	}
+	return {**out, "dso": round(out["total"] / rev12 * days, 1) if rev12 else None}
 
 
 def _revenue_window(start, end) -> float:

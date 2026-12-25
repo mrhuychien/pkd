@@ -232,6 +232,16 @@ def growth_pct(cur, prev, digits: int = 1):
 	return round((flt(cur) - p) / p * 100, digits)
 
 
+def vnd(v) -> str:
+	"""6126840 → "6.126.840 ₫", như formatCurrency của giao diện."""
+	return f"{flt(v):,.0f}".replace(",", ".") + " ₫"
+
+
+def days_text(v) -> str:
+	"""13.7 → "~14 ngày"; 0.3 (chuỗi có vài đơn mỗi ngày) → "dưới 1 ngày"."""
+	return "dưới 1 ngày" if 0 < v < 0.5 else f"~{round(v)} ngày"
+
+
 def pace_pct(period: dict):
 	"""Nhịp kỳ vọng = days_passed/days_total × 100."""
 	return pct(period["days_passed"], period["days_total"])

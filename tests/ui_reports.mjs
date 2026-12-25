@@ -15,12 +15,12 @@ import { J, sq, cho, so, tien, tang, cap, doan, chu, bieuDo, dauVet, chay } from
 
 const NHOM = process.argv.slice(2), HOM_NAY = '2026-12-24', NGAY_KHAC = { '2026-06-10': moiChuyen, '2027-03-15': quaTet };
 const MAN = { tongquan, theongay, tet, chitieu }, HASH = { tongquan: '#/', theongay: '#/theongay', tet: '#/tet', chitieu: '#/chitieu' };
-let T, trang, dongHo = HOM_NAY;   // sân thử, trang đang mở, "hôm nay" của trình duyệt (theo máy chủ đang thử)
+let T, trang;   // sân thử, trang đang mở
 /** Ca phải gặp thật ít nhất một lần: chữ chờ tính từ phản hồi, nên dữ liệu thử thiếu ca nào thì phép kiểm đạt mà chẳng thử gì. */
 const CA = {}, ca = (o) => Object.entries(o).forEach(([k, v]) => { CA[k] ||= !!v; });
 
 // ─── Bộ định dạng ────────────────────────────────────────────────────────────
-const pt = (v, le = 1) => (v == null ? '—' : `${v.toFixed(le)}%`), dem = (v) => (v == null ? '—' : so(v)), trieu = (v) => so((v || 0) / 1e6);
+const pt = (v, le = 1) => (v == null ? '—' : `${v.toFixed(le)}%`), dem = (v) => (v == null ? '—' : so(v)), trieu = (v) => so((v || 0) / 1e6), ngay = (v) => v.split('-').reverse().join('/');
 const tangSan = (v) => (v == null ? '—' : `${v >= 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%`);   // phần trăm máy chủ đã tính sẵn
 const uoc = (v, e) => `${e ? '≈ ' : ''}${tien(v)}`, bo = (...l) => l.filter(Boolean);
 /** Ô tăng trưởng: phần trăm + cặp số; khách / mã chưa nối mà kỳ này đã sang ERPNext (chuaRo): không phần trăm, số 0 là chưa biết. */
@@ -112,17 +112,17 @@ async function kiemBaoCao(p, nhan) {
     T.check(`${nhan}: nói vì sao không đếm được khách; số cũ không rõ tỉnh không bị coi là lỗi nhập`,
         (await chu(p, '#kd-bc-prov')).includes('Số khách chỉ đếm được khi cả năm nằm trên ERPNext.') === boDem
         && gc.includes(lac ? `${tien(lac.net)} của hệ thống cũ không ghi tỉnh.` : 'tô cùng màu).') && /⚠/.test(gc) === v.unmatched.length > (lac ? 1 : 0), gc);
-    const M = (r, x) => (!x && ho(d).includes(r.key) ? null : Math.round((x || 0) / 1e6)), nam = (l) => l.map((r) => M(r, r.gross + r.returns));
-    const bd = async (id) => (await bieuDo(p, id))?.sets.map((s) => s.data) ?? null, hut = (l) => l.indexOf(null);   // luỹ kế: gặp tháng thiếu số thì dừng hẳn
-    const congDon = (l) => l.map((_, i) => (hut(l) >= 0 && hut(l) <= i ? null : l.slice(0, i + 1).reduce((a, b) => a + b, 0))), [lkNay, lkTruoc] = [d.months, d.prev.months].map((l) => congDon(nam(l)));
+    const trong = (r, x) => !x && (ho(d).includes(r.key) || r.key > d.asof.slice(0, 7)), M = (r, x) => (trong(r, x) ? null : Math.round((x || 0) / 1e6)), nam = (l) => l.map((r) => M(r, r.gross + r.returns));
+    const bd = async (id) => (await bieuDo(p, id))?.sets.map((s) => s.data) ?? null;   // luỹ kế: gặp tháng thiếu số hay chưa tới thì dừng hẳn; cộng số đồng rồi mới làm tròn
+    const congDon = (l) => l.map((r, i) => (nam(l).slice(0, i + 1).includes(null) ? null : M(r, l.slice(0, i + 1).reduce((a, x) => a + x.gross + x.returns, 0)))), [lkNay, lkTruoc] = [d.months, d.prev.months].map(congDon);
     ca({ 'luỹ kế: năm trước thiếu số từ tháng đầu': lkNay[0] !== null && lkTruoc[0] === null, 'luỹ kế: năm nay thiếu số từ tháng đầu': lkNay[0] === null });
     T.same(`${nhan}: biểu đồ tháng và luỹ kế, tháng thiếu số để trống`, [await bd('kd-bc-inout'), await bd('kd-bc-cum')],
         [[d.months.map((r) => M(r, r.gross)), d.months.map((r) => M(r, r.returns)), nam(d.prev.months)], lkNay[0] === null ? null : lkTruoc[0] === null ? [lkNay] : [lkNay, lkTruoc]]);
     T.same(`${nhan}: câu dưới biểu đồ luỹ kế`, await cacChu(p, `${await the(p, 'Luỹ kế thực bán')} .kd-text-muted`), [lkNay[0] === null ? `Chưa tính được luỹ kế của năm này: thiếu số ${dsThang(ho(d, 'cur'))}.`
-        : lkTruoc[0] === null ? `Không vẽ năm trước: thiếu số ${dsThang(ho(d, 'prev'))}.` : `So theo THỨ TỰ tháng trong năm tài chính (T1 của FY này ↔ T1 của FY trước) — khoảng cách 2 đường là mức tăng/giảm tích luỹ.${ho(d).length ? ' Năm có tháng thiếu số thì đường luỹ kế dừng trước tháng đó.' : ''}`]);
+        : lkTruoc[0] === null ? `Không vẽ năm trước: thiếu số ${dsThang(ho(d, 'prev'))}.` : `So theo thứ tự tháng trong năm tài chính: tháng đầu năm này với tháng đầu năm trước. Khoảng cách 2 đường là mức tăng/giảm tích luỹ.${ho(d).length ? ' Năm có tháng thiếu số thì đường luỹ kế dừng trước tháng đó.' : ''}`]);
     const h = v.history, tronCu = h.cur && v.period.end.slice(0, 7) <= h.cutover;
     ca({ 'bản đồ: năm trọn ở hệ thống cũ': tronCu, 'bản đồ: năm ở cả hai hệ thống': h.cur && !tronCu, 'bản đồ: năm chỉ có hoá đơn trên ERPNext': !h.cur });
-    T.check(`${nhan}: nguồn tỉnh của bản đồ`, gc.startsWith(`Nguồn tỉnh: ${tronCu ? 'tỉnh ghi ở khách trong hệ thống cũ' : `cột ${v.source} trên hoá đơn${h.cur ? '; phần của hệ thống cũ theo tỉnh ghi ở khách' : ''}`} · doanh số chưa VAT`), gc);
+    T.check(`${nhan}: nguồn tỉnh của bản đồ`, gc.startsWith(`Nguồn tỉnh: ${tronCu ? 'tỉnh ghi ở khách trong hệ thống cũ' : `${v.source === 'customer' ? 'tỉnh trong hồ sơ khách (hoá đơn trên ERPNext chưa có cột tỉnh)' : 'cột tỉnh trên hoá đơn'}${h.cur ? '; phần của hệ thống cũ theo tỉnh ghi ở khách' : ''}`} · doanh số chưa VAT`), gc);
     T.same(`${nhan}: tên mã trên hai biểu đồ, đơn vị số lượng`, [(await bieuDo(p, 'kd-bc-topsp')).labels.map(sq), (await bieuDo(p, 'kd-bc-spqty')).labels.map(sq),
         !!await the(p, `10 SP bán số lượng nhiều nhất${d.qty_unit ? ` (${d.qty_unit})` : ''}`)], [d.top_products_revenue.map(tenHang), d.top_products_qty.map(tenHang), true]);
     T.same(`${nhan}: một dòng nguồn số ở cuối`, [await cacChu(p, `${B} > .kd-old-note`), await cacChu(p, `${B} > :last-child`)], [nguon(d), nguon(d)]);
@@ -269,9 +269,12 @@ async function kiemTetBan(p, nhan) {
     ca({ 'Tết: mã chỉ có ở hệ thống cũ': ban.slice(0, 10).some(cu) && nhieu.some(cu) });
     T.same(`${nhan}: 10 mã hàng, mã của hệ thống cũ gọi bằng tên`, [await cacChu(p, `${await the(p, '10 sản phẩm Tết doanh thu lớn nhất')} .kd-donut-name`), await p.evaluate(() => window.Chart.getChart('kd-tb-qty')?.data.labels || [])],
         [[...ban.slice(0, 10).map((r) => (cu(r) ? sq(r.item_name) + NHAN : `${sq(r.item_code)} ${sq(r.item_name)}`)), ...(ban.length > 10 ? [`Còn lại (${so(ban.length - 10)} mã)`] : [])], nhieu.map(tenHang)]);
-    T.same(`${nhan}: câu báo mùa trước thiếu số`, await cacChu(p, `${B} .kd-tet-note`), d.prev && d.prev.coverage !== 'full' ? [`ℹ️ ${thieu.length
-        ? `Mùa Tết ${d.prev.tet_year} thiếu số ${dsThang(thieu)} (không hệ thống nào có đủ)` : `Hệ thống chưa có đủ dữ liệu mùa Tết ${d.prev.tet_year}`
-        }, nên các cột "Năm trước" chưa dùng để so sánh được và cột "% đạt mục tiêu" để trống.`] : []);
+    const chuaBan = !d.totals.gross && !d.totals.returns && !ho(d, 'cur').length;
+    T.same(`${nhan}: câu báo chưa bán hàng Tết, mùa trước thiếu số`, await cacChu(p, `${B} .kd-tet-note`), bo(
+        chuaBan && `ℹ️ Chưa có hoá đơn hàng Tết nào${d.channel ? ' của kênh đã chọn' : ''} trong năm tài chính ${d.period.fiscal_year} (${ngay(d.period.start)} → ${ngay(d.period.end)}).${
+            d.prev && d.prev.coverage !== 'none' ? ` Xem mùa Tết ${d.prev.tet_year}` : ''}`,
+        d.prev && d.prev.coverage !== 'full' && `ℹ️ ${thieu.length ? `Mùa Tết ${d.prev.tet_year} thiếu số ${dsThang(thieu)} (không hệ thống nào có đủ)` : `Hệ thống chưa có đủ dữ liệu mùa Tết ${d.prev.tet_year}`
+            }, nên các cột "Năm trước" chưa dùng để so sánh được và cột "% đạt mục tiêu" để trống.`));
     const tronCu = d.period.end.slice(0, 7) <= h.cutover;   // cả năm đang xem ở hệ thống cũ: khách chưa nối cũng có % đạt
     ca({ 'Tết: năm trọn ở hệ thống cũ, khách chưa nối có % đạt': tronCu && d.customer_tables.some((c) => c.rows.some((r) => cu(r) && r.attain_pct != null)) });
     T.same(`${nhan}: nguồn số`, await cacChu(p, `${B} .kd-old-note`), nguon(d, !coCu ? '' : tronCu ? 'Nhãn “hệ thống cũ”: khách chưa nối với khách trên ERPNext.'
@@ -289,7 +292,7 @@ async function kiemNhipTet(p, nhan) {
         ? [`🕰 Mùa ${muaCu.join(', ')} nằm ở hệ thống cũ, chỉ có số theo tháng: mỗi chấm trên biểu đồ là số ước luỹ kế đến cuối tháng hoặc đến mùng 1.`] : [], false]);
     const sb = d.sold_before_window;
     T.same(`${nhan}: báo hàng đã bán trước cửa sổ, số ước có dấu ≈`, ghi.filter((x) => x.startsWith('⚠️ Đã bán')).map((x) => x.split(' — TRƯỚC')[0]), sb ? [`⚠️ Đã bán ${
-        uoc(sb.amount, sb.estimated)} ${sb.scope === 'item_group' ? `nhóm ${d.item_group}` : `hàng Tết (${sb.groups.join(', ')})`} từ ${sb.first_date.split('-').reverse().join('/')}`] : []);
+        uoc(sb.amount, sb.estimated)} ${sb.scope === 'item_group' ? `nhóm ${d.item_group}` : `hàng Tết (${sb.groups.join(', ')})`} từ ${ngay(sb.first_date)}`] : []);
     T.same(`${nhan}: luỹ kế, ước cả mùa, NPP đã lên đơn`, (await cacChu(p, `${B} .kd-kpi-card > :not(.kd-kpi-label)`)).slice(2), [uoc(c.cum_current, c.cur_estimated),
         khong ? `mùa Tết ${c.prev_year} chưa có dữ liệu để so` : som ? 'chưa tới mốc để so với mùa trước' : c.cum_prev_same_offset == null ? 'mùa trước chưa bán tới mốc này'
             : !(c.cur_estimated || c.prev_estimated) ? `${pt(c.vs_prev_pct, 0)} so cùng mốc mùa trước` : `cùng mốc mùa trước ${uoc(c.cum_prev_same_offset, c.prev_estimated)}${c.prev_coverage === 'partial' ? ' (mùa trước thiếu số đầu cửa sổ)' : ''}`,
@@ -338,11 +341,12 @@ async function tet(m) {
 // ─── Chỉ tiêu ────────────────────────────────────────────────────────────────
 async function kiemChiTieu(p, nhan) {
     const d = p.nhan.get_target_attainment, nam = d.nam, g = ho(d), chua = d.matrix.some((r) => r.ly == null);
-    ca({ 'chỉ tiêu: năm trước chưa đủ số cả tháng': chua, 'chỉ tiêu: tháng thiếu số': g.length, 'chỉ tiêu: ô đã nhập': d.matrix.some((r) => r.target != null), 'chỉ tiêu: ô chưa nhập': d.matrix.some((r) => r.target == null) });
+    const sau = (r) => r.pace_pct === 0 && !r.actual;   // tháng chưa tới
+    ca({ 'chỉ tiêu: tháng chưa tới đã nhập': d.matrix.some((r) => r.target != null && sau(r)), 'chỉ tiêu: năm trước chưa đủ số cả tháng': chua, 'chỉ tiêu: tháng thiếu số': g.length, 'chỉ tiêu: ô đã nhập': d.matrix.some((r) => r.target != null), 'chỉ tiêu: ô chưa nhập': d.matrix.some((r) => r.target == null) });
     T.same(`${nhan}: 36 ô, thực bán cả tháng đó của năm trước`, await p.$$eval('.kd-matrix-cell', (l) => l.map((e) => `${e.dataset.thang} ${e.dataset.kenh} ${e.innerText.replace(/\s+/g, ' ').trim()}`)),
         Array.from({ length: 12 }, (_, i) => i + 1).flatMap((t) => ['npp', 'mt', 'dulich'].map((k) => {
             const r = d.matrix.find((x) => x.thang === t && x.kenh === k), trong = g.includes(`${nam}-${String(t).padStart(2, '0')}`);
-            return `${t} ${k} ${r.target == null ? '+ nhập' : `${tien(r.target)} TH ${trong ? '—' : tien(r.actual)} ${trong ? '—' : pt(r.attainment_pct, 0)}`}${r.ly == null ? '' : ` T${t}/${nam - 1}: ${tien(r.ly)}`}`;
+            return `${t} ${k} ${r.target == null ? '+ nhập' : `${tien(r.target)} TH ${trong || sau(r) ? '—' : tien(r.actual)} ${sau(r) ? 'chưa tới' : trong ? '—' : pt(r.attainment_pct, 0)}`}${r.ly == null ? '' : ` T${t}/${nam - 1}: ${tien(r.ly)}`}`;
         })));
     T.same(`${nhan}: nguồn số, nghĩa của dòng nhỏ`, await cacChu(p, '#kd-tg-grid .kd-old-note'), nguon(d, `Dòng nhỏ trong mỗi ô: thực bán cả tháng đó của năm trước${
         chua ? ', để trống khi tháng đó chưa xong hoặc không hệ thống nào có đủ số' : ''}.`));
@@ -390,12 +394,12 @@ async function moiChuyen(m) {
     let p = await moMan(m, 'tongquan');
     T.check('mới chuyển: đúng ca cần thử', p.nhan.get_governance.history.partial_90 && p.nhan.get_governance.health.back_90 > 0);
     await xem(p, 'Tổng quan, mới chuyển sang ERPNext', kiemBaoCao, kiemNhip, kiemGiamSat);
-    T.same('mới chuyển: máy chủ ghi hàng đợi Thiếu SKU mix chỉ tính hoá đơn', p.nhan.get_action_queues.queues.filter((q) => q.erp_only).map((q) => [q.id, q.erp_only]), [['thieu_sku', 'T4/2026']]);
+    T.same('mới chuyển: máy chủ ghi hàng đợi Mua ít nhóm hàng chỉ tính hoá đơn', p.nhan.get_action_queues.queues.filter((q) => q.erp_only).map((q) => [q.id, q.erp_only]), [['thieu_sku', 'T4/2026']]);
     const giuaThang = (d) => ({ ...d, total: { ...d.total, growth_pct: null, prev_mtd: null }, aging_total: { ...d.aging_total, dso: null } });
     p = await moMan(m, 'tongquan', { dt: true, sua: async (h, a, that) => (h === 'get_overview' ? giuaThang(await that()) : undefined) });
     await kiemNhip(p, 'giữa tháng đầu trên ERPNext');
     p = await moMan(m, 'tet', { dt: true });
-    T.check('Tết: đúng ca chưa vào cửa sổ', p.nhan.get_tet_dashboard.phase === 'before_window');
+    T.check('Tết: đúng ca chưa vào cửa sổ, chưa bán hàng Tết', p.nhan.get_tet_dashboard.phase === 'before_window' && !p.nhan.get_tet_business.totals.gross);
     await xem(p, 'Tết 390, chưa vào cửa sổ', kiemTetBan, kiemNhipTet);
 }
 
@@ -409,21 +413,15 @@ async function quaTet(m) {
 
 await chay({ ten: 'ui_reports', db: process.env.BC_TEST_DB || 'pkd_test_ui_a', cong: (process.env.UI_PORTS || '8203,8204').split(',') }, async (san) => {
     T = san;
-    const moi = T.browser.newContext.bind(T.browser);   // ngày của trình duyệt theo máy chủ: danh sách tháng, năm mặc định, "còn N ngày" lấy giờ máy người xem
-    T.browser.newContext = async (o) => {
-        const ctx = await moi(o);
-        await ctx.clock.setFixedTime(`${dongHo}T10:00:00`);
-        return ctx;
-    };
     if (!NHOM.length) {   // hai "hôm nay" khác chạy trước, ở tiến trình riêng: không lúc nào quá hai máy chủ
         const con = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...Object.keys(NGAY_KHAC)], { encoding: 'utf8' });
         for (const [, dau, chuoi] of con.stdout.matchAll(/^ {2}([✓✗]) (.+)$/gm)) T.check(chuoi, dau === '✓');
         T.check('hai "hôm nay" khác chạy hết', /\d+ đạt, \d+ trượt\s*$/.test(con.stdout), con.stderr);
     }
-    for (const n of NHOM.filter((x) => NGAY_KHAC[x])) { dongHo = n; await NGAY_KHAC[n](await T.mayChu({ ngay: n })); }
+    for (const n of NHOM.filter((x) => NGAY_KHAC[x])) await NGAY_KHAC[n](await T.mayChu({ ngay: n }));
     const man = Object.keys(MAN).filter((x) => !NHOM.length || NHOM.includes(x));
     if (!man.length) return;
-    const bat = await T.mayChu({ ngay: dongHo = HOM_NAY });
+    const bat = await T.mayChu({ ngay: HOM_NAY });
     for (const x of man) await MAN[x](bat);
     T.same('dữ liệu thử có đủ mọi ca cần thử', Object.keys(CA).filter((k) => !CA[k]), []);
     const tat = await T.mayChu({ kieu: 'reports-off', ngay: HOM_NAY });

@@ -1,0 +1,176 @@
+// Số trên các màn của cổng /kd: một khách một số nợ ở mọi màn, phần nào không nằm trong các ô thì nói ra; số tính theo khoảng ngày nào thì ghi
+// khoảng ngày đó; tháng chưa tới để trống; chữ ai đọc cũng hiểu. Trang + view thật, API thật trên MariaDB. Số của máy chủ: test_figures.py.
+//
+//	node tests/ui_figures.mjs [nhóm …]     nhóm = no phu luyke chitieu tet khampha chu; không ghi = tất cả
+//
+// DB = BC_TEST_DB (mặc định pkd_test_ui_figures) + "_<cổng>", bị XOÁ và dựng lại; cổng = UI_PORTS (hai cổng), mặc định 8230,8231.
+import { bieuDo, chay, chu, chuCua, coSieuThi, dongBang, haiSieuThi, J, khoi, oSo, so, sq, tien } from './ui_lib.mjs';
+
+const CONG = (process.env.UI_PORTS || '8230,8231').split(','), CHON = process.argv.slice(2);
+const [A, B, C, D, F] = [...'ABCDF'].map((x) => `NPP Thử Nghiệm ${x}`), E = encodeURIComponent;
+let T, w;
+/** Tuỳ chọn mở trang: sửa phản hồi thật của hàm fn trên đường về. */
+const sua = (fn, f) => ({ chan: async (ten, a, that) => { if (ten !== fn) return undefined; const d = await that(); f(d); return d; } });
+const cot = (rows, ...ten) => rows.map((r) => ten.map((t) => r[t]));
+
+const NHOM = {
+    async no() {
+        // Số dư sổ cái cộng tay từ dữ liệu thử: hoá đơn còn nợ, cộng trừ NO_SO_CAI của seed_ui.py. F đã ngừng; D nay thuộc MT.
+        const NO = { [A]: 657_960, [B]: 7e6, [C]: -9e6, [F]: 7_711_200, [D]: 1_543_860 }, dong_ = (n) => `${so(n)} ₫`, thay = [];
+        for (const k of Object.keys(NO)) {
+            const p = await w.mo(`#/khach/${E(k)}`), q = await w.mo(`#/ql-khach?k=${k === D ? 'mt' : 'npp'}&c=${E(k)}`);
+            thay.push([k, (await oSo(p, 'Công nợ'))[0], (await oSo(q, 'Tổng công nợ'))[0]]);
+            await p.context().close(); await q.context().close();
+        }
+        T.same('trang Khách = Chi tiết khách = số dư sổ cái', thay, Object.entries(NO).map(([k, v]) => [k, tien(v), tien(v)]));
+
+        const npp = await w.mo('#/npp'), ov = await w.mo('#/ql-ov?k=npp'), no = await w.mo('#/ql-debt?k=npp'), mt = await w.mo('#/mt'), ovMt = await w.mo('#/ql-ov?k=mt'), chung = await w.mo('#/');
+        const bangNo = khoi(npp, 'Công nợ theo tuổi nợ'), dongNpp = await dongBang(bangNo);
+        const bangOv = Object.fromEntries(cot(await dongBang(ov.locator('#kd-ql-table')), 'NPP', 'Công nợ'));
+        T.same('bảng NPP nợ nhiều nhất: đúng số; quá hạn bao lâu; nợ bút toán thì không rõ', [F, B, A].map((k) => dongNpp.find((r) => r['Khách'] === k)).map((r) => [r?.['Nợ'], r?.['Nợ lâu nhất']]),
+            [[tien(NO[F]), 'quá hạn 119 ngày'], [tien(NO[B]), 'không rõ'], [tien(NO[A]), 'quá hạn 38 ngày']]);
+        T.same('danh sách NPP: cùng số đó; khách đã ngừng không có trong danh sách', [A, B, C, F].map((k) => bangOv[`${k} ${k}`]), [dong_(NO[A]), dong_(NO[B]), dong_(NO[C]), undefined]);
+        const dsMt = (await dongBang(ovMt.locator('#kd-ql-table'))).map((r) => [r['Chuỗi'], tien(r['Công nợ'].replace(/[^\d-]/g, ''))]), chuoi = (await dongBang(khoi(mt, 'Chuỗi siêu thị'))).map((r) => [r['Chuỗi'].replace(' 👤', ''), r['Nợ']]);
+        T.same('bảng chuỗi MT: nợ từng chuỗi như ở danh sách chuỗi, đã trừ tiền trả chưa gắn hoá đơn', [chuoi.length > 2, chuoi.filter(([ten, no_]) => !dsMt.some(([x, v]) => x.startsWith(ten) && v === no_)),
+            Object.fromEntries(chuoi)['Siêu thị thử 02']], [true, [], '3,0 tr']);
+        await T.chonO(chung, '#kd-gov-channel', 'npp');
+        const tong = [(await oSo(npp, 'Tổng nợ NPP'))[0], (await oSo(ov, 'Tổng công nợ'))[0], (await oSo(no, 'Tổng công nợ'))[0], /Tổng công nợ\s*([\d.,]+ (?:tr|tỷ))/.exec(await chu(chung, '#kd-gov-body'))?.[1]];
+        T.same('tổng nợ kênh NPP: Kênh NPP = Tổng quan kênh = Công nợ = Giám sát', tong, Array(4).fill('25 tr'));
+        T.same('tổng quan kênh: nói rõ phần của khách đã ngừng', (await oSo(ov, 'Tổng công nợ')).at(-1), 'Gồm 7,7 tr của 1 NPP đã ngừng');
+        T.same('bảng nợ quá hạn: khách đã ngừng có nhãn', (await dongBang(khoi(no, 'nợ quá hạn'))).filter((r) => /đã ngừng/.test(r.NPP)).map((r) => [r.NPP, r['Nợ quá hạn']]), [[`${F} đã ngừng`, dong_(NO[F])]]);
+
+        const CAU = ['Còn 7,0 tr nợ không ứng với hoá đơn nào nên không biết tuổi nợ', 'Tổng nợ đã trừ 9,0 tr khách trả trước.'];
+        T.same('tuổi nợ của kênh: phần không nằm trong các ô thì nói ra', [(await chuCua(bangNo.locator('p'))), await chuCua(no.locator('#kd-view p', { hasText: 'nợ không ứng' }))],
+            [[`${CAU[0]}. ${CAU[1]}`], [`${CAU[0]}, được tính vào nợ quá hạn. ${CAU[1]}`]]);
+        const rong = await npp.$$eval('.kd-aging-bar span', (l) => l.map((e) => parseFloat(e.style.width)));
+        T.check('thanh tuổi nợ: các phần lấp đầy thanh', Math.abs(rong.reduce((s, v) => s + v, 0) - 100) < 0.5, rong);
+        for (const [p, ten] of [[npp, 'Kênh NPP'], [ov, 'Tổng quan kênh'], [no, 'Công nợ'], [mt, 'Kênh MT'], [ovMt, 'Tổng quan kênh MT'], [chung, 'Tổng quan']]) { await T.sach(p, `${ten}, có nợ bút toán và khách trả trước`); await p.context().close(); }
+
+        const du = await w.mo('#/ql-debt?k=dulich');
+        T.check('kênh không có nợ bút toán, không ai trả trước: không câu thừa', !/không ứng với|trả trước/.test(await chu(du, '#kd-view')));
+        await du.context().close();
+        const TRA = 'Có 3,0 tr khách đã trả (tiền hoặc hàng trả lại) chưa gắn vào hoá đơn nào, nên các hoá đơn cộng lại lớn hơn tổng công nợ.';
+        for (const dt of [false, true]) {
+            const a = await w.mo(`#/khach/${E(A)}`, { dt }), qa = await w.mo(`#/ql-khach?k=npp&c=${E(A)}`, { dt }), c = await w.mo(`#/khach/${E(C)}`, { dt }), qc = await w.mo(`#/ql-khach?k=npp&c=${E(C)}`, { dt }), qb = await w.mo(`#/ql-khach?k=npp&c=${E(B)}`, { dt });
+            const o = dt ? 390 : 1280, doO = (p, ten) => p.locator('#kd-view .kd-kpi-card', { hasText: ten }).first().locator('.kd-kpi-value.danger').count();
+            T.same(`${o}: tiền trả chưa gắn hoá đơn: hai trang nói cùng một câu dưới danh sách hoá đơn`, [await chuCua(khoi(a, '20 hoá đơn gần nhất').locator('p')), await chuCua(khoi(qa, 'Hoá đơn còn nợ').locator('p'))], [[TRA], [TRA]]);
+            T.same(`${o}: khách trả trước: số âm không tô đỏ, nói là trả trước`, [(await oSo(c, 'Công nợ')), await doO(c, 'Công nợ'), (await oSo(qc, 'Tổng công nợ')), await doO(qc, 'Tổng công nợ')],
+                [['-9,0 tr', 'Khách đang trả trước'], 0, ['-9,0 tr', 'Khách đang trả trước · theo sổ cái'], 0]);
+            T.same(`${o}: khách nợ bút toán: nói không biết tuổi nợ, được tính quá hạn`, [await chuCua(khoi(qb, 'Tuổi nợ').locator('p')), (await oSo(qb, 'Nợ quá hạn'))[0]], [[`${CAU[0]}, được tính vào nợ quá hạn.`], '7,0 tr']);
+            for (const [p, ten] of [[a, 'trang Khách A'], [qa, 'Chi tiết A'], [c, 'trang Khách C'], [qc, 'Chi tiết C'], [qb, 'Chi tiết B']]) { await T.sach(p, `${ten} ${o}`); await p.context().close(); }
+        }
+    },
+
+    /** Ba chỗ nói về độ phủ nhóm hàng ra ba số khác nhau vì đếm ba khoảng khác nhau: chỗ nào cũng ghi khoảng của mình. */
+    async phu() {
+        const npp = await w.mo('#/npp'), a = await w.mo(`#/khach/${E(A)}`), q = await w.mo(`#/ql-khach?k=npp&c=${E(A)}`);
+        const nhom = async () => (await khoi(q, 'Độ phủ danh mục').locator('p').first().innerText()).trim();
+        T.same('Kênh NPP: trong 90 ngày', [/^Từ 3 nhóm trong 90 ngày trở lên · \d+ NPP chưa đủ$/.test((await oSo(npp, 'Mua đủ nhóm hàng'))[1]), await khoi(npp, 'Mua chưa đủ 3 nhóm trong 90 ngày').count(),
+            /% có mua trong 90 ngày qua · tháng này: \d+$/.test((await oSo(npp, 'NPP còn mua hàng'))[1])], [true, 1, true]);
+        T.same('trang Khách: trong 12 tháng', await khoi(a, 'Cơ cấu nhóm hàng (đã mua trong 12 tháng)').count(), 1);
+        const mot = [/^\d+\/\d+ nhóm hàng kênh bán 12 tháng qua$/.test((await oSo(q, 'Độ đa dạng'))[1]), await nhom()];
+        await T.chonO(q, '#kd-d-period', '3');
+        T.same('Chi tiết khách: theo kỳ đang chọn, trên số nhóm kênh bán 12 tháng qua', [...mot, await nhom()], [true,
+            'Nhóm hàng đã mua trong 12 tháng, trên số nhóm hàng kênh bán 12 tháng qua.', 'Nhóm hàng đã mua trong 3 tháng, trên số nhóm hàng kênh bán 12 tháng qua.']);
+        for (const p of [npp, a, q]) await p.context().close();
+    },
+
+    /** Kinh doanh chung: năm tài chính T5/2026–T4/2027, hôm nay 24/12/2026. */
+    async luyke() {
+        const p = await w.mo('#/', sua('get_business_report', (d) => { d.months[1].returns = -300_000; })), d = await w.api('pkd.api.report.get_business_report', { fiscal_year: '' });
+        const cum = await bieuDo(p, 'kd-bc-cum'), io = await bieuDo(p, 'kd-bc-inout'), trong = (l) => l.map((v) => (v == null ? 1 : 0)).join(''), DUNG = '000000001111';
+        T.same('luỹ kế, bán ra, trả về: dừng ở tháng này, tháng chưa tới để trống', [cum.sets[0].data, io.sets[0].data, io.sets[1].data].map(trong), [DUNG, DUNG, DUNG]);
+        T.same('đường năm trước đủ 12 tháng', trong(cum.sets[1].data), '0'.repeat(12));
+        T.same('trả về dưới nửa triệu: ghi 0, không ghi "-0"', [Object.is(io.sets[1].data[1], 0), await p.locator('#kd-bc-body .kd-month-tile').evaluateAll((l) => l.filter((e) => /-0$/.test(e.innerText.trim())).length)], [true, 0]);
+        await p.context().close();
+        const q = await w.mo('#/'), luy = await bieuDo(q, 'kd-bc-cum');
+        T.same('điểm cuối của luỹ kế = ô Doanh số thực bán', [luy.sets[0].data[7], await q.locator('#kd-bc-body .kd-stat-tile').nth(2).locator('.kd-stat-value').innerText()], [Math.round(d.totals.net / 1e6), so(d.totals.net / 1e6)]);
+        T.check('tiêu đề khối kênh không đếm sai số kênh', (await chu(q, '#kd-bc-body')).includes('luôn đủ các kênh') && d.channels.length === 5, d.channels.length);
+        await q.context().close();
+    },
+
+    /** Chỉ tiêu: tháng chưa tới chưa có gì để chấm. */
+    async chitieu() {
+        const p = await w.mo('#/chitieu'), mau = (x) => `kd-cell-${x.attainment_pct >= x.pace_pct ? 'green' : x.attainment_pct >= x.pace_pct * 0.8 ? 'amber' : 'red'}`;
+        const o = (t, k) => p.$eval(`.kd-matrix-cell[data-thang="${t}"][data-kenh="${k}"]`, (e) => [...[...e.children].slice(0, 3).map((x) => x.innerText.replace(/\s+/g, ' ').trim()), e.querySelector('.kd-cell-light').className.split(' ')[1]]);
+        const co = (await w.api('pkd.api.targets.get_target_attainment', { nam: 2026 })).matrix.filter((x) => x.target != null), thay = [];
+        for (const x of co) thay.push(await o(x.thang, x.kenh));
+        T.same('tháng đã qua, tháng này: chấm phần trăm như cũ', [thay, co.length], [co.map((x) => [tien(x.target), `TH ${tien(x.actual)}`, `${x.attainment_pct.toFixed(0)}%`, mau(x)]), 6]);
+        await T.chonO(p, '#kd-tg-year', '2027');
+        T.same('tháng chưa tới: "chưa tới", không phải 0% xanh', [await o(1, 'npp'), await o(1, 'mt'), (await o(2, 'mt'))[0]], [['70 tr', 'TH —', 'chưa tới', 'kd-cell-empty'], ['40 tr', 'TH —', 'chưa tới', 'kd-cell-empty'], '+ nhập']);
+        await T.sach(p, 'Chỉ tiêu 2027');
+        await p.context().close();
+    },
+
+    /** Màn Tết đầu năm tài chính: chưa bán hàng Tết, chưa mở cửa sổ mùa. */
+    async tet() {
+        const he = await T.mayChu({ ngay: '2026-06-10' }), NGUOC = /(\d\d)\/(\d\d)\/(\d{4})\D{1,12}(\d\d)\/(\d\d)\/(\d{4})/g;
+        const nguoc = async (p) => [...(await chu(p, '#kd-view')).matchAll(NGUOC)].filter((m) => `${m[3]}${m[2]}${m[1]}` > `${m[6]}${m[5]}${m[4]}`).map((m) => m[0]);
+        for (const dt of [false, true]) {
+            const p = await he.mo('#/tet', { dt }), o = dt ? 390 : 1280;
+            T.same(`${o}: không khoảng ngày nào có ngày đầu sau ngày cuối`, await nguoc(p), []);
+            T.same(`${o}: màn trống thì nói vì sao, có nút xem mùa trước`, [/Chưa có hoá đơn hàng Tết nào trong năm tài chính 2026-2027 \(01\/05\/2026 → 30\/04\/2027\)\. Xem mùa Tết 2026/.test(await chu(p, '#kd-tb-body .kd-tet-note')),
+                (await chu(p, '#kd-tet-body')).includes('Cửa sổ mở ngày 09/09/2026; từ hôm đó bảng này cộng doanh số từng khách')], [true, true]);
+            T.check(`${o}: còn bao nhiêu ngày tới ngày mở cửa sổ`, (await chu(p, '#kd-tet-body')).includes('(còn 91 ngày)'), await chu(p, '#kd-tet-body .kd-tet-note'));
+            await T.sach(p, `Tết 10/06/2026, ${o}`);
+            await T.bam(p, '[data-tet-year]');
+            T.same(`${o}: bấm nút thì cả hai khối sang mùa trước, ô chọn đổi theo`, [await p.$eval('#kd-tet-year', (e) => [e.value, e.selectedOptions[0].text]), (await chu(p, '#kd-tb-body')).startsWith('Hàng Tết trong năm tài chính 2025-2026'),
+                (await chu(p, '#kd-tet-body')).startsWith('Mùa Tết 2026'), await p.locator('[data-tet-year]').count(), await nguoc(p)], [['2026', 'Tết 2026'], true, true, 0, []]);
+            await T.sach(p, `Tết 2026 mở từ nút, ${o}`);
+            await p.context().close();
+        }
+        const p = await w.mo('#/tet');
+        T.same('đang giữa mùa: không câu "chưa có", không nút', [await p.locator('[data-tet-year]').count(), /Chưa có hoá đơn hàng Tết nào|Cửa sổ mở ngày/.test(await chu(p, '#kd-view'))], [0, false]);
+        await p.context().close();
+    },
+
+    /** Khám phá: xem theo chiều nào thì cộng các dòng cũng ra cùng một tổng. */
+    async khampha() {
+        const p = await w.mo('#/khampha'), so_ = (s) => Number(s.replace(/[^\d-]/g, ''));
+        await p.selectOption('#kd-ex-preset', 'custom');
+        await p.fill('#kd-ex-from', '2026-05-01'); await p.fill('#kd-ex-to', '2026-12-24');
+        const tong = {}, dong = {};
+        for (const [chieu, nhan] of [['channel', 'Kênh'], ['customer', 'Khách hàng'], ['item', 'Mặt hàng'], ['item_group', 'Nhóm hàng'], ['month', 'Tháng'], ['territory', 'Tỉnh/Khu vực']]) {
+            await p.selectOption('#kd-ex-dim', chieu); await p.selectOption('#kd-ex-measure', 'boxes');   // thùng: bảng ghi đủ số, không rút gọn
+            await T.bam(p, '#kd-ex-run');
+            const l = await dongBang(p.locator('#kd-ex-result'));
+            dong[chieu] = l.map((r) => r[nhan]); tong[chieu] = l.reduce((s, r) => s + so_(r['Thùng']), 0);
+        }
+        const doi = tong.customer, lech = Object.entries(tong).filter(([, v]) => Math.abs(v - doi) > 15);   // mỗi dòng làm tròn tới 1 thùng
+        T.same('theo Kênh có dòng "Khác"; mọi chiều cộng lại bằng nhau', [dong.channel.includes('Khác'), doi > 1000, lech], [true, true, []]);
+        await T.sach(p, 'Khám phá theo tỉnh');
+        await p.context().close();
+    },
+
+    /** Mọi màn: tiền viết một kiểu, ngày viết một kiểu, không lộ tên cột, chữ lập trình. */
+    async chu() {
+        const MAN = ['/', '/theongay', '/lichsu', '/npp', '/mt', '/dulich', '/trungbay', '/tet', '/chitieu', '/khampha', '/npp-tt', '/them', `/khach/${E(A)}`, `/khach/${E(D)}`, '/ql-ov?k=npp', '/ql-ov?k=mt', '/ql-ov?k=dulich', '/ql-sp?k=npp', '/ql-sp?k=mt',
+            `/ql-khach?k=npp&c=${E(A)}`, `/ql-khach?k=mt&c=${E(D)}`, '/ql-target?k=npp', '/ql-target?k=mt', '/ql-alert?k=npp', '/ql-alert?k=mt', '/ql-debt?k=npp', '/ql-debt?k=mt', '/ql-ds?k=npp'];
+        const LA = [['tiền kiểu "6,126,840đ"', /\d,\d{3}\b/], ['số dính chữ d, đ', /\d(?:đ|d)(?![\p{L}\d])/u], ['ngày kiểu máy', /\b20\d\d-\d\d-\d\d\b/], ['"-0"', /(?<![\d.,-])-0(?![\d.,-])/],
+            ['chữ kỹ thuật', /\b(net_total|is_return|is_opening|docstatus|custom_\w+|roster|snapshot|trailing|coverage|sku mix|sell-(?:in|out)|run-rate|period-aligned|opening|bucket|aging|white space|cross-sell|hygiene|attribution|payment entry|sales invoice|credit limit|territory|action center|drill|fixture|app npp)\b/i],
+            ['viết tắt lạ', /\b(GL|FY|3T|KH thiếu)\b/]];
+        const viec = [...MAN], sai = [];
+        await Promise.all([0, 1, 2].map(async () => {
+            while (viec.length) {
+                const h = viec.shift(), p = await w.mo(`#${h}`, { chan: async (t, a, that) => (await coSieuThi(t, a, that)) ?? haiSieuThi(t, a, that) });
+                if (h === '/mt') await T.bam(p, '.kd-mt-chain');
+                if (h.startsWith('/ql-khach?k=mt')) await T.bam(p, '.kd-ot-drill');
+                if (h.startsWith('/ql-sp')) await T.bam(p, '.kd-sp-cov-drill');
+                const dong = await p.evaluate(() => [document.getElementById('kd-view').innerText, ...[...document.querySelectorAll('#kd-view [title], #kd-view [placeholder], #kd-view option')].map((e) => `${e.title || ''} ${e.placeholder || ''} ${e.matches('option') ? e.textContent : ''}`)].join('\n').split('\n'));
+                for (const [ten, mau] of LA) for (const x of dong) if (mau.test(x)) sai.push(`${decodeURIComponent(h)}: ${ten}: ${sq(x).slice(0, 90)}`);
+                await p.context().close();
+            }
+        }));
+        T.same(`${MAN.length} màn, kể cả bảng siêu thị và bảng mở thêm: chữ và số ai đọc cũng hiểu`, sai, []);
+    },
+};
+
+await chay({ ten: 'ui_figures', db: process.env.BC_TEST_DB || 'pkd_test_ui_figures', cong: CONG }, async (san) => {
+    T = san;
+    w = await T.mayChu({});
+    for (const [ten, viec] of Object.entries(NHOM)) {
+        if (CHON.length && !CHON.includes(ten)) continue;
+        console.log(`\n── ${ten} ──`);
+        await viec();
+    }
+});

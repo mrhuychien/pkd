@@ -1,6 +1,7 @@
 import { html } from '../lib/dom.js';
 import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
+import { daysText } from '../lib/days.js';
 import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
@@ -166,9 +167,9 @@ function renderKpis(d) {
             ${h ? growthSubs(g, h) : `<div class="kd-kpi-sub">${pct(g.growth_pct)} vs kỳ trước · ${pct(g.yoy_pct)} vs năm trước <span class="kd-text-muted">(cùng số ngày)</span></div>`}
         </div>
         <div class="kd-kpi-card">
-            <div class="kd-kpi-label">Run-rate tháng này</div>
+            <div class="kd-kpi-label">Ước cả tháng này</div>
             <div class="kd-kpi-value">${formatVNDShort(t.run_rate || 0)}</div>
-            <div class="kd-kpi-sub">Ước tính cả tháng theo nhịp hiện tại</div>
+            <div class="kd-kpi-sub">Nếu giữ nhịp bán từ đầu tháng tới nay</div>
         </div>
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">Sản lượng</div>
@@ -183,7 +184,8 @@ function renderKpis(d) {
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">Tổng công nợ</div>
             <div class="kd-kpi-value danger">${formatVNDShort(t.debt || 0)}</div>
-            <div class="kd-kpi-sub">DSO ${dsoText(t.dso, h)} · số dư GL</div>
+            <div class="kd-kpi-sub">DSO ${dsoText(t.dso, h)} · theo sổ cái</div>${Math.round(t.closed_debt?.debt || 0) ? `
+            <div class="kd-kpi-sub">Gồm ${formatVNDShort(t.closed_debt.debt)} của ${formatNumber(t.closed_debt.count)} ${noun} đã ngừng</div>` : ''}
         </div>
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">Cần thanh toán</div>
@@ -265,7 +267,7 @@ function renderTable(rows) {
                     <td data-label="Công nợ" class="kd-text-end">${formatCurrency(r.debt)}</td>
                     <td data-label="Cần TT" class="kd-text-end" style="color:${r.required_payment > 0 ? 'var(--kd-warning)' : 'var(--kd-text-3)'};font-weight:700;">${formatCurrency(r.required_payment)}</td>
                     <td data-label="Phân khúc"><span class="kd-badge kd-badge-${SEGMENT_BADGE[r.segment] || 'muted'}">${escapeHtml(r.segment)}</span></td>
-                    <td data-label="Chu kỳ">${r.last_old ? `mua ${escapeHtml(r.last_old)} (hệ thống cũ)` : r.avg_cycle ? r.avg_cycle + 'd' : '—'}${r.days_since != null ? ' · ' + r.days_since + 'd' : ''}${r.overdue_reorder ? ' ⏰' : ''}</td>
+                    <td data-label="Chu kỳ">${r.last_old ? `mua ${escapeHtml(r.last_old)} (hệ thống cũ)` : r.avg_cycle ? daysText(r.avg_cycle) : '—'}${r.days_since != null ? ` · đã ${formatNumber(r.days_since)} ngày` : ''}${r.overdue_reorder ? ' ⏰' : ''}</td>
                     <td><button class="kd-btn-primary kd-ql-view" data-c="${escapeHtml(r.customer)}" type="button" style="padding:6px 12px;font-size:.8rem;">Xem</button></td>
                 </tr>`).join('')}
             </tbody>
