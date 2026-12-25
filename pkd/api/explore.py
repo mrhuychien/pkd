@@ -152,6 +152,14 @@ def _to_csv(rows, dimension, measure, has_compare) -> str:
 
 
 @frappe.whitelist()
+def get_item_groups():
+	"""Tên các nhóm hàng cho ô chọn ở Khám phá, Tết, Chỉ tiêu. Tài khoản cổng chỉ có vai Sales Dashboard, không đọc được danh mục
+	này qua frappe.client."""
+	_guard()
+	return frappe.get_all("Item Group", fields=["name"], order_by="name asc", limit_page_length=0)
+
+
+@frappe.whitelist()
 def get_revenue_breakdown(
 	dimension,
 	date_from,

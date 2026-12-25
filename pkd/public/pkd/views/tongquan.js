@@ -2,7 +2,7 @@ import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
-import { showToast } from '../components/toast.js';
+import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry, CH_COLORS, TOP10 } from '../components/chart.js';
 import { renderGovernance } from '../components/governance.js';
@@ -63,13 +63,15 @@ export async function render({ container }) {
         <div class="kd-kpi-grid" id="kd-ov-kpis">
             ${cardSkeleton()}${cardSkeleton()}${cardSkeleton()}${cardSkeleton()}
         </div>
-        <h3 class="kd-font-bold kd-mt-3">Các kênh (MTD)</h3>
-        <div class="kd-dashboard-grid" id="kd-ov-channels">
-            ${cardSkeleton()}${cardSkeleton()}${cardSkeleton()}
+        <div id="kd-ov-kenh">
+            <h3 class="kd-font-bold kd-mt-3">Các kênh (MTD)</h3>
+            <div class="kd-dashboard-grid" id="kd-ov-channels">
+                ${cardSkeleton()}${cardSkeleton()}${cardSkeleton()}
+            </div>
         </div>
         <h3 class="kd-font-bold kd-mt-3">🔥 Hàng đợi hành động — hôm nay làm gì</h3>
         <div id="kd-ov-queues"><div class="kd-skeleton" style="height:160px;"></div></div>
-        <div class="kd-card kd-mt-3">
+        <div class="kd-card kd-mt-3" id="kd-ov-nhom">
             <h3 class="kd-font-bold">Cơ cấu nhóm hàng (MTD)</h3>
             <div class="kd-chart-wrap"><canvas id="kd-ov-mix"></canvas></div>
         </div>
@@ -94,25 +96,35 @@ export async function render({ container }) {
     loadGovernance();
     loadNppPaymentAlert();  // banner cảnh báo thanh toán NPP (kế toán)
 
-    const here = document.getElementById('kd-ov-kpis');
+    await Promise.all([loadOverview(), loadQueues()]);
+}
+
+async function loadOverview() {
+    const root = document.getElementById('kd-ov-kpis');
+    // Ba khối cùng một lời gọi: hỏng thì khối đầu báo lỗi, hai khối kia ẩn cả tiêu đề, tải lại được thì hiện ra.
+    const others = (on) => ['kd-ov-kenh', 'kd-ov-nhom'].forEach((id) => { document.getElementById(id).hidden = !on; });
     try {
-        const [ov, q] = await Promise.all([
-            api.cached.overview(),
-            api.getActionQueues(),
-        ]);
-        if (!here.isConnected) return;   // đã sang màn khác
+        const ov = await api.cached.overview();
+        if (!root.isConnected) return;   // đã sang màn khác
+        others(true);
         renderTetBanner(ov.tet);
         renderKpis(ov);
         renderChannels(ov);
-        renderQueues(q.queues || []);
         await renderMix(ov.mix_item_group || []);
     } catch (err) {
-        if (!here.isConnected) return;
-        showToast('Lỗi tải tổng quan: ' + err.message, 'error');
-        document.getElementById('kd-ov-kpis').innerHTML =
-            `<div class="kd-empty" style="grid-column:1/-1;"><div class="kd-empty-icon">⚠️</div>
-             <div class="kd-empty-title">Không tải được dữ liệu</div>
-             <div class="kd-text-sm">${escapeHtml(err.message)}</div></div>`;
+        if (!root.isConnected) return;
+        others(false);
+        showError(root, err, loadOverview);
+    }
+}
+
+async function loadQueues() {
+    const root = document.getElementById('kd-ov-queues');
+    try {
+        const { queues } = await api.getActionQueues();
+        if (root.isConnected) renderQueues(queues || []);
+    } catch (err) {
+        showError(root, err, loadQueues, 'Không tải được hàng đợi hành động');
     }
 }
 
@@ -265,7 +277,7 @@ async function loadBusinessReport() {
     try {
         // Bản đồ tỉnh tải SONG SONG; lỗi riêng của nó không đánh sập cả section.
         const provPromise = api.getProvinceSales(fySel.value || null, chSel.value || null)
-            .catch((err) => ({ __err: err.message }));
+            .catch((err) => ({ __err: err }));
         const d = await api.getBusinessReport(fySel.value || null, chSel.value || null);
         if (seq !== _bcSeq) return;   // đã có request mới hơn → bỏ response cũ
         // Đổ options năm TC (1 lần, giữ lựa chọn)
@@ -280,9 +292,7 @@ async function loadBusinessReport() {
         await renderProvinceBlock(prov);
     } catch (err) {
         if (seq !== _bcSeq) return;
-        body.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div>
-            <div class="kd-empty-title">Không tải được báo cáo</div>
-            <div class="kd-text-sm">${escapeHtml(err.message)}</div></div>`;
+        showError(body, err, loadBusinessReport, 'Không tải được báo cáo');
     }
 }
 
@@ -301,9 +311,7 @@ async function loadGovernance() {
         await renderGovernance(body, d, govCharts);
     } catch (err) {
         if (seq !== _govSeq) return;
-        body.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div>
-            <div class="kd-empty-title">Không tải được bộ giám sát</div>
-            <div class="kd-text-sm">${escapeHtml(err.message)}</div></div>`;
+        showError(body, err, loadGovernance, 'Không tải được bộ giám sát');
     }
 }
 
@@ -525,8 +533,8 @@ async function renderProvinceBlock(p) {
     const noteEl = document.getElementById('kd-bc-map-note');
     if (!mapEl || !tblEl) return;
     if (p && p.__err) {
-        mapEl.innerHTML = `<div class="kd-text-muted kd-text-sm">Không tải được doanh số theo tỉnh: ${escapeHtml(p.__err)}</div>`;
         tblEl.innerHTML = '';
+        showError(mapEl, p.__err, loadBusinessReport, 'Không tải được doanh số theo tỉnh');
         return;
     }
     const rows = p.provinces || [];

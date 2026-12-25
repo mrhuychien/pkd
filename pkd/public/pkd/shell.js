@@ -3,6 +3,8 @@ import { showToast } from './components/toast.js';
 import { initSeason, openSeasonPicker } from './components/season-picker.js';
 import { highlightActiveRoute } from './components/bottom-nav.js';
 import { closeModal } from './components/modal.js';
+import { reloadPage, showError } from './components/error-state.js';
+import { call } from './lib/api.js';
 import * as store from './lib/store.js';
 
 // Dấu vết build — đổi mỗi lần sửa shell/routes. Gõ `PKD.build` trong Console
@@ -104,9 +106,8 @@ async function renderRoute(routeKey, ctx) {
     } catch (err) {
         if (my !== _turn) return;
         console.error(err);
-        viewEl.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div>
-            <div class="kd-empty-title">Lỗi tải trang</div>
-            <div class="kd-text-sm">${err.message}</div></div>`;
+        // File của màn tải hỏng thì trình duyệt nhớ luôn lượt hỏng đó: phải tải lại cả trang.
+        showError(viewEl, new Error(`Kiểm tra mạng rồi tải lại trang. Chi tiết: ${err.message}`), reloadPage, 'Không mở được màn này');
     }
 }
 
@@ -183,10 +184,9 @@ router.setBeforeNavigate(({ path }) => {
     btn.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
     document.addEventListener('click', (e) => { if (!menu.hidden && e.target !== btn && !menu.contains(e.target)) menu.hidden = true; });
     menu.querySelector('#kd-acct-logout').addEventListener('click', () => {
-        try {
-            if (window.frappe?.call) { window.frappe.call({ method: 'logout', callback: () => { location.href = '/login'; } }); return; }
-        } catch (e) { /* ignore */ }
-        location.href = '/api/method/logout';
+        // Phiên đã hết (401, 403) cũng là đã đăng xuất; lỗi khác thì phiên còn sống, phải nói ra.
+        call('logout').catch((err) => { if (![401, 403].includes(err.status)) throw err; })
+            .then(() => { location.href = '/login'; }, (err) => showToast(`Chưa đăng xuất được: ${err.message}`, 'error'));
     });
 })();
 

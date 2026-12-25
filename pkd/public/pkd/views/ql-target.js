@@ -4,6 +4,7 @@ import * as api from '../lib/api.js';
 import { readMoney, readPasted } from '../lib/money.js';
 import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
+import { showError } from '../components/error-state.js';
 import { showToast } from '../components/toast.js';
 import { emptyState } from '../components/empty-state.js';
 import { paged } from '../components/data-table.js';
@@ -99,8 +100,8 @@ async function load(months) {
         renderTable(d.rows || []);
     } catch (err) {
         if (!fresh()) return;
-        document.getElementById('kd-tg2-table').innerHTML =
-            `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
+        document.getElementById('kd-tg2-totals').innerHTML = '';
+        showError(document.getElementById('kd-tg2-table'), err, () => load(months));
     }
 }
 

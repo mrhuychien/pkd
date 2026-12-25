@@ -3,6 +3,7 @@ import { formatVNDShort, formatNumber, formatCurrency, escapeHtml } from '../lib
 import * as api from '../lib/api.js';
 import { readMoney } from '../lib/money.js';
 import { banner } from '../components/banner.js';
+import { showError } from '../components/error-state.js';
 import { showToast } from '../components/toast.js';
 import { showModal, closeModal } from '../components/modal.js';
 import { sourceNote } from '../components/old-figures.js';
@@ -10,7 +11,6 @@ import { sourceNote } from '../components/old-figures.js';
 const CH = [['npp', 'NPP'], ['mt', 'MT'], ['dulich', 'Du lịch']];
 let _cells = {};       // (thang|kenh) -> cell (target + items, để sửa)
 let _nam = null;
-let _itemGroups = [];
 let _history = null;   // có số hệ thống cũ → mỗi ô kèm thực bán cả tháng đó năm trước
 let _ly = {};          // (thang|kenh) -> thực bán cả tháng đó năm trước, null = tháng đó chưa xong / không đủ số
 
@@ -41,8 +41,8 @@ export async function render({ container }) {
     `;
 
     document.getElementById('kd-tg-year').addEventListener('change', (e) => { _nam = Number(e.target.value); load(); });
-    try { _itemGroups = (await api.cached.itemGroups()) || []; } catch (e) { _itemGroups = []; }
-    load();
+    api.cached.itemGroups().catch(() => {});   // tải sẵn cho hộp nhập; hỏng thì hộp nhập tự tải lại và báo
+    await load();
 }
 
 async function load() {
@@ -51,7 +51,7 @@ async function load() {
     grid.innerHTML = '<div class="kd-skeleton" style="height:300px;"></div>';
     try {
         const [tg, att] = await Promise.all([api.getTargets(_nam), api.getTargetAttainment(_nam)]);
-        if (nam !== _nam) return;   // đổi năm nhanh → bỏ phản hồi cũ (nhãn "T12/2025" phải đúng năm)
+        if (nam !== _nam || !grid.isConnected) return;   // đổi năm nhanh → bỏ phản hồi cũ (nhãn "T12/2025" phải đúng năm)
         _history = att.history || null;
         _ly = {};
         _cells = {};
@@ -61,7 +61,7 @@ async function load() {
         renderGrid(attMap);
     } catch (err) {
         if (nam !== _nam) return;
-        grid.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div class="kd-empty-title">Lỗi</div><div class="kd-text-sm">${escapeHtml(err.message)}</div></div>`;
+        showError(grid, err, load);
     }
 }
 
@@ -106,8 +106,7 @@ function openEditor(thang, kenh) {
     const ly = _ly[cellKey(thang, kenh)];
     let lyGroups = null;   // {nhóm hàng: thực bán cả tháng đó năm trước}, về sau khi hộp đã mở
 
-    const igOptions = ['<option value="">— nhóm hàng —</option>']
-        .concat(_itemGroups.map((g) => `<option value="${escapeHtml(g.name)}">${escapeHtml(g.name)}</option>`)).join('');
+    let groups = [];       // danh mục nhóm hàng, về sau khi hộp đã mở
 
     const body = html`
         <div class="kd-font-bold kd-mb-2">${label} · Tháng ${thang}/${_nam}</div>
@@ -121,6 +120,7 @@ function openEditor(thang, kenh) {
             <button type="button" id="kd-tg-additem" class="kd-btn-primary" style="padding:4px 10px;"><i class="fas fa-plus"></i></button>
         </div>
         <div id="kd-tg-items" class="kd-mt-2"></div>
+        <div id="kd-tg-nogroups" class="kd-text-sm kd-text-muted"></div>
         <div id="kd-tg-warn" class="kd-text-sm" style="color:var(--kd-danger);font-weight:700;margin-top:6px;"></div>
     `;
     const footer = html`<button type="button" id="kd-tg-save" class="kd-btn-primary kd-w-full"><i class="fas fa-save"></i> Lưu</button>`;
@@ -128,20 +128,18 @@ function openEditor(thang, kenh) {
 
     const totalInput = document.getElementById('kd-tg-total');
     const itemsWrap = document.getElementById('kd-tg-items');
+    const noGroups = document.getElementById('kd-tg-nogroups');
     const warn = document.getElementById('kd-tg-warn');
     const saveBtn = document.getElementById('kd-tg-save');
 
     function renderItems() {
         itemsWrap.innerHTML = items.map((it, i) => `
             <div class="kd-flex kd-items-center" style="gap:6px;margin-bottom:6px;">
-                <select data-i="${i}" class="kd-tg-ig" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--kd-border);">${igOptions}</select>
+                <select data-i="${i}" class="kd-tg-ig" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--kd-border);"></select>
                 <input type="text" inputmode="decimal" autocomplete="off" data-i="${i}" class="kd-tg-amt" value="${escapeHtml(it.text ?? shown(it.chi_tieu))}" placeholder="VND" style="width:120px;padding:8px;border-radius:8px;border:1px solid var(--kd-border);">
                 <button type="button" data-i="${i}" class="kd-tg-del kd-icon-btn" style="color:var(--kd-danger);"><i class="fas fa-trash"></i></button>
             </div>${ly == null ? '' : '<div class="kd-text-sm kd-text-muted kd-old-tg"></div>'}`).join('');
-        items.forEach((it, i) => {
-            const sel = itemsWrap.querySelector(`.kd-tg-ig[data-i="${i}"]`);
-            if (sel) sel.value = it.item_group || '';
-        });
+        fillGroups();
         itemsWrap.querySelectorAll('.kd-tg-ig').forEach((el) => el.addEventListener('change', (e) => { items[Number(e.target.dataset.i)].item_group = e.target.value; showLy(); validate(); }));
         itemsWrap.querySelectorAll('.kd-tg-amt').forEach((el) => onMoney(el, () => { const it = items[Number(el.dataset.i)]; it.text = el.value; it.chi_tieu = readMoney(el.value).value; }));
         itemsWrap.querySelectorAll('.kd-tg-del').forEach((el) => el.addEventListener('click', (e) => { items.splice(Number(e.currentTarget.dataset.i), 1); renderItems(); validate(); }));
@@ -149,7 +147,16 @@ function openEditor(thang, kenh) {
         validate();
     }
 
-    // Chỉ ghi chữ vào các dòng có sẵn: vẽ lại cả danh sách thì ô đang gõ mất con trỏ.
+    // Hai hàm dưới chỉ ghi vào các dòng có sẵn: vẽ lại cả danh sách thì ô đang gõ mất con trỏ.
+    /** Nhóm đã lưu ở dòng nào thì luôn có trong ô chọn, kể cả khi danh mục chưa về. */
+    function fillGroups() {
+        const names = [...new Set([...groups, ...items.map((it) => it.item_group).filter(Boolean)])].map(escapeHtml);
+        itemsWrap.querySelectorAll('.kd-tg-ig').forEach((sel, i) => {
+            sel.innerHTML = `<option value="">— nhóm hàng —</option>${names.map((g) => `<option value="${g}">${g}</option>`).join('')}`;
+            sel.value = items[i].item_group || '';
+        });
+    }
+
     function showLy() {
         itemsWrap.querySelectorAll('.kd-old-tg').forEach((el, i) => {
             const g = items[i].item_group;
@@ -186,6 +193,9 @@ function openEditor(thang, kenh) {
     document.getElementById('kd-tg-additem').addEventListener('click', () => { items.push({ item_group: '', chi_tieu: 0 }); renderItems(); });
     onMoney(totalInput);
     renderItems();
+    api.cached.itemGroups().then((list) => { groups = list.map((g) => g.name); fillGroups(); }, (err) => {
+        noGroups.textContent = `Chưa tải được danh mục nhóm hàng: ${err.message}`;
+    });
     if (ly != null) {
         api.getTargetAttainment(_nam, thang).then((d) => {
             const row = (d.matrix || []).find((m) => m.kenh === kenh);

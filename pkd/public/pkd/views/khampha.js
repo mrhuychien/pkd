@@ -1,7 +1,10 @@
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, escapeHtml, todayISO } from '../lib/format.js';
 import * as api from '../lib/api.js';
+import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
+import { showError } from '../components/error-state.js';
+import { fillItemGroups } from '../components/item-groups.js';
 import { showToast } from '../components/toast.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
@@ -62,13 +65,7 @@ export async function render({ container }) {
         <div class="kd-mt-3" id="kd-ex-result"><div class="kd-text-sm kd-text-muted">Chọn bộ lọc rồi bấm "Chạy".</div></div>
     `;
 
-    // Nạp danh sách nhóm hàng cho filter.
-    try {
-        const igs = await api.cached.itemGroups();
-        const sel = document.getElementById('kd-ex-ig');
-        (igs || []).forEach((g) => { const o = document.createElement('option'); o.value = g.name; o.textContent = g.name; sel.appendChild(o); });
-    } catch (e) { /* im lặng — filter nhóm hàng vẫn dùng "Tất cả" */ }
-
+    fillItemGroups('kd-ex-ig');
     const presetSel = document.getElementById('kd-ex-preset');
     presetSel.addEventListener('change', () => {
         const custom = presetSel.value === 'custom';
@@ -101,14 +98,16 @@ function readFilters() {
 async function runQuery() {
     const f = readFilters();
     if (!f.date_from || !f.date_to) { showToast('Chọn khoảng ngày', 'warning'); return; }
-    const result = document.getElementById('kd-ex-result');
+    const result = document.getElementById('kd-ex-result'), fresh = turn('kd-ex-result');
     result.innerHTML = '<div class="kd-skeleton" style="height:200px;"></div>';
     try {
         const data = await api.getRevenueBreakdown({ ...f, fmt: 'json', limit: 500 });
+        if (!fresh()) return;   // đã bấm Chạy với bộ lọc khác, hay đã sang màn khác
         renderTable(data);
-        await renderChart(data);
+        await renderChart(data, fresh);
     } catch (err) {
-        result.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div class="kd-empty-title">Lỗi</div><div class="kd-text-sm">${escapeHtml(err.message)}</div></div>`;
+        if (!fresh()) return;
+        showError(result, err, runQuery);
         document.getElementById('kd-ex-chart-card').hidden = true;
     }
 }
@@ -148,13 +147,14 @@ function renderTable(data) {
         `<div class="kd-card"><h3 class="kd-font-bold kd-mb-2">Kết quả (${rows.length})</h3>${oldNote(data.meta)}${pagedTable({ columns, rows })}</div>`;
 }
 
-async function renderChart(data) {
+async function renderChart(data, fresh) {
     const rows = (data.rows || []).slice(0, 15);
     const card = document.getElementById('kd-ex-chart-card');
     if (!rows.length) { card.hidden = true; return; }
     card.hidden = false;
     const measure = data.meta?.measure || 'amount';
     const Chart = await loadChartLib();
+    if (!fresh()) return;
     charts.destroy();
     charts.add(new Chart(document.getElementById('kd-ex-chart'), {
         type: 'bar',

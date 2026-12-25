@@ -6,7 +6,7 @@ import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
-import { showToast } from '../components/toast.js';
+import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
 
 // Màu badge theo level trả từ server (semantic — không dùng màu mùa).
@@ -61,9 +61,7 @@ async function load() {
         renderReport(body, d);
     } catch (err) {
         if (seq !== _seq) return;
-        body.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div>
-            <div class="kd-empty-title">Không tải được danh sách</div>
-            <div class="kd-text-sm">${escapeHtml(err.message)}</div></div>`;
+        showError(body, err, load, 'Không tải được danh sách');
     }
 }
 

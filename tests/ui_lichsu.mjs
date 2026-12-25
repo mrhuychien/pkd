@@ -653,7 +653,7 @@ them('Lỗi tải', async (d, tag, errors) => {
     await sangTab(page, 'khach');
     check(`${tag} bảng khách lỗi 417 → báo lỗi ở tab đó`, await bao() === 'Không tải được dữ liệu', await bao());
     const mat = await moTrang(kd, '#/lichsu', { errors, truoc: (p) => p.route(/jsdelivr/, (r) => r.abort()) });
-    await mat.waitForSelector('#kd-ls-year-chart-box .kd-empty-title');
+    await mat.waitForSelector('#kd-ls-year-chart-box .kd-chart-none');
     same(`${tag} mất thư viện biểu đồ → số vẫn đủ`, [...await docCoCau(mat, 'kd-ls-year-chart'), ...await docThe(mat)],
         [...choCoCau(d.o[''], dayKenh(d.o['']), 3), ...choThe(d.o[''])]);
     return [page, mat];

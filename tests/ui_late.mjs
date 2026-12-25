@@ -3,32 +3,16 @@
 //	node tests/ui_late.mjs [chữ …]     chỉ chạy các ca có tên chứa một trong các chữ này
 //
 // Mỗi ca: giữ phản hồi của lượt trước lại, làm lựa chọn sau cùng, đợi màn đúng rồi mới thả. Màn phải y nguyên: giống hệt lúc mở thẳng, không
-// báo "Lỗi tải trang", không số của kênh / khách / kỳ kia. Có ca giữ thư viện biểu đồ (lần tải đầu, mạng chậm) thay vì phản hồi. DB = BC_TEST_DB (mặc định pkd_test_ui_late) + "_<cổng>", bị XOÁ và dựng lại;
+// báo lỗi đè lên, không số của kênh / khách / kỳ kia. Có ca giữ thư viện biểu đồ (lần tải đầu, mạng chậm) thay vì phản hồi. DB = BC_TEST_DB (mặc định pkd_test_ui_late) + "_<cổng>", bị XOÁ và dựng lại;
 // cổng = UI_PORTS, mặc định 8216.
-import { chay, cho, J, sq } from './ui_lib.mjs';
+import { chay, cho, coSieuThi, haiSieuThi, J, man } from './ui_lib.mjs';
 
 const CONG = (process.env.UI_PORTS || '8216').split(','), CHON = process.argv.slice(2);
 const E = encodeURIComponent, A = 'NPP Thử Nghiệm A', C = 'NPP Thử Nghiệm C', B = 'NPP Thử Nghiệm B', D = 'NPP Thử Nghiệm D';
 let T, w;
 
-/** Mọi thứ người dùng thấy: chữ, câu báo nổi, ô chọn, số liệu của từng biểu đồ. */
-const man = (p) => p.evaluate(() => ({
-    chu: document.getElementById('kd-view').innerText + document.getElementById('kd-toast-mount').innerText, chon: [...document.querySelectorAll('#kd-view select')].map((s) => `${s.value} / ${s.options.length}`),
-    ve: [...document.querySelectorAll('#kd-view canvas')].map((c) => { const x = window.Chart?.getChart(c); return x ? [x.data.labels, x.data.datasets.map((d) => d.data)] : null; }),
-})).then((x) => ({ ...x, chu: sq(x.chu) }));
 const toi = (hash) => (p) => p.evaluate((h) => { location.hash = h; }, hash);
 const chon = (sel, v) => (p) => p.selectOption(sel, v);
-/** Kênh MT của dữ liệu thử chưa có địa chỉ giao: sửa phản hồi cho bấm được chuỗi. */
-const coSieuThi = async (ten, a, that) => {
-    if (ten !== 'get_mt_dashboard') return undefined;
-    const d = await that();
-    d.hygiene.addr_ok = true;
-    d.outlets = a.chain ? [{ shipping_address_name: `Điểm giao của ${a.chain}`, trailing_3m: 5e6, mtd: 1e6, last_invoice: '2026-12-01' }] : [];
-    return d;
-};
-/** Chi tiết khách MT: hai siêu thị bịa, tên và biểu đồ khác nhau. */
-const haiSieuThi = async (ten, a, that) => (ten === 'mt_chain_outlets' ? (async (d) => ({ ...d, outlets: ['DC-1', 'DC-2'].map((x) => ({ ...d.no_addr, outlet: x, title: `Siêu thị ${x}` })) }))(await that())
-    : ten === 'mt_outlet_detail' ? { title: `Siêu thị ${a.outlet}`, by_group: [], invoices: [], monthly: [{ month: 'T12/26', qty: 1, revenue: Number(a.outlet.at(-1)) * 1e6 }] } : undefined);
 /** Mỗi khách, mỗi kỳ một siêu thị bịa mang tên khách và kỳ đó: bảng tháng của lượt trước đè lên thì thấy ngay. */
 const sieuThiRieng = async (ten, a, that) => (ten !== 'mt_chain_outlets' ? undefined
     : { ...await that(), outlets: [{ outlet: 'DC', title: `Siêu thị của ${a.customer}, ${a.months} tháng`, revenue: 1e6, monthly: {} }] });
@@ -57,7 +41,7 @@ async function ca({ ten, dau = '#/them', truoc, sau, khoa = ten, loi = false, fi
         if (!giu || (ham && !(r.request().postData() || '').includes(ham))) return r.fallback();
         n++;
         await cua;
-        return loi ? r.fulfill({ status: 417, json: { exception: 'lỗi thử' } }) : r.fallback();
+        return loi ? r.fulfill({ status: 500, json: { exception: 'lỗi thử' } }) : r.fallback();
     });
     await truoc(p);
     for (let i = 0, cu = 0; i < 125 && !(n && n === cu); i++) { cu = n; await cho(40); }   // giữ ĐỦ các lượt gọi của việc trước
@@ -68,7 +52,7 @@ async function ca({ ten, dau = '#/them', truoc, sau, khoa = ten, loi = false, fi
     for (let i = 0; i < 160 && !kip; i++) { kip = J(await man(p)) === J(can); if (!kip) await cho(50); }
     tha();
     await cho(60); await T.yen(p);
-    const cuoi = await man(p), hong = p.loi.filter((x) => !(loi && x.startsWith('417')));
+    const cuoi = await man(p), hong = p.loi.filter((x) => !(loi && x.startsWith('500')));
     T.check(ten, n > 0 && kip && J(cuoi) === J(can) && !hong.length, J({ giu: n, kip, loi: hong.slice(0, 2),
         lech: cuoi.chu !== can.chu ? [cuoi.chu.slice(0, 160), can.chu.slice(0, 160)] : J(cuoi.chon) !== J(can.chon) ? [cuoi.chon, can.chon] : J(cuoi.ve) !== J(can.ve) ? 'biểu đồ' : '' }));
     await p.context().close();
@@ -105,7 +89,7 @@ const CAC_CA = [
     { ten: 'ql-sp: chiều sâu danh mục của kỳ chọn trước', dau: QL('ql-sp'), ham: 'catalog_depth', truoc: chon('#kd-sp-period', '12'), sau: chon('#kd-sp-period', '6') },
     { ten: 'ql-sp: khách chưa mua nhóm chọn trước', dau: QL('ql-sp'), truoc: chon('#kd-sp-ws', 'Hàng Tết'), sau: chon('#kd-sp-ws', 'Hàng truyền thống') },
     { ten: 'ql-sp: khách chưa nhập mã bấm trước', dau: QL('ql-sp'), truoc: bam('.kd-sp-cov-drill', 0), sau: bam('.kd-sp-cov-drill', 1) },
-    { ten: 'tet: rời màn rồi mở lại khi danh sách nhóm hàng chưa về', mo: '#/them', ham: 'get_list', muon: true, truoc: toi('#/tet'), sau: async (p) => { await toi('#/them')(p); await cho(200); await toi('#/tet')(p); } },
+    { ten: 'tet: rời màn rồi mở lại khi danh sách nhóm hàng chưa về', mo: '#/them', ham: 'get_item_groups', muon: true, truoc: toi('#/tet'), sau: async (p) => { await toi('#/them')(p); await cho(200); await toi('#/tet')(p); } },
     chuaCoBieuDo('Giám sát: đổi phạm vi', '#/', '#kd-gov-flow', chon('#kd-gov-channel', 'mt')), chuaCoBieuDo('Kinh doanh chung: đổi kênh', '#/', '#kd-bc-cum', chon('#kd-bc-channel', 'mt')),
     chuaCoBieuDo('Tết: đổi kênh', '#/tet', '#kd-tb-kenh', chon('#kd-tet-channel', 'npp')), chuaCoBieuDo('Tết: đổi mùa', '#/tet', '#kd-tb-kenh', chon('#kd-tet-year', '2026')),
     chuaCoBieuDo('Tết: Làm mới', '#/tet', '#kd-tb-kenh', bam('#kd-tet-run')),

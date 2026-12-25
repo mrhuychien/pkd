@@ -2,6 +2,7 @@ import { html } from '../lib/dom.js';
 import { escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
+import { showError } from '../components/error-state.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
 import { salesMatrixHtml } from '../components/sales-matrix.js';
 
@@ -39,7 +40,8 @@ async function load(body, k, year) {
         if (!picker) body.querySelector('#kd-ds-year')?.addEventListener('change', (e) => load(body, k, e.target.value));
     } catch (err) {
         if (my !== seq) return;
-        fill(`<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`);
+        fill('<div></div>');
+        showError(body.lastElementChild, err, () => load(body, k, year));
     }
 }
 

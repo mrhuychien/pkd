@@ -3,6 +3,7 @@ import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib
 import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
+import { showError } from '../components/error-state.js';
 import { paged } from '../components/data-table.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
@@ -28,6 +29,8 @@ export async function render({ container, query }) {
                 <option value="3" selected>3 tháng</option><option value="6">6 tháng</option><option value="12">12 tháng</option>
             </select>
         </div>
+        <div id="kd-sp-err"></div>
+        <div id="kd-sp-main">
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Top 10 sản phẩm (doanh số)</h3>
             <div class="kd-chart-wrap"><canvas id="kd-sp-top"></canvas></div></div>
         <div class="kd-grid-2 kd-mt-3">
@@ -35,8 +38,8 @@ export async function render({ container, query }) {
                 <div class="kd-flex kd-justify-between kd-items-center">
                     <h3 class="kd-font-bold">📈 Tăng mạnh (top 10)</h3>
                     <div class="kd-flex" style="gap:4px;">
-                        <button type="button" class="kd-sp-upmode" data-mode="abs" style="padding:4px 10px;font-size:.75rem;border:1px solid var(--kd-border);border-radius:8px;background:var(--kd-season-grad);color:#fff;cursor:pointer;">Giá trị</button>
-                        <button type="button" class="kd-sp-upmode" data-mode="pct" style="padding:4px 10px;font-size:.75rem;border:1px solid var(--kd-border);border-radius:8px;background:var(--kd-surface);color:var(--kd-text);cursor:pointer;">%</button>
+                        <button type="button" class="kd-sp-upmode" data-mode="abs" style="padding:4px 10px;font-size:.75rem;border:1px solid var(--kd-border);border-radius:8px;cursor:pointer;">Giá trị</button>
+                        <button type="button" class="kd-sp-upmode" data-mode="pct" style="padding:4px 10px;font-size:.75rem;border:1px solid var(--kd-border);border-radius:8px;cursor:pointer;">%</button>
                     </div>
                 </div>
                 <div id="kd-sp-up" class="kd-mt-2"></div>
@@ -70,6 +73,7 @@ export async function render({ container, query }) {
             </div>
             <div id="kd-sp-ws-list" class="kd-mt-3"></div>
         </div>
+        </div>
     `;
     document.getElementById('kd-sp-period').addEventListener('change', (e) => loadData(parseInt(e.target.value, 10) || 3));
     document.getElementById('kd-sp-ws').addEventListener('change', loadWhiteSpace);
@@ -77,30 +81,35 @@ export async function render({ container, query }) {
     document.getElementById('kd-sp-slowdays').addEventListener('change', loadSlow);
     document.querySelectorAll('.kd-sp-upmode').forEach((b) => b.addEventListener('click', () => {
         _upMode = b.dataset.mode;
-        document.querySelectorAll('.kd-sp-upmode').forEach((x) => {
-            const on = x === b;
-            x.style.background = on ? 'var(--kd-season-grad)' : 'var(--kd-surface)';
-            x.style.color = on ? '#fff' : 'var(--kd-text)';
-        });
+        paintUpMode();
         renderMovers(_movers);
     }));
+    paintUpMode();   // _upMode còn nguyên từ lần xem trước: nút phải khớp với bảng
     await loadData(3);
+}
+
+function paintUpMode() {
+    document.querySelectorAll('.kd-sp-upmode').forEach((b) => {
+        const on = b.dataset.mode === _upMode;
+        b.setAttribute('aria-pressed', on);
+        b.style.background = on ? 'var(--kd-season-grad)' : 'var(--kd-surface)';
+        b.style.color = on ? '#fff' : 'var(--kd-text)';
+    });
 }
 
 async function loadData(months) {
     _months = months;
-    const fresh = turn('kd-sp-groups');
+    const fresh = turn('kd-sp-groups'), box = document.getElementById('kd-sp-err'), main = document.getElementById('kd-sp-main');
     try {
-        const Chart = await loadChartLib();
         const d = await api.mgr.products(_k, months);
         if (!fresh()) return;
+        box.innerHTML = '';
+        main.hidden = false;
         _groups = d.groups || [];
         _h = d.history || null;
         _cmp = (_h && d.compare) || null;
         _mixed = !!_h && (!!_cmp || (d.top || []).some((r) => 'compare' in r));
         renderOldNote();
-        charts.destroy();
-        renderTop(Chart, d.top || []);
         renderMovers(d.movers || {});
         renderCoverage(d.coverage || []);
         renderGroups(_groups);
@@ -111,10 +120,14 @@ async function loadData(months) {
         const sel = document.getElementById('kd-sp-ws');
         sel.innerHTML = _groups.filter((g) => g.buyers !== null).map((g) => `<option value="${escapeHtml(g.item_group)}">${escapeHtml(g.item_group)}</option>`).join('');
         loadWhiteSpace();
+        charts.destroy();
+        const Chart = await loadChartLib();
+        if (fresh()) renderTop(Chart, _top);
     } catch (err) {
         if (!fresh()) return;
-        document.getElementById('kd-sp-groups').innerHTML =
-            `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
+        document.getElementById('kd-sp-old')?.remove();
+        main.hidden = true;   // số của kỳ trước không được nằm dưới tên kỳ mới
+        showError(box, err, () => loadData(months));
     }
 }
 
@@ -205,7 +218,7 @@ async function drillCoverage(code, name) {
             : `<div class="kd-card" style="background:var(--kd-surface-2);"><strong>${escapeHtml(name)}</strong> — ${list.length} ${noun} chưa nhập:
                 <table class="kd-table kd-mt-2"><thead><tr><th>${noun}</th><th class="kd-text-end">DS kỳ</th></tr></thead>
                 <tbody>${list.map((r) => `<tr><td data-label="${noun}">${escapeHtml(r.customer_name)}</td><td data-label="DS" class="kd-text-end">${formatCurrency(r.revenue)}</td></tr>`).join('')}</tbody></table></div>`;
-    } catch (err) { if (fresh()) root.innerHTML = `<div class="kd-text-muted">${escapeHtml(err.message)}</div>`; }
+    } catch (err) { if (fresh()) showError(root, err, () => drillCoverage(code, name)); }
 }
 
 function renderGroups(groups) {
@@ -279,7 +292,7 @@ async function loadSlow() {
             <table class="kd-table"><thead><tr><th>SKU</th><th>Bán cuối</th><th class="kd-text-end">Số ngày</th><th class="kd-text-end">Thùng (12T)</th></tr></thead>
             <tbody>${slice.map((r) => `<tr><td data-label="SKU">${escapeHtml(r.item_name)}</td><td data-label="Bán cuối">${escapeHtml(r.last_sold)}</td><td data-label="Số ngày" class="kd-text-end">${r.days_since}</td><td data-label="Thùng" class="kd-text-end">${formatNumber(r.qty)}</td></tr>`).join('')}</tbody></table>`,
         }) + note;
-    } catch (err) { if (fresh()) root.innerHTML = `<div class="kd-text-muted">${escapeHtml(err.message)}</div>`; }
+    } catch (err) { if (fresh()) showError(root, err, loadSlow); }
 }
 
 async function loadDepth() {
@@ -300,7 +313,7 @@ async function loadDepth() {
             <table class="kd-table kd-mt-2"><thead><tr><th>${noun}</th><th>Tỉnh</th><th class="kd-text-end">Số SKU</th><th class="kd-text-end">Doanh số</th></tr></thead>
             <tbody>${slice.map((r) => `<tr><td data-label="${noun}">${r.thin ? '⚠️ ' : ''}${escapeHtml(r.customer_name)}</td><td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td><td data-label="Số SKU" class="kd-text-end">${r.sku_count}</td><td data-label="Doanh số" class="kd-text-end">${formatCurrency(r.revenue)}</td></tr>`).join('')}</tbody></table>`,
             });
-    } catch (err) { if (fresh()) root.innerHTML = `<div class="kd-text-muted">${escapeHtml(err.message)}</div>`; }
+    } catch (err) { if (fresh()) showError(root, err, loadDepth); }
 }
 
 async function loadWhiteSpace() {
@@ -330,6 +343,6 @@ async function loadWhiteSpace() {
             </table>`,
         });
     } catch (err) {
-        if (fresh()) root.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
+        if (fresh()) showError(root, err, loadWhiteSpace);
     }
 }

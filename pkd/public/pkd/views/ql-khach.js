@@ -3,6 +3,7 @@ import { formatCurrency, formatNumber, formatVNDShort, formatDate, escapeHtml } 
 import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
+import { showError } from '../components/error-state.js';
 import { paged } from '../components/data-table.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
 import { salesMatrixHtml } from '../components/sales-matrix.js';
@@ -51,7 +52,7 @@ export async function render({ container, query }) {
         pick.innerHTML = `<option value="">— Chọn ${noun} —</option>` + (_list || []).map((r) =>
             `<option value="${escapeHtml(r.customer)}">${escapeHtml(r.customer_name)}${r.territory ? ' · ' + escapeHtml(r.territory) : ''}</option>`).join('');
     } catch (err) {
-        if (pick.isConnected) document.getElementById('kd-d-body').innerHTML = errBox(err.message);
+        if (pick.isConnected) showError(document.getElementById('kd-d-body'), err);
         return;
     }
     pick.value = sel;
@@ -70,26 +71,24 @@ function emptyState() {
     document.getElementById('kd-d-body').innerHTML =
         `<div class="kd-empty"><div class="kd-empty-icon">🔍</div><div class="kd-empty-title">Chọn một ${noun} để phân tích</div><div class="kd-text-sm kd-text-muted">Dùng ô chọn phía trên.</div></div>`;
 }
-function errBox(msg) {
-    return `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div>${escapeHtml(msg || 'Lỗi')}</div></div>`;
-}
 
 async function loadDetail(customer) {
     const body = document.getElementById('kd-d-body'), fresh = turn('kd-d-body');
     if (!customer) { emptyState(); return; }
     body.innerHTML = '<div class="kd-skeleton" style="height:320px;"></div>';
     try {
-        const Chart = await loadChartLib();
         const d = await api.mgr.customerDetail(_k, customer, _months);
         if (!fresh()) return;
         charts.destroy();
         renderAll(d);
-        renderTrend(Chart, d.sales.monthly || [], d.history);
         _out = outletLimits(d);
-        renderGroupChart(Chart, d.item_groups.by_group || []);
         if (_k === 'mt') loadChainOutlets(customer);   // MT: chi tiết từng siêu thị của chuỗi
+        const Chart = await loadChartLib();
+        if (!fresh()) return;
+        renderTrend(Chart, d.sales.monthly || [], d.history);
+        renderGroupChart(Chart, d.item_groups.by_group || []);
     } catch (err) {
-        if (fresh()) body.innerHTML = errBox(err.message);
+        if (fresh()) showError(body, err, () => loadDetail(customer));
     }
 }
 
@@ -117,7 +116,7 @@ async function loadChainOutlets(customer) {
         if (!host.isConnected) return;   // đã chọn khách / kỳ khác, hay đã sang màn khác
         renderOutlets(host, customer, d);
     } catch (err) {
-        host.innerHTML = `<div class="kd-card"><div class="kd-text-muted">Không tải được chi tiết siêu thị: ${escapeHtml(err.message)}</div></div>`;
+        showError(host, err, () => loadChainOutlets(customer), 'Không tải được chi tiết siêu thị');
     }
 }
 
@@ -240,7 +239,7 @@ async function drillOutlet(customer, outlet) {
             },
         }));
     } catch (err) {
-        if (fresh()) panel.innerHTML = `<div class="kd-card"><div class="kd-text-muted">${escapeHtml(err.message)}</div></div>`;
+        if (fresh()) showError(panel, err, () => drillOutlet(customer, outlet));
     }
 }
 

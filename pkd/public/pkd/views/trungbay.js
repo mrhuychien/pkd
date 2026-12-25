@@ -2,6 +2,7 @@ import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
+import { showError } from '../components/error-state.js';
 import { emptyState } from '../components/empty-state.js';
 import { pagedTable } from '../components/data-table.js';
 
@@ -18,14 +19,15 @@ export async function render({ container }) {
         ${banner({ title: 'Trưng bày', subtitle: 'Chương trình trưng bày (đọc từ salep)' })}
         <div id="kd-tb-body"><div class="kd-skeleton" style="height:300px;"></div></div>
     `;
+    const body = document.getElementById('kd-tb-body');
     let d;
     try {
         d = await api.getDisplaySummary();
     } catch (err) {
-        document.getElementById('kd-tb-body').innerHTML = emptyState({ icon: '⚠️', title: 'Lỗi tải trưng bày', message: err.message });
+        showError(body, err);
         return;
     }
-    const body = document.getElementById('kd-tb-body');
+    if (!body.isConnected) return;   // đã sang màn khác
     if (!d.available) {
         body.innerHTML = emptyState({ icon: '🧩', title: 'Chưa có dữ liệu trưng bày', message: 'Bench chưa cài app salep hoặc chưa có chương trình.' });
         return;

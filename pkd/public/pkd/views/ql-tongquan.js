@@ -3,6 +3,7 @@ import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib
 import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
+import { showError } from '../components/error-state.js';
 import { paged } from '../components/data-table.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
 import { salesMatrixHtml } from '../components/sales-matrix.js';
@@ -27,7 +28,7 @@ export async function render({ container, query }) {
     container.innerHTML = html`
         ${banner({ title: `Quản lý kênh ${CHANNEL_LABEL[_k]}`, subtitle: `Phân tích doanh số & sức khỏe ${noun} toàn kênh` })}
         ${qlNav('ov', _k)}
-        <div id="kd-ql-risk"></div>
+        <div id="kd-ql-risk" class="kd-ql-dep"></div>
         <div class="kd-flex kd-justify-between kd-items-center">
             <h3 class="kd-font-bold">Tổng quan</h3>
             <select id="kd-ql-period" style="padding:8px 12px;border-radius:10px;border:1px solid var(--kd-border);background:var(--kd-surface);font-weight:600;color:var(--kd-text);">
@@ -40,16 +41,16 @@ export async function render({ container, query }) {
         <div class="kd-kpi-grid" id="kd-ql-kpis">
             ${'<div class="kd-skeleton" style="height:92px;"></div>'.repeat(6)}
         </div>
-        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Xu hướng doanh số &amp; sản lượng</h3>
+        <div class="kd-card kd-mt-3 kd-ql-dep"><h3 class="kd-font-bold">Xu hướng doanh số &amp; sản lượng</h3>
             <div class="kd-chart-wrap"><canvas id="kd-ql-trend"></canvas></div></div>
-        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Cơ cấu nhóm hàng</h3>
+        <div class="kd-card kd-mt-3 kd-ql-dep"><h3 class="kd-font-bold">Cơ cấu nhóm hàng</h3>
             <div class="kd-chart-wrap"><canvas id="kd-ql-group"></canvas></div></div>
-        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Top 10 ${noun} theo doanh số</h3>
+        <div class="kd-card kd-mt-3 kd-ql-dep"><h3 class="kd-font-bold">Top 10 ${noun} theo doanh số</h3>
             <div class="kd-chart-wrap"><canvas id="kd-ql-top"></canvas></div></div>
 
         <div id="kd-ql-matrix" class="kd-mt-3"><div class="kd-skeleton" style="height:240px;"></div></div>
 
-        <div class="kd-grid-2 kd-mt-3">
+        <div class="kd-grid-2 kd-mt-3 kd-ql-dep">
             <div class="kd-card"><h3 class="kd-font-bold">Phân khúc vòng đời ${noun}</h3><div id="kd-ql-seg" class="kd-mt-2"></div></div>
             <div class="kd-card"><h3 class="kd-font-bold">Mức độ tập trung (Pareto)</h3><div id="kd-ql-conc" class="kd-mt-2"></div></div>
         </div>
@@ -57,7 +58,7 @@ export async function render({ container, query }) {
         <h3 class="kd-font-bold kd-mt-3">🩺 Giám sát &amp; sức khoẻ kênh</h3>
         <div id="kd-ql-gov" class="kd-mt-2"><div class="kd-skeleton" style="height:320px;"></div></div>
 
-        <div class="kd-card kd-mt-3">
+        <div class="kd-card kd-mt-3 kd-ql-dep">
             <h3 class="kd-font-bold">Danh sách ${noun}</h3>
             <div class="kd-ql-filters kd-mt-3">
                 <input id="kd-ql-search" class="kd-dh-search" placeholder="Tìm ${noun}...">
@@ -89,7 +90,7 @@ async function loadGovernance() {
         if (document.getElementById('kd-ql-gov') !== body) return;
         await renderGovernance(body, d, govCharts, { source: false });
     } catch (err) {
-        body.innerHTML = `<div class="kd-card"><div class="kd-text-muted">Không tải được bộ giám sát: ${escapeHtml(err.message)}</div></div>`;
+        showError(body, err, loadGovernance, 'Không tải được bộ giám sát');
     }
 }
 
@@ -103,30 +104,32 @@ async function loadMatrix() {
             detailHref: (c) => `#/ql-khach?k=${_k}&c=${encodeURIComponent(c)}`,
         });
     } catch (err) {
-        root.innerHTML = `<div class="kd-card"><div class="kd-text-muted">Không tải được bảng doanh số tháng: ${escapeHtml(err.message)}</div></div>`;
+        showError(root, err, loadMatrix, 'Không tải được bảng doanh số tháng');
     }
 }
 
 async function loadData(months) {
     const fresh = turn('kd-ql-kpis');
+    // Các khối cùng lời gọi này: hỏng thì ẩn hết, số của kỳ trước không được nằm dưới tên kỳ mới.
+    const others = (on) => document.querySelectorAll('.kd-ql-dep').forEach((e) => { e.hidden = !on; });
     try {
-        const Chart = await loadChartLib();
         const data = await api.mgr.overview(_k, months);
         if (!fresh()) return;
+        others(true);
         _rows = data.customers || [];
         _old = !!data.history;
         renderKpis(data);
         renderRisk(data.risk || {}, data.history);
         renderSeg(data.segments || {});
         renderConc(data.concentration || {});
-        charts.destroy();
-        renderCharts(Chart, data);
         applyFilters();
+        charts.destroy();
+        const Chart = await loadChartLib();
+        if (fresh()) renderCharts(Chart, data);
     } catch (err) {
         if (!fresh()) return;
-        document.getElementById('kd-ql-kpis').innerHTML =
-            `<div class="kd-empty" style="grid-column:1/-1;"><div class="kd-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
-        document.getElementById('kd-ql-table').innerHTML = '';
+        others(false);
+        showError(document.getElementById('kd-ql-kpis'), err, () => loadData(months));
     }
 }
 

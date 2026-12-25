@@ -1,7 +1,7 @@
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
-import { showToast } from '../components/toast.js';
+import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
 import { lastYearLine, oldMonthFooter, sourceNote, yearsBlock } from '../components/old-figures.js';
@@ -23,9 +23,8 @@ export async function render({ container, params }) {
         d = await api.getCustomerDetail(customer);
         if (!here.isConnected) return;
     } catch (err) {
-        if (!here.isConnected) return;
-        container.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div class="kd-empty-title">Lỗi</div><div class="kd-text-sm">${escapeHtml(err.message)}</div></div>`;
-        showToast(err.message, 'error'); return;
+        if (here.isConnected) showError(container, err);
+        return;
     }
     renderBody(container, d);
     await renderChart(d.series_12m || []);

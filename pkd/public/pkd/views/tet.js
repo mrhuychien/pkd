@@ -8,6 +8,8 @@ import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
+import { showError } from '../components/error-state.js';
+import { fillItemGroups } from '../components/item-groups.js';
 import { emptyState } from '../components/empty-state.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
@@ -55,15 +57,8 @@ export async function render({ container }) {
         setWindow(Number(b.getAttribute('data-tet-window')));
         load();
     });
-    fillItemGroups();   // không chặn số liệu
+    fillItemGroups('kd-tet-ig');
     await loadAll();
-}
-
-async function fillItemGroups() {
-    let groups = [];
-    const sel = document.getElementById('kd-tet-ig');   // lấy trước khi chờ: rời màn rồi quay lại thì đây là ô cũ, không điền hai lần vào ô mới
-    try { groups = (await api.cached.itemGroups()) || []; } catch { return; }   // thiếu quyền đọc → bỏ bộ lọc
-    groups.forEach((g) => sel?.add(new Option(g.name, g.name)));
 }
 
 function setWindow(n) {
@@ -108,7 +103,7 @@ async function loadBusiness() {
         await renderTetBusiness(body, d, bizCharts);
     } catch (err) {
         if (seq !== _bizSeq) return;
-        body.innerHTML = emptyState({ icon: '⚠️', title: 'Không tải được số liệu kinh doanh Tết', message: err.message });
+        showError(body, err, loadBusiness, 'Không tải được số liệu kinh doanh Tết');
     }
 }
 
@@ -131,7 +126,7 @@ async function load() {
         await renderChart(d);
     } catch (err) {
         if (seq !== _seq) return;
-        body.innerHTML = emptyState({ icon: '⚠️', title: 'Lỗi', message: err.message });
+        showError(body, err, load);
     }
 }
 

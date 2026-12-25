@@ -18,6 +18,7 @@ import { loadChartLib, chartRegistry, CH_COLORS } from '../components/chart.js';
 import { sortTable } from '../components/sort-table.js';
 import { showModal, closeModal, setModalCloseHandler } from '../components/modal.js';
 import { emptyState } from '../components/empty-state.js';
+import { showError } from '../components/error-state.js';
 import { oldTagNote } from '../components/old-figures.js';
 
 const CHANNELS = [['', 'Tất cả'], ['npp', 'NPP'], ['mt', 'MT'], ['dulich', 'Du lịch'], ['showroom', 'Showroom'], ['khac', 'Khác']];
@@ -215,17 +216,7 @@ async function drawYears(root, ov, id, series, live) {
     let picked = full ? ov.years.indexOf(full) : n - 1;
     const paintMix = () => { if (split && mix) mix.innerHTML = mixHtml(ov, series, picked); };
     paintMix();   // chú giải + số có ngay cả khi thư viện biểu đồ chưa về / không về
-    let Chart;
-    try {
-        Chart = await loadChartLib();
-    } catch (e) {
-        const box = root.querySelector(`#${id}-box`);
-        if (live() && box) {
-            box.style.height = 'auto';
-            box.innerHTML = emptyState({ icon: '📉', title: 'Không tải được biểu đồ', message: e.message });
-        }
-        return;
-    }
+    const Chart = await loadChartLib();
     const el = root.querySelector(`#${id}`);
     if (!live() || !el) return;
     const wide = matchMedia(WIDE).matches;
@@ -714,7 +705,7 @@ export async function render({ container, query }) {
     const alive = () => open === opens && body.isConnected;
 
     // Mỗi phản hồi tải một lần cho cả lượt mở màn (đổi tab qua lại không gọi lại); lỗi thì quên để lần bấm sau thử lại. Máy chủ
-    // đọc hỏng số cũ thì trả reason "loi" chứ không báo lỗi (frappe.call của trang web im lặng với lỗi 500) → coi như lỗi.
+    // đọc hỏng số cũ thì trả reason "loi" chứ không báo lỗi → coi như lỗi.
     const cache = new Map();
     const once = (key, run) => {
         if (!cache.has(key)) {
@@ -817,7 +808,8 @@ export async function render({ container, query }) {
             clearTimeout(wait);
             if (live()) {
                 console.warn(err);
-                body.innerHTML = `<div class="kd-card">${emptyState({ icon: '⚠️', title: 'Không tải được dữ liệu', message: err.message })}</div>`;
+                body.innerHTML = '<div class="kd-card"></div>';
+                showError(body.firstElementChild, err, load);
             }
         } finally {
             if (live()) { body.removeAttribute('aria-busy'); body.dataset.view = `${t}|${k}`; }

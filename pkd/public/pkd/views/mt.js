@@ -4,6 +4,7 @@ import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
 import { showToast } from '../components/toast.js';
+import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
 import { customerName, growthCell, monthSpan, oldTagNote, sourceNote } from '../components/old-figures.js';
 
@@ -55,13 +56,14 @@ export async function render({ container }) {
         const a = container.querySelector('#kd-mt-qlk');
         if (a) a.href = `/kd?r=${Date.now()}#/ql-ov?k=mt`;
     }
+    const body = document.getElementById('kd-mt-body');
     try {
-        _data = await api.getMtDashboard();
-        renderBody(_data);
+        const d = await api.getMtDashboard();
+        if (!body.isConnected) return;   // đã sang màn khác
+        _data = d;
+        renderBody(d);
     } catch (err) {
-        document.getElementById('kd-mt-body').innerHTML =
-            `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div class="kd-empty-title">Lỗi</div><div class="kd-text-sm">${escapeHtml(err.message)}</div></div>`;
-        showToast(err.message, 'error');
+        showError(body, err);
     }
 }
 
@@ -142,7 +144,6 @@ async function loadOutlets(customer, name) {
             </div>`;
         panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     } catch (err) {
-        if (!fresh()) return;
-        panel.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div class="kd-text-sm">${escapeHtml(err.message)}</div></div>`;
+        if (fresh()) showError(panel, err, () => loadOutlets(customer, name));
     }
 }

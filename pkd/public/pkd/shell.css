@@ -342,6 +342,14 @@
 }
 .kd-empty-icon { font-size: 3rem; }
 .kd-empty-title { font-size: 1.1rem; font-weight: 700; color: var(--kd-text); }
+/* Khối báo lỗi (components/error-state.js): nằm trong thẻ hay trong lưới ô số đều chiếm trọn bề ngang. */
+.kd-error { grid-column: 1 / -1; padding: 1.5rem 1rem; color: var(--kd-text-2); overflow-wrap: anywhere; }
+.kd-error .kd-empty-icon { font-size: 2rem; }
+.kd-retry { min-height: 44px; padding: 0 1.5rem; margin-top: .25rem; border: 1px solid var(--kd-border); border-radius: var(--kd-radius-md);
+    background: var(--kd-surface-2); color: var(--kd-text); font-weight: 700; cursor: pointer; }
+.kd-retry:focus-visible { outline: 2px solid var(--kd-primary); outline-offset: 2px; }
+.kd-chart-none { display: grid; place-items: center; height: 100%; margin: 0; text-align: center; font-size: .85rem; color: var(--kd-text-2); }
+:has(> .kd-chart-none) { height: auto !important; min-height: 80px; }   /* thắng cả height ghi ngay trong thẻ của màn Lịch sử bán hàng */
 
 /* ─── View banner (Phase 3 component) ─── */
 .kd-view-banner {

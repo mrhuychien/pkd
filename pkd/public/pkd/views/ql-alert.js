@@ -3,6 +3,7 @@ import { formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
+import { showError } from '../components/error-state.js';
 import { paged } from '../components/data-table.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
 
@@ -34,9 +35,7 @@ export async function render({ container, query }) {
         if (!fresh()) return;
         renderRows(d.rows || [], d.history?.stopped || 0);
     } catch (err) {
-        if (!fresh()) return;
-        document.getElementById('kd-ac-body').innerHTML =
-            `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div>${escapeHtml(err.message)}</div></div>`;
+        if (fresh()) showError(document.getElementById('kd-ac-body'), err);
     }
 }
 

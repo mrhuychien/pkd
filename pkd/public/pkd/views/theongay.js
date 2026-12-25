@@ -6,6 +6,7 @@ import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
+import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry, CH_COLORS } from '../components/chart.js';
 import { sourceNote } from '../components/old-figures.js';
@@ -90,9 +91,7 @@ async function loadDaily(resetDay) {
         await renderDailyCharts(d);
     } catch (err) {
         if (seq !== _ddSeq) return;
-        body.innerHTML = `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div>
-            <div class="kd-empty-title">Không tải được doanh số theo ngày</div>
-            <div class="kd-text-sm">${escapeHtml(err.message)}</div></div>`;
+        showError(body, err, () => loadDaily(resetDay), 'Không tải được doanh số theo ngày');
     }
 }
 

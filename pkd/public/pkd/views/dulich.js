@@ -2,7 +2,7 @@ import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
-import { showToast } from '../components/toast.js';
+import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
 import { lastYearLine, oldMonthFooter, sourceNote } from '../components/old-figures.js';
@@ -20,14 +20,14 @@ export async function render({ container }) {
         const a = container.querySelector('#kd-dl-qlk');
         if (a) a.href = `/kd?r=${Date.now()}#/ql-ov?k=dulich`;
     }
+    const body = document.getElementById('kd-dl-body');
     try {
         const d = await api.getTourismDashboard();
+        if (!body.isConnected) return;   // đã sang màn khác
         renderBody(d);
         await renderChart(d.series_12m || []);
     } catch (err) {
-        document.getElementById('kd-dl-body').innerHTML =
-            `<div class="kd-empty"><div class="kd-empty-icon">⚠️</div><div class="kd-empty-title">Lỗi</div><div class="kd-text-sm">${escapeHtml(err.message)}</div></div>`;
-        showToast(err.message, 'error');
+        showError(body, err);
     }
 }
 

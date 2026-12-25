@@ -145,22 +145,14 @@ def page_html() -> str:
 	return KHUNG.format(title=khoi("title"), css=css, head=khoi("head_include"), body=khoi("page_content"), frappe_call=frappe_call)
 
 
-def _danh_muc(doctype=None, fields='["name"]', order_by=None, **_):
-	"""frappe.client.get_list của lib/api.js list(): đủ cho danh mục Nhóm hàng của màn Chỉ tiêu, Tết."""
-	if doctype != "Item Group":
-		raise frappe.PermissionError(doctype)
-	return frappe.get_all(doctype, fields=json.loads(fields), order_by=order_by)
-
-
 def _ham(cmd: str):
-	"""pkd.api.<module>.<hàm> có @frappe.whitelist() đứng trên (bộ giả bỏ qua decorator này); không thì 403 như site thật."""
+	"""pkd.api.<module>.<hàm> có @frappe.whitelist() đứng trên (bộ giả bỏ qua decorator này); không thì 403. frappe.client cũng 403:
+	trên site thật tài khoản cổng (Website User, chỉ vai Sales Dashboard) không đọc được danh mục nào của ERPNext."""
 	if re.fullmatch(r"pkd\.api(\.\w+){2}", cmd):
 		ten, fn = cmd.rsplit(".", 1)
 		mod = importlib.import_module(ten)
 		if re.search(r"^@frappe\.whitelist\(.*\)\n(?:@.*\n)*def " + fn + r"\(", inspect.getsource(mod), re.M):
 			return getattr(mod, fn)
-	if cmd == "frappe.client.get_list":
-		return _danh_muc
 	raise frappe.PermissionError(f"Not allowed: {cmd}")
 
 
@@ -221,8 +213,8 @@ class H(bc.H):
 			code = 403 if isinstance(e, frappe.PermissionError) else 417 if isinstance(e, frappe.ValidationError) else 500
 			if code == 500:
 				traceback.print_exc()
-			out = code, json.dumps({"exc_type": type(e).__name__, "exception": f"{type(e).__name__}: {e}",
-				"_server_messages": json.dumps([json.dumps({"message": str(e)})])})
+			noi = {} if code == 500 else {"_server_messages": json.dumps([json.dumps({"message": str(e)})])}   # lỗi 500 thật không kèm câu nào
+			out = code, json.dumps({"exc_type": type(e).__name__, "exception": f"{type(e).__name__}: {e}", **noi})
 		finally:
 			frappe.clear_request()
 		return self._send(*out)

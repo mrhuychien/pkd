@@ -90,10 +90,10 @@ function ptDraw(id) {
  */
 export function paged({ rows, render, pageSize = 10, onDraw = null }) {
     const id = 'pt' + (++ptSeq);
-    // Registry chỉ giữ các bảng gần nhất — bảng cũ đã bị thay DOM thì bỏ.
+    // Sổ đầy thì bỏ các bảng đã bị thay khỏi trang. Bảng còn trên trang phải giữ dù cũ tới đâu, mất tên trong sổ là nút sang trang hết
+    // chạy; 50 bảng mới nhất chừa lại vì có bảng chuỗi vừa dựng, chưa gắn vào trang.
     if (PT_REG.size > 200) {
-        const oldest = PT_REG.keys().next().value;
-        PT_REG.delete(oldest);
+        [...PT_REG.keys()].slice(0, -50).forEach((k) => { if (!document.querySelector(`[data-pt="${k}"]`)) PT_REG.delete(k); });
     }
     const st = { rows: rows || [], render, pageSize: Math.max(1, pageSize), page: 0, onDraw };
     PT_REG.set(id, st);

@@ -77,6 +77,25 @@ export const boCuc = (page, khung = '#kd-view') => page.evaluate((k) => {
     return [...new Set(loi)].slice(0, 6);
 }, khung);
 
+/** Mọi thứ người dùng thấy: chữ, câu báo nổi, ô chọn, số liệu của từng biểu đồ. */
+export const man = (p) => p.evaluate(() => ({
+    chu: document.getElementById('kd-view').innerText + document.getElementById('kd-toast-mount').innerText, chon: [...document.querySelectorAll('#kd-view select')].map((s) => `${s.value} / ${s.options.length}`),
+    ve: [...document.querySelectorAll('#kd-view canvas')].map((c) => { const x = window.Chart?.getChart(c); return x ? [x.data.labels, x.data.datasets.map((d) => d.data)] : null; }),
+})).then((x) => ({ ...x, chu: sq(x.chu) }));
+/** Kênh MT của dữ liệu thử chưa có địa chỉ giao: sửa phản hồi cho bấm được chuỗi. */
+export const coSieuThi = async (ten, a, that) => {
+    if (ten !== 'get_mt_dashboard') return undefined;
+    const d = await that();
+    d.hygiene.addr_ok = true;
+    d.outlets = a.chain ? [{ shipping_address_name: `Điểm giao của ${a.chain}`, trailing_3m: 5e6, mtd: 1e6, last_invoice: '2026-12-01' }] : [];
+    return d;
+};
+/** Chi tiết khách MT: hai siêu thị bịa, tên và biểu đồ khác nhau. */
+export const haiSieuThi = async (ten, a, that) => (ten === 'mt_chain_outlets' ? (async (d) => ({ ...d, outlets: ['DC-1', 'DC-2'].map((x) => ({ ...d.no_addr, outlet: x, title: `Siêu thị ${x}` })) }))(await that())
+    : ten === 'mt_outlet_detail' ? { title: `Siêu thị ${a.outlet}`, by_group: [], invoices: [], monthly: [{ month: 'T12/26', qty: 1, revenue: Number(a.outlet.at(-1)) * 1e6 }] } : undefined);
+/** chan() trả hong(mã, thân) → lời gọi đó hỏng với mã này; mã 0 = không tới được máy chủ. */
+export const hong = (ma, than = {}) => ({ ma, than });
+
 /** Dấu vết phần mới trên màn (phải trống khi tắt số cũ). */
 export const dauVet = (page) => page.evaluate(() => [...document.querySelectorAll('#kd-view [class*="kd-old-"]')].slice(0, 3).map((e) => e.outerHTML.slice(0, 160))
     .concat((document.getElementById('kd-view').innerText.match(/[^\n]*(hệ thống cũ|🕰)[^\n]*/gi) || []).slice(0, 3)));
@@ -114,8 +133,9 @@ export async function san({ ten, db, cong }) {
             if (r.status !== 200) throw new Error(`${cmd}: ${r.status} ${d.exception}`);
             return d.message;
         }
-        /** Mở #hash, chờ vẽ xong. chan(tên hàm, args, phản hồi thật()) → phản hồi thay | undefined (để nguyên). Lỗi JS / console / HTTP: page.loi. */
-        async function mo(hash, { dt = false, chan = null, rong = 0 } = {}) {
+        /** Mở #hash, chờ vẽ xong. chan(tên hàm, args, phản hồi thật()) → phản hồi thay | hong(mã) | undefined (để nguyên); truoc(page): việc làm
+         *  trước khi mở trang. Lỗi JS / console / HTTP: page.loi. */
+        async function mo(hash, { dt = false, chan = null, rong = 0, truoc = null } = {}) {
             const ctx = await browser.newContext({ viewport: dt ? { width: rong || 390, height: 844 } : { width: rong || 1280, height: 900 }, isMobile: dt, hasTouch: dt });
             ctx.setDefaultTimeout(15000);
             const page = await ctx.newPage(), minh = (u) => u.startsWith(goc);
@@ -129,9 +149,10 @@ export async function san({ ten, db, cong }) {
                 await page.route((u) => u.pathname === '/' && u.href.startsWith(goc), async (r) => {
                     const a = Object.fromEntries(new URLSearchParams(r.request().postData() || '')), that = async () => (await (await r.fetch()).json()).message;
                     const m = await chan(a.cmd.split('.').pop(), a, that);
-                    await (m === undefined ? r.continue() : r.fulfill({ json: { message: m } }));
+                    await (m === undefined ? r.continue() : m?.ma === 0 ? r.abort() : m?.ma ? r.fulfill({ status: m.ma, [typeof m.than === 'string' ? 'body' : 'json']: m.than }) : r.fulfill({ json: { message: m } }));
                 });
             }
+            await truoc?.(page);
             await page.goto(`${goc}/kd${hash}`);
             await yen(page);
             return page;
@@ -143,7 +164,7 @@ export async function san({ ten, db, cong }) {
         for (let i = 0, truoc = '', lien = 0; i < 130; i++) {
             const nay = await page.evaluate(() => {
                 const v = document.getElementById('kd-view'), cv = [...document.querySelectorAll('#kd-view canvas')];
-                return `${v.querySelectorAll('.kd-skeleton').length + cv.filter((c) => c.offsetParent && !window.Chart?.getChart(c)).length}|${v.innerHTML.length}|${
+                return `${[...v.querySelectorAll('.kd-skeleton')].filter((e) => e.offsetParent).length + cv.filter((c) => c.offsetParent && !window.Chart?.getChart(c)).length}|${v.innerHTML.length}|${
                     document.getElementById('kd-modal-mount')?.innerHTML.length}|${location.hash}`;
             }).catch(() => 'x');
             lien = nay === truoc && nay.startsWith('0|') && page.dangGoi <= 0 ? lien + 1 : 0;

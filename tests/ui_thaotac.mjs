@@ -1,12 +1,14 @@
 // Thao tác trên cổng /kd: gõ và dán số tiền, hộp nhập chỉ tiêu, máy chủ báo lỗi, nút sang trang. Trang + view thật, API thật trên MariaDB.
 //
-//	node tests/ui_thaotac.mjs [nhóm …]     nhóm = tien muctieu chitieu; không ghi = tất cả
+//	node tests/ui_thaotac.mjs [nhóm …]     nhóm = tien muctieu chitieu loi cauloi luuhong bieudo bang; không ghi = tất cả
 //
 // DB = BC_TEST_DB (mặc định pkd_test_ui_thaotac) + "_<cổng>", bị XOÁ và dựng lại; cổng = UI_PORTS, mặc định 8224.
-import { chay, cho, J, chu } from './ui_lib.mjs';
+import { chay, cho, coSieuThi, haiSieuThi, J, chu, hong, man } from './ui_lib.mjs';
 
 const CONG = (process.env.UI_PORTS || '8224').split(','), CHON = process.argv.slice(2);
-const A = 'NPP Thử Nghiệm A', B = 'NPP Thử Nghiệm B', C = 'NPP Thử Nghiệm C', QL = '#/ql-target?k=npp', HOP = '#kd-modal-mount';
+const A = 'NPP Thử Nghiệm A', B = 'NPP Thử Nghiệm B', C = 'NPP Thử Nghiệm C', D = 'NPP Thử Nghiệm D', QL = '#/ql-target?k=npp', HOP = '#kd-modal-mount';
+const E = encodeURIComponent, MAN = ['/', '/theongay', '/lichsu', '/lichsu?t=khach', '/npp', '/mt', '/dulich', '/trungbay', '/tet', '/chitieu', '/khampha', '/npp-tt', '/quan-tri', `/khach/${E(A)}`,
+    '/ql-ov?k=npp', '/ql-sp?k=npp', `/ql-khach?k=npp&c=${E(A)}`, `/ql-khach?k=mt&c=${E(D)}`, '/ql-target?k=npp', '/ql-alert?k=npp', '/ql-debt?k=npp', '/ql-ds?k=npp'];
 let T, w;
 
 const oTien = (kh) => `.kd-tg2-input[data-c="${kh}"]`, nutLuu = (kh) => `.kd-tg2-save[data-c="${kh}"]`;
@@ -150,6 +152,172 @@ const NHOM = {
         await cho(100); await T.yen(p);
         T.same('rời màn khi hộp còn mở: hộp đóng theo', [truoc, await hop()], [[true, true], [false, false]]);
         await p.context().close();
+    },
+
+    /** Mỗi lời gọi của mỗi màn hỏng riêng lẻ, rồi cả màn hỏng: phải báo lỗi ở đúng chỗ, bấm Thử lại (Làm mới) thì màn đủ như mở lúc bình thường. */
+    async loi() {
+        const IM = { get_npp_payment: '/', get_item_groups: null };   // chỉ là phần phụ của màn: hỏng thì màn không báo thành khối
+        const motMan = async (r) => {
+            const goi = new Set(), hash = `#${r}`;
+            // Máy chủ thử chạy vai thường: màn Quản trị cho trang tưởng là quản trị, danh sách tài khoản là phản hồi thay.
+            const them = (ten) => (ten === 'list_portal_users' ? { users: [], levels: [] } : undefined);
+            const truoc = r !== '/quan-tri' ? null : (x) => x.addInitScript(() => { let v; Object.defineProperty(window, 'PKD_CONTEXT', { get: () => v, set: (y) => { v = { ...y, isAdmin: true }; } }); });
+            const mau = await w.mo(hash, { truoc, chan: async (ten) => { goi.add(ten); return them(ten); } }), dung = await man(mau);
+            await mau.context().close();
+            for (const ten of [...goi, null]) {
+                if (ten in IM && (IM[ten] === null || IM[ten] === r)) continue;
+                let hu = true;
+                const p = await w.mo(hash, { truoc, chan: async (t) => (hu && (!ten || t === ten) ? hong(500) : them(t)) });
+                const bao = await p.$$eval('#kd-view .kd-error', (l) => l.map((e) => e.innerText)), hop = await p.evaluate(() => window.__hopFrappe), con = p.loi.filter((x) => !x.startsWith('500 '));
+                hu = false;
+                await T.bam(p, ten ? '.kd-retry' : '#kd-btn-refresh');   // cả màn hỏng thì thử nút làm mới ở đầu trang
+                await p.evaluate(() => { document.getElementById('kd-toast-mount').innerHTML = ''; });
+                const lai = await man(p), khac = p.loi.filter((x) => !x.startsWith('500 '));
+                T.check(`${decodeURIComponent(r)}: ${ten || 'mọi lời gọi'} hỏng → báo lỗi, ${ten ? 'Thử lại' : 'Làm mới'} thì đủ`, bao.length && bao.every((x) => x.includes('Máy chủ gặp lỗi (mã 500).')) && !hop.length && !khac.length && J(lai) === J(dung),
+                    J({ bao: bao.slice(0, 2), hop, loi: [...con, ...khac].slice(0, 2), lech: lai.chu !== dung.chu ? [lai.chu.slice(0, 200), dung.chu.slice(0, 200)] : J(lai.chon) !== J(dung.chon) ? [lai.chon, dung.chon] : J(lai.ve) !== J(dung.ve) ? 'biểu đồ' : '' }));
+                await p.context().close();
+            }
+        };
+        /** Màn đang có số, một thao tác sau đó mới hỏng: [màn, thao tác, lời gọi nào hỏng, khối nào phải biến mất, phản hồi thay]. */
+        const bam = (sel) => (p) => p.click(sel), chon = (sel, v) => (p) => p.selectOption(sel, v), la = (t, k, v) => (ten, a) => ten === t && (!k || a[k] === v);
+        const SAU = [['/mt', bam('.kd-mt-chain'), (ten, a) => ten === 'get_mt_dashboard' && a.chain, '#kd-mt-outlets table', coSieuThi], ['/ql-sp?k=npp', bam('.kd-sp-cov-drill'), la('sku_white_space'), '#kd-sp-cov-detail table'],
+            [`/ql-khach?k=mt&c=${E(D)}`, bam('.kd-ot-drill'), la('mt_outlet_detail'), '#kd-ot-detail table', haiSieuThi], ['/khampha', async (p) => { await p.selectOption('#kd-ex-dim', 'customer'); await p.click('#kd-ex-run'); }, la('get_revenue_breakdown', 'dimension', 'customer'), '#kd-ex-result table, #kd-ex-chart-card'],
+            ['/ql-ov?k=npp', chon('#kd-ql-period', '12'), la('overview'), '.kd-ql-dep, #kd-ql-kpis .kd-kpi-card'], ['/ql-sp?k=npp', chon('#kd-sp-period', '12'), la('products'), '#kd-sp-main, #kd-sp-old'], ['/ql-target?k=npp', chon('#kd-tg2-period', '12'), la('targets'), '#kd-tg2-totals .kd-kpi-card, #kd-tg2-table table'],
+            [`/ql-khach?k=npp&c=${E(A)}`, chon('#kd-d-period', '3'), la('customer_detail'), '#kd-d-body .kd-card'], ['/ql-ds?k=npp', chon('#kd-ds-year', '2024-2025'), la('sales_matrix'), 'table'], ['/theongay', chon('#kd-dd-channel', 'mt'), la('get_daily_sales'), '#kd-dd-body .kd-stat-tile'],
+            ['/chitieu', chon('#kd-tg-year', '2025'), la('get_targets'), 'table'], ['/', chon('#kd-bc-channel', 'mt'), la('get_business_report'), '#kd-bc-body .kd-card'], ['/', chon('#kd-gov-channel', 'mt'), la('get_governance'), '#kd-gov-body .kd-card'], ['/tet', chon('#kd-tet-channel', 'mt'), la('get_tet_business'), '#kd-tb-body .kd-card'],
+            ['/lichsu', chon('#kd-ls-k', 'mt'), la('get_overview'), '#kd-ls-body .kd-ls-kpis']];
+        const motViec = async ([r, lam, trung, cu, nen]) => {
+            const xong = async (p) => { await lam(p); await cho(50); await T.yen(p); };
+            const mau = await w.mo(`#${r}`, { chan: nen }); await xong(mau);
+            const dung = await man(mau); await mau.context().close();
+            let hu = false;
+            const p = await w.mo(`#${r}`, { chan: async (ten, a, that) => (hu && trung(ten, a) ? hong(500) : nen?.(ten, a, that)) });
+            hu = true;
+            await xong(p);
+            const bao = await p.$$eval('#kd-view .kd-error', (l) => l.map((e) => e.innerText)), con = await p.$$eval(cu, (l) => l.filter((e) => e.offsetParent).length);
+            hu = false;
+            await T.bam(p, '.kd-retry');
+            const lai = await man(p), khac = p.loi.filter((x) => !x.startsWith('500 '));
+            T.check(`${decodeURIComponent(r)}: đang có số, ${lam.toString().match(/click\(sel/) ? 'bấm xem chi tiết' : 'đổi lựa chọn'} thì hỏng (${cu}) → số cũ không ở lại, Thử lại thì đủ`, bao.length === 1 && !con && !khac.length && J(lai) === J(dung),
+                J({ bao, con, loi: khac.slice(0, 2), lech: lai.chu !== dung.chu ? [lai.chu.slice(0, 200), dung.chu.slice(0, 200)] : J(lai.chon) !== J(dung.chon) ? [lai.chon, dung.chon] : '' }));
+            await p.context().close();
+        };
+        const viec = [...MAN.map((r) => () => motMan(r)), ...SAU.map((x) => () => motViec(x))];
+        await Promise.all([0, 1, 2, 3].map(async () => { while (viec.length) await viec.shift()(); }));
+    },
+
+    /** Từng kiểu lỗi: câu nói gì, nút gì. */
+    async cauloi() {
+        const noi = (...cau) => ({ _server_messages: J(cau.map((message) => J({ message }))) });
+        const CAU = [[500, 'Máy chủ gặp lỗi (mã 500). Thử lại mà vẫn lỗi thì báo quản trị xem Error Log.'], [502, 'Máy chủ đang bận hoặc đang khởi động lại (mã 502). Thử lại sau ít phút.'],
+            [429, 'Gửi quá nhiều yêu cầu. Chờ một phút rồi thử lại.'], [0, 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.'], [200, 'Máy chủ trả về nội dung không đọc được.', '<html>trang của nhà mạng</html>'],
+            [417, 'Kênh không hợp lệ: x', noi('Kênh không hợp lệ: x')], [417, 'Lỗi một Lỗi & hai', noi('<p>Lỗi <b>một</b></p>', 'Lỗi<br>&amp; hai<img src=x onerror="window.__xss=1">')], [417, 'Máy chủ gặp lỗi (mã 417). Thử lại mà vẫn lỗi thì báo quản trị xem Error Log.'],
+            [403, 'Chỉ Phòng Kinh doanh truy cập được.', noi('Chỉ Phòng Kinh doanh truy cập được.')], [403, 'Tài khoản này không có quyền dùng phần này.'], [401, 'Phiên đăng nhập đã hết hạn. Tải lại trang để đăng nhập.', { session_expired: 1 }],
+            [403, 'Phiên đăng nhập đã hết hạn. Tải lại trang để đăng nhập.', noi('Login to access'), 'Guest'], [400, 'Trang mở đã lâu, máy chủ không nhận nữa. Tải lại trang rồi làm tiếp.', noi('Invalid Request')]], ra = [];
+        for (const [ma, , than, ai = 'kd@thu.local'] of CAU) {
+            const p = await w.mo('#/ql-debt?k=npp', { chan: async () => hong(ma, than), truoc: (x) => x.context().addCookies([{ name: 'user_id', value: E(ai), url: w.goc }]) });
+            ra.push([ma, await chu(p, '.kd-error .kd-text-sm'), await chu(p, '.kd-retry'), await p.evaluate(() => [...window.__hopFrappe, ...(window.__xss ? ['mã lạ đã chạy'] : [])]), p.loi.filter((x) => /^(JS|console|màn)/.test(x))]);
+            await p.context().close();
+        }
+        T.same('mỗi kiểu lỗi một câu, một nút; Frappe không bật thêm hộp thoại', ra, CAU.map(([ma, cau]) => [ma, cau, [400, 401, 403].includes(ma) ? 'Tải lại trang' : 'Thử lại', [], []]));
+
+        let hu = true;
+        const p = await w.mo('#/ql-debt?k=npp', { dt: true, chan: async () => (hu ? hong(401) : undefined) }), khung = await p.$('.kd-error');
+        await T.sach(Object.assign(p, { loi: p.loi.filter((x) => !x.startsWith('401 ')) }), 'khối báo lỗi trên điện thoại');
+        T.check('nút trong khối báo lỗi đủ to cho ngón tay', (await (await p.$('.kd-retry')).boundingBox()).height >= 44);
+        hu = false;
+        await Promise.all([p.waitForNavigation(), p.click('.kd-retry')]); await T.yen(p);
+        T.check('hết phiên: nút tải lại cả trang', khung && !await p.$('.kd-error') && await p.$('.kd-kpi-card'));
+        await p.context().close();
+
+        const q = await w.mo('#/them', { truoc: (x) => x.route((u) => u.pathname.endsWith('/views/npp.js'), (r) => (hu ? r.abort() : r.continue())) });
+        hu = true;
+        await q.evaluate(() => { location.hash = '#/npp'; }); await cho(100); await T.yen(q);
+        const bao = [await chu(q, '.kd-error .kd-empty-title'), await chu(q, '.kd-retry')];
+        hu = false;
+        await Promise.all([q.waitForNavigation(), q.click('.kd-retry')]); await T.yen(q);
+        T.same('file của màn tải hỏng: báo, tải lại trang thì mở được', [bao, !!await q.$('#kd-npp-body .kd-kpi-card, #kd-npp-body .kd-stat-tile, #kd-npp-body .kd-card')], [['Không mở được màn này', 'Tải lại trang'], true]);
+        await q.context().close();
+    },
+
+    /** Lưu hỏng, danh mục nhóm hàng hỏng, đăng xuất. */
+    async luuhong() {
+        const noi = (cau) => ({ _server_messages: J([J({ message: cau })]) });
+        const p = await w.mo(QL, { chan: async (ten) => (ten === 'set_target' ? hong(417, noi('Khách này đang bị khoá.')) : ten === 'set_targets_bulk' ? hong(500) : undefined) });
+        await go(p, oTien(A), '88.000.000');
+        await T.bam(p, nutLuu(A));
+        const mot = await toast(p);
+        await T.bam(p, '#kd-tg2-saveall');
+        T.same('Mục tiêu: lưu hỏng thì nói lý do của máy chủ, số vừa gõ còn nguyên', [mot, await toast(p), await triCua(p, oTien(A)), await p.evaluate(() => window.__hopFrappe)],
+            ['Lỗi lưu: Khách này đang bị khoá.', 'Lỗi lưu: Máy chủ gặp lỗi (mã 500). Thử lại mà vẫn lỗi thì báo quản trị xem Error Log.', '88.000.000', []]);
+        await p.context().close();
+
+        // Danh mục nhóm hàng hỏng: ba màn dùng nó vẫn chạy, và nói ra
+        const o = (t, k) => `td[data-thang="${t}"][data-kenh="${k}"]`;
+        let hu = true;
+        const chan = async (ten, a, that) => {
+            if (ten === 'get_item_groups') return hu ? hong(403) : undefined;
+            if (ten === 'save_target') return hong(500);
+            if (ten !== 'get_targets') return undefined;
+            const d = await that();
+            d.cells = [{ nam: 2026, thang: 10, kenh: 'npp', chi_tieu_thang: 9e8, items: [{ item_group: 'Hàng Tết', chi_tieu: 9e8 }] }];
+            return d;
+        };
+        const c = await w.mo('#/chitieu', { chan });
+        await T.bam(c, o(10, 'npp'));
+        T.same('Chỉ tiêu, danh mục nhóm hàng hỏng: ma trận vẫn có, nhóm đã lưu còn nguyên, nói vì sao thiếu danh mục', [await c.locator('#kd-tg-grid .kd-matrix-cell').count(), await triCua(c, '.kd-tg-ig'), await chu(c, '#kd-tg-nogroups')],
+            [36, 'Hàng Tết', 'Chưa tải được danh mục nhóm hàng: Tài khoản này không có quyền dùng phần này.']);
+        await T.bam(c, '#kd-tg-save');
+        T.same('Chỉ tiêu: lưu hỏng thì hộp còn mở, bấm Lưu lại được', [await toast(c), await c.$eval('#kd-tg-save', (e) => e.disabled)], ['Lỗi lưu chỉ tiêu NPP T10/2026: Máy chủ gặp lỗi (mã 500). Thử lại mà vẫn lỗi thì báo quản trị xem Error Log.', false]);
+        hu = false;
+        await T.bam(c, '#kd-modal-close'); await T.bam(c, o(10, 'npp'));
+        T.check('… mở lại hộp thì tự tải lại danh mục', await c.locator('.kd-tg-ig option').count() > 2 && await chu(c, '#kd-tg-nogroups') === '');
+        await c.context().close();
+        for (const [r, sel, cham] of [['#/khampha', '#kd-ex-ig', '#kd-ex-result table'], ['#/tet', '#kd-tet-ig', '#kd-tb-body .kd-card']]) {
+            const k = await w.mo(r, { chan: async (ten) => (ten === 'get_item_groups' ? hong(403) : undefined) });
+            T.same(`${r}: danh mục nhóm hàng hỏng → màn vẫn chạy, ô chọn nói chưa tải được`, [!!await k.$(cham), await k.$eval(sel, (e) => [...e.options].map((x) => [x.text, x.disabled])), await k.locator('.kd-error').count()],
+                [true, [['Tất cả', false], ['Chưa tải được danh mục, bấm nút làm mới', true]], 0]);
+            await k.context().close();
+        }
+
+        // Đăng xuất
+        for (const [ma, cau] of [[200, null], [401, null], [500, 'Chưa đăng xuất được: Máy chủ gặp lỗi (mã 500). Thử lại mà vẫn lỗi thì báo quản trị xem Error Log.']]) {
+            const x = await w.mo('#/them', { chan: async (ten) => (ten === 'logout' ? (ma === 200 ? {} : hong(ma)) : undefined), truoc: (t) => t.route((u) => u.pathname === '/login', (r) => r.fulfill({ body: 'trang đăng nhập' })) });
+            await x.click('#kd-btn-account'); await x.click('#kd-acct-logout'); await cho(400);
+            T.same(`đăng xuất, máy chủ trả ${ma}`, [new URL(x.url()).pathname, cau && await toast(x)], [cau ? '/kd' : '/login', cau]);
+            await x.context().close();
+        }
+    },
+
+    /** Không tải được thư viện biểu đồ: mọi số, mọi bảng y nguyên, chỗ biểu đồ ghi một câu. */
+    async bieudo() {
+        const CAU = 'Không tải được biểu đồ. Kiểm tra mạng rồi bấm nút làm mới ở đầu trang.', viec = MAN.filter((r) => r !== '/quan-tri');
+        await Promise.all([0, 1, 2, 3].map(async () => {
+            while (viec.length) {
+                const r = viec.shift(), co = await w.mo(`#${r}`), dung = await man(co), khong = await w.mo(`#${r}`, { truoc: (x) => x.route(/jsdelivr/, (y) => y.abort()) }), nay = await man(khong);
+                T.same(`${decodeURIComponent(r)}: không có thư viện biểu đồ → chữ và số y nguyên, ${dung.ve.length} biểu đồ ghi một câu`, [nay.chu.replaceAll(` ${CAU}`, ''), nay.chu.split(CAU).length - 1, nay.chon, khong.loi], [dung.chu, dung.ve.length, dung.chon, []]);
+                await co.context().close(); await khong.context().close();
+            }
+        }));
+    },
+
+    /** Bảng phân trang, nút chọn kiểu xem. */
+    async bang() {
+        const p = await w.mo('#/theongay'), trang = () => chu(p, '#kd-dd-days .kd-pager-info');
+        await p.evaluate(() => { const o = document.getElementById('kd-dd-q'); for (let i = 0; i < 260; i++) { o.value = i % 2 ? 'a' : ''; o.dispatchEvent(new Event('input', { bubbles: true })); } });
+        const truoc = await trang();
+        await p.click('#kd-dd-days [data-pt-next]');
+        T.same('gõ tìm khách 260 lần rồi sang trang ở bảng theo ngày: nút còn chạy', [truoc, await trang()], ['Trang 1/3 · 24 dòng', 'Trang 2/3 · 24 dòng']);
+        await p.context().close();
+
+        const q = await w.mo('#/ql-sp?k=npp'), xem = async () => [await q.$$eval('.kd-sp-upmode', (l) => l.filter((b) => getComputedStyle(b).color === 'rgb(255, 255, 255)').map((b) => b.textContent.trim())), await chu(q, '#kd-sp-up')];
+        const gia = await xem();
+        await T.bam(q, '.kd-sp-upmode[data-mode="pct"]');
+        const pt = await xem();
+        await q.evaluate(() => { location.hash = '#/them'; }); await cho(100); await T.yen(q);
+        await q.evaluate(() => { location.hash = '#/ql-sp?k=npp'; }); await cho(100); await T.yen(q);
+        T.same('Tăng mạnh: quay lại màn thì nút đang tô khớp với bảng', [gia[0], pt[0], await xem()], [['Giá trị'], ['%'], pt]);
+        await q.context().close();
     },
 };
 

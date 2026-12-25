@@ -3,13 +3,27 @@
 
 let chartLib = null;   // lời hứa dùng chung: hai khối cùng gọi không nạp thư viện hai lần
 
+/** Đứng thay Chart khi không tải được thư viện (mạng chặn CDN): màn vẫn vẽ đủ số và bảng, chỗ biểu đồ ghi một câu. */
+class NoChart {
+    constructor(canvas) {
+        if (!canvas) return;   // màn đã đổi
+        this.canvas = canvas;
+        this.note = document.createElement('p');
+        this.note.className = 'kd-chart-none';
+        this.note.textContent = 'Không tải được biểu đồ. Kiểm tra mạng rồi bấm nút làm mới ở đầu trang.';
+        canvas.hidden = true;
+        canvas.after(this.note);
+    }
+    destroy() { if (this.canvas) { this.note.remove(); this.canvas.hidden = false; } }
+}
+
 export function loadChartLib() {
-    chartLib ||= new Promise((resolve, reject) => {
+    chartLib ||= new Promise((resolve) => {
         if (window.Chart) return resolve(window.Chart);
         const s = document.createElement('script');
         s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js';
         s.onload  = () => resolve(window.Chart);
-        s.onerror = () => { chartLib = null; reject(new Error('Không tải được Chart.js')); };
+        s.onerror = () => { chartLib = null; resolve(NoChart); };   // lần gọi sau nạp lại
         document.head.appendChild(s);
     });
     return chartLib;

@@ -3,40 +3,49 @@
 
 import * as store from './store.js';
 
+/** Câu máy chủ nói với người dùng (frappe.throw), đã bỏ thẻ HTML. '' = không nói gì. */
+function said(body) {
+    const plain = (m) => new DOMParser().parseFromString(String(JSON.parse(m).message || '').replace(/<(br|\/p|\/li|\/div|\/tr)\b/gi, ' $&'), 'text/html').body.textContent;
+    try { return JSON.parse(body._server_messages).map(plain).join(' ').replace(/\s+/g, ' ').trim().slice(0, 500); } catch (e) { return ''; }
+}
+
+/** Lời gọi hỏng → Error có câu người dùng hiểu được. status: mã HTTP, 0 = không tới được máy chủ. */
+function failure(xhr) {
+    const status = xhr?.status || 0;
+    const out = status === 401 || (status === 403 && /(^|; )user_id=Guest(;|$)/.test(document.cookie));   // đăng xuất ở tab khác thì mã là 403
+    const text = out ? 'Phiên đăng nhập đã hết hạn. Tải lại trang để đăng nhập.'
+        : status === 400 ? 'Trang mở đã lâu, máy chủ không nhận nữa. Tải lại trang rồi làm tiếp.'
+        : (status < 500 && said(xhr?.responseJSON)) || {
+            0: 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.',
+            200: 'Máy chủ trả về nội dung không đọc được.',
+            403: 'Tài khoản này không có quyền dùng phần này.',
+            429: 'Gửi quá nhiều yêu cầu. Chờ một phút rồi thử lại.',
+        }[status] || ([502, 503, 504].includes(status) ? `Máy chủ đang bận hoặc đang khởi động lại (mã ${status}). Thử lại sau ít phút.`
+            : `Máy chủ gặp lỗi (mã ${status}). Thử lại mà vẫn lỗi thì báo quản trị xem Error Log.`);
+    return Object.assign(new Error(text), { status });
+}
+
 function call(method, args = {}) {
     return new Promise((resolve, reject) => {
         if (typeof window.frappe?.call !== 'function') {
             return reject(new Error('Frappe API không khả dụng — bạn đã đăng nhập chưa?'));
         }
-        window.frappe.call({
-            method,
-            args,
-            callback: (r) => resolve(r?.message),
-            error: (xhr) => {
-                const msg = xhr?.responseJSON?.exc || xhr?.statusText || 'API error';
-                reject(new Error(String(msg).slice(0, 500)));
-            },
-        });
+        // frappe.call của trang web chỉ gọi callback khi mã 200 và error khi 417; mã khác hay mất mạng thì im, nên nghe thẳng jqXHR.
+        // statusCode, error_msg: thay hộp thoại của Frappe, vì màn tự báo lỗi ở đúng chỗ (template: nội dung nhận vào không chạy).
+        window.frappe.call({ method, args, statusCode: {}, error_msg: document.createElement('template') })
+            .done((r) => resolve(r?.message))
+            .fail((xhr) => reject(failure(xhr)));
     });
 }
 
 /** Báo cáo có ghép số hệ thống cũ. hist: 1 = trang này biết vẽ phần đó; tab mở từ bản trước không gửi → nhận đúng số như trước. */
 const report = (method, args) => call(method, { ...args, hist: 1 });
 
-// ─── Standard CRUD (đọc list phục vụ filter Khám phá / Chỉ tiêu) ────────────
-export const list = (doctype, opts = {}) => call('frappe.client.get_list', {
-    doctype,
-    fields:            opts.fields || ['name'],
-    filters:           opts.filters || [],
-    order_by:          opts.order_by || 'name asc',
-    limit_page_length: opts.limit ?? 0,
-    limit_start:       opts.start ?? 0,
-});
-
 // ─── pkd.api.* whitelisted methods ─────────────────────────────────────────
 export const getOverview        = ()          => report('pkd.api.overview.get_overview');
 export const getActionQueues    = (channel)   => report('pkd.api.actions.get_action_queues', { channel });
 export const getRevenueBreakdown = (args)     => report('pkd.api.explore.get_revenue_breakdown', args);
+export const getItemGroups      = ()          => call('pkd.api.explore.get_item_groups');
 
 // P1
 export const getNppDashboard     = ()         => report('pkd.api.channel.get_npp_dashboard');
@@ -106,7 +115,7 @@ export const getCustomerDetail   = (customer)  => report('pkd.api.customer.get_c
 // ─── Cached variants (dashboard nhịp ngày → TTL ngắn) ──────────────────────
 export const cached = {
     overview() { return store.ensure('overview', () => getOverview(), store.TTL.SHORT); },
-    itemGroups() { return store.ensure('item_groups', () => list('Item Group', { fields: ['name'], order_by: 'name asc' }), store.TTL.LONG); },
+    itemGroups() { return store.ensure('item_groups', () => getItemGroups(), store.TTL.LONG); },
 };
 
 export { call };  // escape hatch

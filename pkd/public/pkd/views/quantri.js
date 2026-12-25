@@ -8,6 +8,7 @@ import { html } from '../lib/dom.js';
 import { escapeHtml, formatNumber } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
+import { showError } from '../components/error-state.js';
 import { showToast } from '../components/toast.js';
 import { pagedTable } from '../components/data-table.js';
 
@@ -84,7 +85,7 @@ async function loadList() {
             emptyMessage: 'Chưa có user portal nào — tạo user đầu tiên ở form trên',
         });
     } catch (err) {
-        root.innerHTML = `<div class="kd-text-muted">Lỗi tải danh sách: ${escapeHtml(err.message)}</div>`;
+        showError(root, err, loadList, 'Không tải được danh sách');
     }
 }
 

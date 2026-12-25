@@ -331,6 +331,8 @@ def explore_(w):
 		one = {r["key"]: r["value"] for r in rows("2026-11-01", "2026-12-24", "", dimension="item_group")[0]}
 		g = max(one, key=one.get)
 		c("chọn một nhóm hàng vẫn chỉ ra nhóm đó", near(sum(r["value"] for r in rows("2026-11-01", "2026-12-24", "", item_group=g)[0]), one[g]) and len(one) > 1, one)
+		names = [r["name"] for r in explore.get_item_groups()]
+		c("ô chọn nhóm hàng: đủ mọi nhóm, theo thứ tự tên", names == sorted(x[0] for x in frappe.db.sql("SELECT name FROM `tabItem Group`")) and len(names) > 2, names)
 		csv = call("customer", "2026-11-01", "2026-12-24", compare="yoy", fmt="csv", hist=1)["csv"].splitlines()
 		full = call("customer", "2026-11-01", "2026-12-24", compare="prev", fmt="csv", hist=1)["csv"].splitlines()
 		c("tệp CSV: kỳ trước chưa đủ số thì để trống ô", len(csv) == len(full) > 2 and all(x.endswith(",,") for x in csv[1:]) and not any(
@@ -349,7 +351,7 @@ def off_is_off():
 		c("công tắc tắt: hist = 1 ra đúng payload không có số cũ", all(fn(**kw, hist=1) == b for (fn, kw), b in zip(reads, base)))
 	K.switch(True)
 	K.login("khach@example.com", [])
-	c("không vai nào: bị chặn", all(err(fn, **kw, hist=1) == "PermissionError" for fn, kw in reads))
+	c("không vai nào: bị chặn", all(err(fn, **kw, hist=1) == "PermissionError" for fn, kw in reads) and err(explore.get_item_groups) == "PermissionError")
 	K.login(K.USER)
 
 
