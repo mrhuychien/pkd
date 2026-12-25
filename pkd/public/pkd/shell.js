@@ -2,11 +2,12 @@ import * as router from './lib/router.js';
 import { showToast } from './components/toast.js';
 import { initSeason, openSeasonPicker } from './components/season-picker.js';
 import { highlightActiveRoute } from './components/bottom-nav.js';
+import { closeModal } from './components/modal.js';
 import * as store from './lib/store.js';
 
 // Dấu vết build — đổi mỗi lần sửa shell/routes. Gõ `PKD.build` trong Console
 // để biết trình duyệt đang chạy bản nào (chẩn đoán shell cũ/mới tức thì).
-const BUILD = 'path-r8';
+const BUILD = 'path-r9';
 
 // ─── 1. Sanity check ───────────────────────────────────────────────────
 if (!window.PKD_CONTEXT) {
@@ -91,6 +92,7 @@ let _turn = 0;   // màn mở sau cùng: màn đã rời mà nay mới tải xon
 async function renderRoute(routeKey, ctx) {
     const my = ++_turn;
     const viewEl = document.getElementById('kd-view');
+    closeModal();   // hộp thoại thuộc về màn đang rời
     viewEl.innerHTML = '<div class="kd-skeleton" style="height:200px;"></div>';
     try {
         const loader = VIEW_MODULES[routeKey];

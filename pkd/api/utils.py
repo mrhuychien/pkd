@@ -14,6 +14,9 @@ Nguyên tắc số liệu (frappe-sales-analytics), in vào code:
 
 from __future__ import annotations
 
+import json
+import math
+
 import frappe
 from frappe import _
 from frappe.utils import add_days, add_months, flt, get_first_day, get_last_day, getdate, nowdate
@@ -66,6 +69,36 @@ def guard_target_write():
 	if "PKD Quan Ly Kenh" in roles and not ({"System Manager", "PKD Truong Phong"} & roles):
 		frappe.throw(_("Quyền Quản lý kênh chỉ xem — sửa chỉ tiêu cần cấp Trưởng phòng."),
 			frappe.PermissionError)
+
+
+# ─── Đọc dữ liệu gửi lên (các lời gọi GHI) ──────────────────────────────────
+MONEY_MIN, MONEY_MAX = 1_000, 1_000_000_000_000   # cột tiền của Frappe, decimal(21,9), chứa tối đa 12 chữ số hàng đơn vị
+
+
+def posted(data, kind):
+	"""Tham số JSON của lời gọi ghi → dict / list các dict. Rỗng, hỏng hay sai dạng thì báo bằng câu chữ, không để vỡ thành lỗi 500."""
+	if isinstance(data, str):
+		try:
+			data = json.loads(data)
+		except ValueError:
+			data = None
+	if not data or not isinstance(data, kind) or (kind is list and not all(isinstance(x, dict) for x in data)):
+		frappe.throw(_("Chưa có số liệu nào để lưu."))
+	return data
+
+
+def posted_money(value, what: str) -> float:
+	"""Số tiền gửi lên → float. Chữ, trống, âm, quá cỡ thì báo lỗi chứ KHÔNG coi là 0: flt("abc") = 0 sẽ xoá mất số đang có. 1–999 đồng
+	cũng không nhận: đó là "150.000.000" bị đọc dấu chấm hàng nghìn thành dấu thập phân, trang mở từ bản trước vẫn gửi lên như vậy."""
+	try:
+		n = float(value) if not isinstance(value, bool) else math.nan
+	except (TypeError, ValueError):
+		n = math.nan
+	if not 0 <= n < MONEY_MAX:   # gồm cả nan
+		frappe.throw(_("{0}: số tiền không hợp lệ.").format(what))
+	if 0 < n < MONEY_MIN:
+		frappe.throw(_("{0}: {1}đ là quá nhỏ, có lẽ dấu chấm hàng nghìn đã bị đọc nhầm. Tải lại trang rồi nhập lại.").format(what, f"{n:g}"))
+	return n
 
 
 # ─── Settings ────────────────────────────────────────────────────────────────

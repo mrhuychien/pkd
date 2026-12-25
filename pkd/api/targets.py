@@ -9,10 +9,9 @@ hist=1 (xem _history): thực hiện của tháng trước ERPNext lấy ở h�
 
 from __future__ import annotations
 
-import json
-
 import frappe
-from frappe.utils import flt, get_last_day, getdate, nowdate
+from frappe import _
+from frappe.utils import cint, flt, get_last_day, getdate, nowdate
 
 from pkd.api._history import plus_old, with_history
 from pkd.api.utils import (
@@ -23,6 +22,8 @@ from pkd.api.utils import (
 	channel_map,
 	get_settings,
 	pct,
+	posted,
+	posted_money,
 )
 
 
@@ -89,16 +90,18 @@ def get_targets(nam):
 
 
 @frappe.whitelist()
-def save_target(data):
+def save_target(data=None):
 	"""Upsert 1 ô chỉ tiêu theo combo (nam,thang,kenh). Validate ở controller (Mục 2.1)."""
 	_guard()
 	guard_target_write()   # cấp Quản lý kênh chỉ xem
-	if isinstance(data, str):
-		data = json.loads(data)
-
-	nam = int(data["nam"])
-	thang = str(data["thang"])
-	kenh = data["kenh"]
+	data = posted(data, dict)
+	nam, month, kenh = cint(data.get("nam")), cint(data.get("thang")), data.get("kenh")
+	if not (2000 <= nam <= 2100 and 1 <= month <= 12):
+		frappe.throw(_("Năm hoặc tháng không hợp lệ."))
+	thang = str(month)
+	total = posted_money(data.get("chi_tieu_thang"), _("Chỉ tiêu tháng"))
+	items = [(it["item_group"], posted_money(it.get("chi_tieu"), it["item_group"]))
+		for it in (posted(data["items"], list) if data.get("items") else []) if it.get("item_group")]
 	roots = _roots()
 	# kenh nhận key ('npp'/...) hoặc group name → chuẩn hoá về group name (target.kenh lưu root).
 	if kenh in CHANNEL_KEYS:
@@ -112,13 +115,12 @@ def save_target(data):
 		doc.nam = nam
 		doc.thang = thang
 		doc.kenh = kenh
-	doc.chi_tieu_thang = flt(data.get("chi_tieu_thang"))
-	doc.ghi_chu = data.get("ghi_chu")
+	doc.chi_tieu_thang = total
+	if "ghi_chu" in data:   # màn Chỉ tiêu không có ô này: giữ ghi chú đã nhập trên Desk
+		doc.ghi_chu = data["ghi_chu"]
 	doc.set("items", [])
-	for it in data.get("items") or []:
-		if not it.get("item_group"):
-			continue
-		doc.append("items", {"item_group": it["item_group"], "chi_tieu": flt(it.get("chi_tieu"))})
+	for item_group, amount in items:
+		doc.append("items", {"item_group": item_group, "chi_tieu": amount})
 	doc.save()  # controller validate (a)(b)(c)(d); user có role Sales Dashboard write/create
 
 	return {

@@ -47,7 +47,17 @@ from pkd.api._history import (
 )
 from pkd.api.customer import customer_history, yearly_sales
 from pkd.api.report import _fiscal_years, _pick_fy, fy_history, fy_pair, previous_fy, with_old_years
-from pkd.api.utils import BOX_UOMS, CHANNEL_KEYS, CHANNEL_LABELS, _guard, get_settings, groups_of, guard_target_write
+from pkd.api.utils import (
+	BOX_UOMS,
+	CHANNEL_KEYS,
+	CHANNEL_LABELS,
+	_guard,
+	get_settings,
+	groups_of,
+	guard_target_write,
+	posted,
+	posted_money,
+)
 
 # Nhãn "đơn vị khách" theo kênh (hiển thị trong view).
 CHANNEL_NOUN = {"npp": "NPP", "mt": "Chuỗi", "dulich": "Khách"}
@@ -806,34 +816,37 @@ def _targets(channel, months, so) -> dict:
 
 
 @frappe.whitelist()
-def set_target(customer: str, amount) -> dict:
-	"""Nhập/cập nhật mục tiêu doanh số THÁNG cho 1 khách."""
+def set_target(customer: str | None = None, amount=None) -> dict:
+	"""Nhập/cập nhật mục tiêu doanh số THÁNG cho 1 khách (0 = bỏ mục tiêu)."""
 	_guard()
 	guard_target_write()   # cấp Quản lý kênh chỉ xem
 	if not _has_target_field():
 		frappe.throw(_("Site chưa có field custom_monthly_target (cài app npp trước)."))
-	if not frappe.db.exists("Customer", customer):
-		frappe.throw(_("Customer không tồn tại: {0}").format(customer))
-	frappe.db.set_value("Customer", customer, "custom_monthly_target", flt(amount))
-	return {"customer": customer, "monthly_target": flt(amount)}
+	if not customer or not frappe.db.exists("Customer", customer):
+		frappe.throw(_("Khách không tồn tại: {0}").format(customer or "—"))
+	amount = posted_money(amount, _("Mục tiêu của {0}").format(customer))
+	frappe.db.set_value("Customer", customer, "custom_monthly_target", amount)
+	return {"customer": customer, "monthly_target": amount}
 
 
 @frappe.whitelist()
-def set_targets_bulk(data) -> dict:
-	"""Nhập target hàng loạt: data = [{customer, amount}]."""
+def set_targets_bulk(data=None) -> dict:
+	"""Nhập target hàng loạt: data = [{customer, amount}]. Một số tiền không hợp lệ thì không ghi dòng nào. Trả {updated: số khách đã ghi,
+	missing: [mã khách không còn trên hệ thống]}."""
 	_guard()
 	guard_target_write()   # cấp Quản lý kênh chỉ xem
 	if not _has_target_field():
 		frappe.throw(_("Site chưa có field custom_monthly_target (cài app npp trước)."))
-	if isinstance(data, str):
-		data = frappe.parse_json(data)
-	n = 0
-	for row in (data or []):
-		cust = (row.get("customer") or "").strip()
-		if cust and frappe.db.exists("Customer", cust):
-			frappe.db.set_value("Customer", cust, "custom_monthly_target", flt(row.get("amount")))
-			n += 1
-	return {"updated": n}
+	amounts = {}
+	for row in posted(data, list):
+		customer = str(row.get("customer") or "").strip()
+		if customer:
+			amounts[customer] = posted_money(row.get("amount"), _("Mục tiêu của {0}").format(customer))
+	known = set(frappe.get_all("Customer", filters={"name": ["in", list(amounts)]}, pluck="name")) if amounts else set()
+	missing = [c for c in amounts if c not in known]
+	for customer in known & set(amounts):
+		frappe.db.set_value("Customer", customer, "custom_monthly_target", amounts[customer])
+	return {"updated": len(amounts) - len(missing), "missing": missing}
 
 
 def _acc(d: dict, k: str, v: float) -> None:

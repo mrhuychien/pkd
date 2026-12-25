@@ -1,6 +1,7 @@
 import { html } from '../lib/dom.js';
-import { formatCurrency, formatVNDShort, escapeHtml } from '../lib/format.js';
+import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
+import { readMoney, readPasted } from '../lib/money.js';
 import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
 import { showToast } from '../components/toast.js';
@@ -18,7 +19,9 @@ let _months = 1;
 let _pace = 0;
 let _rows = [];                 // toàn bộ dòng (mọi trang)
 let _ly = null;                 // có số hệ thống cũ: {label "Cả T12/2025", note}, để đối chiếu khi đặt mục tiêu
-const _pending = new Map();     // customer → giá trị đang nhập (chưa lưu) — sống sót khi chuyển trang
+const _pending = new Map();     // customer → bản nháp {text, value, why} chưa lưu — sống sót khi chuyển trang, đổi kỳ, lưu khách khác
+const draft = (text) => ({ text, ...readMoney(text) });   // value null = chưa đọc được số: không lưu, không coi là 0
+const amountDraft = (n) => draft(formatNumber(n));
 
 /** Tô màu % đạt theo nhịp kỳ vọng: ≥ nhịp = xanh, ≥80% nhịp = vàng, còn lại đỏ. */
 function attBadge(pct) {
@@ -55,9 +58,10 @@ export async function render({ container, query }) {
             </div>
             <details class="kd-mt-2" style="font-size:.85rem;">
                 <summary style="cursor:pointer;color:var(--kd-text-muted);">📋 Dán hàng loạt từ Excel/Sheets</summary>
-                <p class="kd-text-sm kd-text-muted kd-mt-2" style="margin-bottom:6px;">Mỗi dòng: <code>Tên (hoặc mã)</code> &lt;tab/phẩy&gt; <code>mục tiêu</code>. Bấm "Áp dụng" để điền vào bảng (chưa lưu), kiểm tra rồi "Lưu tất cả".</p>
-                <textarea id="kd-tg2-paste" rows="4" placeholder="NPP Hà Nội	150000000&#10;NPP Hải Phòng, 90000000" style="width:100%;padding:8px;border:1px solid var(--kd-border);border-radius:8px;background:var(--kd-surface);color:var(--kd-text);font-family:monospace;font-size:.8rem;"></textarea>
+                <p class="kd-text-sm kd-text-muted kd-mt-2" style="margin-bottom:6px;">Mỗi dòng: <code>Tên (hoặc mã)</code> &lt;tab/phẩy&gt; <code>mục tiêu</code>, viết <code>150.000.000</code>, <code>150 tr</code> hay <code>1,5 tỷ</code> đều được. Bấm "Áp dụng" để điền vào bảng (chưa lưu), kiểm tra rồi "Lưu tất cả".</p>
+                <textarea id="kd-tg2-paste" rows="4" placeholder="NPP Hà Nội	150.000.000&#10;NPP Hải Phòng, 90 tr" style="width:100%;padding:8px;border:1px solid var(--kd-border);border-radius:8px;background:var(--kd-surface);color:var(--kd-text);font-family:monospace;font-size:.8rem;"></textarea>
                 <button id="kd-tg2-apply" type="button" class="kd-mt-2" style="${BTN}background:var(--kd-surface-2);color:var(--kd-text);border:1px solid var(--kd-border);">Áp dụng vào bảng</button>
+                <div id="kd-tg2-bad" class="kd-text-sm kd-mt-2" style="color:var(--kd-danger);overflow-wrap:anywhere;" aria-live="polite"></div>
             </details>
             <div id="kd-tg2-table" class="kd-mt-3"><div class="kd-skeleton" style="height:240px;"></div></div>
         </div>
@@ -66,12 +70,12 @@ export async function render({ container, query }) {
     document.getElementById('kd-tg2-fill').addEventListener('click', fillSuggestions);
     document.getElementById('kd-tg2-saveall').addEventListener('click', saveAll);
     document.getElementById('kd-tg2-apply').addEventListener('click', applyPaste);
+    _pending.clear();   // vào lại màn / đổi kênh: khách khác
     await load(1);
 }
 
 async function load(months) {
     _months = months;
-    _pending.clear();   // dữ liệu server mới → bỏ nháp cũ
     const fresh = turn('kd-tg2-totals');
     try {
         const d = await api.mgr.targets(_k, months);
@@ -117,9 +121,12 @@ function renderTable(rows) {
     const root = document.getElementById('kd-tg2-table');
     const noun = CHANNEL_NOUN[_k];
     if (!_rows.length) { root.innerHTML = `<div class="kd-text-center kd-text-muted" style="padding:1rem;">Không có ${noun}</div>`; return; }
+    // Mục tiêu 150đ là "150.000.000" mà bản trước đọc dấu chấm thành dấu thập phân rồi lưu: % đạt vọt lên nên nằm tít trang cuối.
+    const tiny = _rows.filter((r) => r.monthly_target > 0 && r.monthly_target < 1000).map((r) => r.customer_name);
     // Giá trị ô = bản nháp (_pending) nếu có, không thì giá trị server — nhờ vậy
     // chuyển trang không mất dữ liệu đang nhập; "Lưu tất cả" gom nháp MỌI trang.
-    root.innerHTML = paged({
+    root.innerHTML = (tiny.length ? `<p class="kd-text-sm" id="kd-tg2-tiny" style="color:var(--kd-danger);">⚠️ ${tiny.length} khách đang có mục tiêu dưới 1.000đ, nhiều khả năng do bản trước đọc nhầm số dán vào: ${
+        escapeHtml(tiny.slice(0, 5).join(', '))}${tiny.length > 5 ? '…' : ''}. Nhập lại rồi lưu.</p>` : '') + paged({
         rows: _rows,
         pageSize: 10,
         render: (slice) => html`
@@ -127,15 +134,15 @@ function renderTable(rows) {
             <thead><tr><th>${noun}</th><th>Tỉnh</th><th>Mục tiêu/tháng</th><th>Gợi ý</th><th class="kd-text-end">Doanh số kỳ</th><th class="kd-text-end">% đạt</th></tr></thead>
             <tbody>
                 ${slice.map((r) => {
-                    const val = _pending.has(r.customer) ? _pending.get(r.customer) : (r.monthly_target || 0);
-                    const dirty = _pending.has(r.customer) && Number(_pending.get(r.customer)) !== (r.monthly_target || 0);
+                    const p = _pending.get(r.customer), dirty = p && p.value !== (r.monthly_target || 0);
                     return html`<tr>
                     <td data-label="${noun}"><strong>${escapeHtml(r.customer_name)}</strong>${dirty ? ' <span class="kd-badge kd-badge-warning">nháp</span>' : ''}</td>
                     <td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td>
                     <td data-label="Mục tiêu/tháng" style="white-space:nowrap;">
-                        <input type="number" min="0" step="1000000" class="kd-tg2-input" data-c="${escapeHtml(r.customer)}" data-sug="${r.suggested || 0}" value="${val}"
+                        <input type="text" inputmode="decimal" autocomplete="off" class="kd-tg2-input" data-c="${escapeHtml(r.customer)}" data-sug="${r.suggested || 0}" value="${escapeHtml(p ? p.text : formatNumber(r.monthly_target || 0))}"
                                style="width:130px;padding:6px 8px;border:1px solid var(--kd-border);border-radius:8px;background:var(--kd-surface);color:var(--kd-text);">
                         <button class="kd-tg2-save" data-c="${escapeHtml(r.customer)}" type="button" style="padding:6px 10px;font-size:.8rem;border:none;border-radius:8px;background:var(--kd-season-grad);color:#fff;font-weight:700;cursor:pointer;">Lưu</button>
+                        <div class="kd-tg2-why kd-text-sm" style="color:var(--kd-danger);white-space:normal;">${escapeHtml(p?.why || '')}</div>
                     </td>
                     <td data-label="Gợi ý" style="white-space:nowrap;">
                         ${r.suggested ? html`<span class="kd-text-muted">${formatVNDShort(r.suggested)}</span> <a href="javascript:void(0)" class="kd-tg2-use kd-link kd-text-sm" data-c="${escapeHtml(r.customer)}">dùng</a>` : '<span class="kd-text-muted">—</span>'}
@@ -148,72 +155,85 @@ function renderTable(rows) {
             </tbody>
         </table></div>`,
         onDraw: (el) => {
-            el.querySelectorAll('.kd-tg2-input').forEach((inp) =>
-                inp.addEventListener('input', () => _pending.set(inp.dataset.c, parseFloat(inp.value) || 0)));
+            el.querySelectorAll('.kd-tg2-input').forEach((inp) => {
+                inp.addEventListener('input', () => { _pending.set(inp.dataset.c, draft(inp.value)); why(inp, ''); });
+                inp.addEventListener('change', () => settle(inp));   // rời ô: viết lại số đã hiểu ("150 tr" → 150.000.000) cho người gõ đối chiếu
+            });
             el.querySelectorAll('.kd-tg2-save').forEach((b) => b.addEventListener('click', () => saveTarget(b.dataset.c, el)));
             el.querySelectorAll('.kd-tg2-use').forEach((b) => b.addEventListener('click', () => {
                 const inp = el.querySelector(`.kd-tg2-input[data-c="${CSS.escape(b.dataset.c)}"]`);
-                if (inp) { inp.value = inp.dataset.sug || 0; _pending.set(b.dataset.c, parseFloat(inp.value) || 0); inp.focus(); }
+                if (inp) { inp.value = formatNumber(inp.dataset.sug || 0); settle(inp); inp.focus(); }
             }));
         },
     }) + (_ly ? _ly.note : '');
+}
+
+const why = (inp, text) => { inp.parentElement.querySelector('.kd-tg2-why').textContent = text; };
+
+/** Chốt chữ trong ô thành bản nháp: đọc được thì viết lại theo kiểu 150.000.000, không thì ghi lý do dưới ô. */
+function settle(inp) {
+    const d = draft(inp.value);
+    if (d.value !== null) inp.value = d.text = formatNumber(d.value);
+    _pending.set(inp.dataset.c, d);
+    why(inp, d.why);
+    return d;
 }
 
 /** Điền gợi ý (TB 3 tháng × 1.1) vào MỌI dòng chưa có mục tiêu — TẤT CẢ các trang. */
 function fillSuggestions() {
     let n = 0;
     _rows.forEach((r) => {
-        const cur = _pending.has(r.customer) ? Number(_pending.get(r.customer)) : (r.monthly_target || 0);
-        if (cur <= 0 && (r.suggested || 0) > 0) { _pending.set(r.customer, r.suggested); n++; }
+        const cur = _pending.has(r.customer) ? _pending.get(r.customer).value : (r.monthly_target || 0);
+        if (cur === 0 && (r.suggested || 0) > 0) { _pending.set(r.customer, amountDraft(r.suggested)); n++; }
     });
     if (n) renderTable(_rows);   // vẽ lại để thấy giá trị + badge nháp
     showToast(n ? `Đã điền gợi ý cho ${n} khách (mọi trang) — kiểm tra rồi "Lưu tất cả"` : 'Tất cả đã có mục tiêu', n ? 'info' : 'success');
 }
 
-/** Lưu mọi bản nháp khác giá trị server (gom từ TẤT CẢ các trang). */
+/** Lưu mọi bản nháp khác giá trị server (gom từ TẤT CẢ các trang). Còn ô chưa đọc được số thì chưa lưu gì cả. */
 async function saveAll() {
-    const changed = [];
+    const changed = [], unread = [];
     _rows.forEach((r) => {
-        if (!_pending.has(r.customer)) return;
-        const cur = Number(_pending.get(r.customer)) || 0;
-        if (cur !== (r.monthly_target || 0)) changed.push({ customer: r.customer, amount: cur });
+        const p = _pending.get(r.customer);
+        if (!p) return;
+        if (p.value === null) unread.push(r);
+        else if (p.value !== (r.monthly_target || 0)) changed.push({ customer: r.customer, amount: p.value });
     });
+    if (unread.length) {
+        showToast(`Chưa lưu: ${unread.length} ô chưa đọc được số (${unread.slice(0, 3).map((r) => r.customer_name).join(', ')}${unread.length > 3 ? '…' : ''})`, 'warning', 6000);
+        return;
+    }
     if (!changed.length) { showToast('Không có thay đổi để lưu', 'info'); return; }
     try {
         const r = await api.mgr.setTargetsBulk(changed);
-        showToast(`Đã lưu ${r.updated} khách`, 'success');
+        changed.forEach((x) => { if (_pending.get(x.customer)?.value === x.amount) _pending.delete(x.customer); });
+        const gone = r.missing?.length || 0;
+        showToast(`Đã lưu ${r.updated} khách${gone ? `, ${gone} khách không còn trên hệ thống` : ''}`, gone ? 'warning' : 'success');
         load(_months);
     } catch (err) {
         showToast('Lỗi lưu: ' + (err.message || ''), 'error');
     }
 }
 
-/** Dán từ Excel/Sheets: mỗi dòng "tên/mã <tab|,> số" — khớp trên TOÀN BỘ danh sách. */
+/** Dán từ Excel/Sheets — khớp trên TOÀN BỘ danh sách. Dòng không chắc thì liệt kê kèm lý do, không điền. */
 function applyPaste() {
-    const ta = document.getElementById('kd-tg2-paste');
-    const text = (ta.value || '').trim();
-    if (!text) { showToast('Chưa có dữ liệu để dán', 'info'); return; }
-    const byCode = new Map(_rows.map((r) => [r.customer.toLowerCase(), r]));
-    const byName = new Map(_rows.map((r) => [(r.customer_name || '').toLowerCase().trim(), r]));
-    let ok = 0, miss = 0;
-    for (const line of text.split('\n')) {
-        if (!line.trim()) continue;
-        const parts = line.split(/\t|,|;|\s{2,}/).map((s) => s.trim()).filter(Boolean);
-        if (parts.length < 2) { miss++; continue; }
-        const amount = parseFloat(parts[parts.length - 1].replace(/[^\d.-]/g, '')) || 0;
-        const key = parts.slice(0, -1).join(' ').toLowerCase().trim();
-        const row = byCode.get(key) || byName.get(key);
-        if (row && amount > 0) { _pending.set(row.customer, amount); ok++; } else { miss++; }
-    }
-    if (ok) renderTable(_rows);
-    showToast(`Đã áp dụng ${ok} dòng${miss ? `, ${miss} dòng không khớp` : ''} — kiểm tra rồi "Lưu tất cả"`, ok ? 'success' : 'error');
+    const text = document.getElementById('kd-tg2-paste').value || '';
+    if (!text.trim()) { showToast('Chưa có dữ liệu để dán', 'info'); return; }
+    const { hits, bad } = readPasted(text, _rows);
+    hits.forEach(({ amount }, customer) => _pending.set(customer, amountDraft(amount)));
+    if (hits.size) renderTable(_rows);
+    document.getElementById('kd-tg2-bad').innerHTML = bad.length ? `<b>${bad.length} dòng chưa điền:</b><ul style="margin:4px 0 0;padding-left:18px;">${
+        bad.slice(0, 20).map((b) => `<li>Dòng ${b.line} “${escapeHtml(b.text)}”: ${escapeHtml(b.why)}</li>`).join('')}</ul>${bad.length > 20 ? `và ${bad.length - 20} dòng nữa` : ''}` : '';
+    showToast(`Đã điền ${hits.size} khách vào bảng${bad.length ? `, ${bad.length} dòng chưa điền được` : ''}${hits.size ? ' — kiểm tra rồi "Lưu tất cả"' : ''}`,
+        !hits.size ? 'error' : bad.length ? 'warning' : 'success');
 }
 
 async function saveTarget(customer, root) {
-    const input = root.querySelector(`.kd-tg2-input[data-c="${CSS.escape(customer)}"]`);
-    const amount = input ? (parseFloat(input.value) || 0) : (Number(_pending.get(customer)) || 0);
+    const inp = root.querySelector(`.kd-tg2-input[data-c="${CSS.escape(customer)}"]`), d = settle(inp);
+    if (d.value === null) { showToast(`Chưa lưu: ${d.why}`, 'warning'); return; }
     try {
-        await api.mgr.setTarget(customer, amount);
+        await api.mgr.setTarget(customer, d.value);
+        if (_pending.get(customer)?.value === d.value) _pending.delete(customer);
         showToast('Đã lưu mục tiêu', 'success');
         load(_months);
     } catch (err) {
