@@ -1,7 +1,7 @@
 // Số trên các màn của cổng /kd: một khách một số nợ ở mọi màn, phần nào không nằm trong các ô thì nói ra; số tính theo khoảng ngày nào thì ghi
 // khoảng ngày đó; tháng chưa tới để trống; chữ ai đọc cũng hiểu. Trang + view thật, API thật trên MariaDB. Số của máy chủ: test_figures.py.
 //
-//	node tests/ui_figures.mjs [nhóm …]     nhóm = no ngung phu luyke chitieu tet khampha chu; không ghi = tất cả
+//	node tests/ui_figures.mjs [nhóm …]     nhóm = no ngung phu luyke chitieu tet khampha lamtron trong chu; không ghi = tất cả
 //
 // DB = BC_TEST_DB (mặc định pkd_test_ui_figures) + "_<cổng>", bị XOÁ và dựng lại; cổng = UI_PORTS (hai cổng), mặc định 8230,8231.
 import fs from 'node:fs';
@@ -117,7 +117,12 @@ const NHOM = {
         const q = await w.mo('#/'), luy = await bieuDo(q, 'kd-bc-cum');
         T.same('điểm cuối của luỹ kế = ô Doanh số thực bán', [luy.sets[0].data[7], await q.locator('#kd-bc-body .kd-stat-tile').nth(2).locator('.kd-stat-value').innerText()], [Math.round(d.totals.net / 1e6), so(d.totals.net / 1e6)]);
         T.check('tiêu đề khối kênh không đếm sai số kênh', (await chu(q, '#kd-bc-body')).includes('luôn đủ các kênh') && d.channels.length === 5, d.channels.length);
+        const o = (p_, khung) => p_.locator(`${khung} .kd-month-tile`).evaluateAll((l) => l.map((e) => [e.querySelector('.kd-month-label').innerText.trim(), e.querySelector('.kd-month-value').innerText.trim(), e.title]).filter(([t]) => /^T[1-4]\/27$/.test(t))), CHUA = [1, 2, 3, 4].map((t) => [`T${t}/27`, '—']);
+        T.same('ô tháng chưa tới: "—", không phải 0', await o(q, '#kd-bc-body'), [...CHUA, ...CHUA].map((x) => [...x, 'Chưa tới tháng này']));
         await q.context().close();
+        const t = await w.mo('#/tet'), cu = await w.mo('#/tet', sua('get_tet_business', (x) => { delete x.asof; }));
+        T.same('màn Tết, ô tháng chưa tới: "—"; máy chủ bản cũ chưa gửi hôm nay thì như trước', [(await o(t, '#kd-tb-body')).map((x) => x.slice(0, 2)), (await o(cu, '#kd-tb-body')).map((x) => x[1])], [CHUA, ['0', '0', '0', '0']]);
+        await t.context().close(); await cu.context().close();
     },
 
     /** Chỉ tiêu: tháng chưa tới chưa có gì để chấm. */
@@ -150,7 +155,29 @@ const NHOM = {
             await T.sach(p, `Tết 2026 mở từ nút, ${o}`);
             await p.context().close();
         }
+        // Cửa sổ dài hơn chỉ đáng gợi ý khi nó đã mở. Hôm nay còn 241 ngày tới mùng 1, cửa sổ dài nhất chọn được là 180 ngày.
+        // Bỏ các mùa trước khỏi biểu đồ thì khung biểu đồ cũng phải nói vì sao trống.
+        const loi = async (f = () => {}) => {
+            const q = await he.mo('#/tet', sua('get_tet_dashboard', (d) => { d.series = d.series.filter((s) => s.is_current); f(d); }));
+            await T.chonO(q, '#kd-tet-ig', 'Hàng truyền thống');
+            const ghi = await chuCua(q.locator('#kd-tet-body .kd-tet-note')), bieu = await chuCua(q.locator('#kd-tet-body .kd-empty'));
+            const nut = await q.locator('[data-tet-window]').count();
+            await q.context().close();
+            return [/nên số mùa này đang là 0\. ?(.*)$/.exec(ghi.find((x) => x.startsWith('⏳')))?.[1], nut, /Mùa này chưa vào cửa sổ tính.*$/.exec(bieu.join(' '))?.[0], ghi.some((x) => /Đã bán [\d,]+ (?:tr|tỷ).* TRƯỚC cửa sổ/.test(x))];
+        };
+        T.same('còn 241 ngày: không bảo chọn cửa sổ dài hơn, không nút mở rộng; nói ngày cửa sổ dài nhất mở', await loi(), ['Cửa sổ dài nhất, 180 ngày, đến 10/08/2026 mới mở.', 0, 'Mùa này chưa vào cửa sổ tính.', true]);
+        T.same('còn 170 ngày: cửa sổ 180 ngày đã mở thì gợi ý, có nút mở rộng', await loi((d) => { d.cards.days_to_tet = 170; }), ['Chọn Cửa sổ dài hơn để tính từ sớm hơn.', 1, 'Mùa này chưa vào cửa sổ tính — chọn Cửa sổ dài hơn.', true]);
+        T.same('đang chọn cửa sổ dài nhất mà vẫn chưa mở: không câu gợi ý nào', (await loi((d) => { d.window_days = 180; })).slice(0, 2), ['', 0]);
+
         const p = await w.mo('#/tet');
+        const haiKhoi = async () => [(await oSo(p, 'NPP đã lên đơn')).length > 0, (await p.locator('#kd-tet-body .kd-kpi-label', { hasText: 'NPP đã lên đơn' }).innerText()).toLowerCase(), (await p.locator('#kd-tet-body h3', { hasText: 'Chuỗi MT trong cửa sổ Tết' }).innerText()).split(' — ')[0]];
+        const moi = await haiKhoi();
+        await T.chonO(p, '#kd-tet-ig', 'Hàng truyền thống');
+        T.same('lọc một nhóm hàng: hai khối đếm khách mua mọi hàng thì ghi "(mọi hàng)"', [moi, await haiKhoi()], [[true, 'npp đã lên đơn', 'Chuỗi MT trong cửa sổ Tết'], [true, 'npp đã lên đơn (mọi hàng)', 'Chuỗi MT trong cửa sổ Tết (mọi hàng)']]);
+        await T.chonO(p, '#kd-tet-ig', '');
+        const mung1 = await w.mo('#/tet', sua('get_tet_dashboard', (d) => { d.cards.days_to_tet = 0; })), tq = await w.mo('#/', sua('get_overview', (d) => { Object.assign(d.tet, { days_to_tet: 0, in_window: true }); }));
+        T.same('đúng mùng 1: "Hôm nay", không phải "Đã qua" hay "còn 0 ngày"', [(await oSo(mung1, 'Còn đến Tết 2027'))[0], await chu(tq, '#kd-ov-tet')], ['Hôm nay', '🧧 Mùa Tết 2027 — hôm nay mùng 1. Xem theo dõi Tết →']);
+        await mung1.context().close(); await tq.context().close();
         T.same('đang giữa mùa: không câu "chưa có", không nút', [await p.locator('[data-tet-year]').count(), /Chưa có hoá đơn hàng Tết nào|Cửa sổ mở ngày/.test(await chu(p, '#kd-view'))], [0, false]);
         await p.context().close();
     },
@@ -194,6 +221,34 @@ const NHOM = {
         await T.bam(q, '#kd-ex-run');
         T.same('khách chỉ mua kỳ trước: có trong bảng, không vẽ cột 0 trên biểu đồ', [mat.length > 0, (await dongBang(q.locator('#kd-ex-result'))).length, await q.locator('#kd-ex-chart-card').isVisible()], [true, mat.length, false]);
         await q.context().close();
+    },
+
+    /** Số sát ngưỡng đổi đơn vị; phần trăm âm rất nhỏ. */
+    async lamtron() {
+        const p = await w.mo('#/them'), DOI = { 0: '0 ₫', 999999: '999.999 ₫', 1000000: '1,0 tr', 9940000: '9,9 tr', 9960000: '10 tr', 10000000: '10 tr', 999400000: '999 tr', 999600000: '1,0 tỷ', 1000000000: '1,0 tỷ', 9960000000: '10 tỷ', 123400000000: '123 tỷ',
+            '-999600000': '-1,0 tỷ', '-9960000': '-10 tr', '-0.4': '0 ₫', '999999.6': '1,0 tr' };
+        const ra = await p.evaluate(async (l) => { const m = await import(document.querySelector('script[type=module]').src.replace('shell.js', 'lib/format.js')); return l.map((n) => [m.formatVNDShort(Number(n)), m.formatCurrency(1234567)]); }, Object.keys(DOI));
+        T.same('tiền rút gọn: làm tròn rồi mới chọn đơn vị ("1,0 tỷ", không phải "1000 tr"; "10 tr", không phải "10,0 tr")', ra.map(([x]) => sq(x)), Object.values(DOI));
+        T.check('số và đơn vị nối bằng dấu cách không ngắt dòng', ra.every(([x, y]) => /^[\d.,-]+\u00a0(?:₫|tr|tỷ)$/.test(x) && y === '1.234.567\u00a0₫'), ra);
+        await p.context().close();
+
+        const AM = -0.3, thay = [];
+        const xem = async (h, fn, f, doc) => { const q = await w.mo(h, sua(fn, f)); thay.push([h, ...await doc(q)]); await q.context().close(); };
+        await xem('#/', 'get_overview', (d) => { d.total.attainment_pct = AM; d.channels.forEach((c) => { c.attainment_pct = AM; }); }, async (q) => [(await oSo(q, '% Đạt chỉ tiêu'))[0].split(' ')[0], ...new Set(await chuCua(q.locator('#kd-ov-channels .kd-dash-sub', { hasText: 'đạt' })))]);
+        await xem('#/chitieu', 'get_target_attainment', (d) => d.matrix.forEach((x) => { if (x.attainment_pct != null) Object.assign(x, { attainment_pct: AM, pace_pct: 50, actual: -1e6 }); }), async (q) => [...new Set(await chuCua(q.locator('.kd-cell-light:not(.kd-cell-empty)')))]);
+        await xem('#/ql-target?k=npp', 'targets', (d) => { d.rows.forEach((r) => { Object.assign(r, { target: 1e9, revenue: -3e6, attainment_pct: AM }); }); d.totals.revenue = -3e6; }, async (q) => [(await oSo(q, '% hoàn thành'))[0], ...new Set((await dongBang(q.locator('#kd-tg2-table'))).map((r) => r['% đạt']))]);
+        await xem(`#/ql-khach?k=npp&c=${E(A)}`, 'customer_detail', (d) => { Object.assign(d.target, { attainment_pct: AM, monthly_target: 1e9 }); }, async (q) => [(await oSo(q, 'Mục tiêu'))[0]]);
+        T.same('trả về nhiều hơn bán ra một chút: "0%", không phải "-0%"', thay, [['#/', '0%', 'đạt 0%'], ['#/chitieu', '0%'], ['#/ql-target?k=npp', '0%', '0%'], [`#/ql-khach?k=npp&c=${E(A)}`, '0%']]);
+    },
+
+    /** Kênh chưa chọn nhóm khách trong PKD Settings: máy chủ trả chuỗi 12 tháng rỗng. */
+    async trong() {
+        for (const [h, fn, id] of [['#/npp', 'get_npp_dashboard', 'kd-npp-12m'], ['#/dulich', 'get_tourism_dashboard', 'kd-dl-12m']]) {
+            const p = await w.mo(h, sua(fn, (d) => { d.series_12m = []; })), the = khoi(p, 'Doanh số 12 tháng');
+            T.same(`${h}: thẻ biểu đồ nói vì sao trống`, [await p.locator(`#${id}`).count(), await chuCua(the.locator('.kd-empty'))], [0, ['📭 Chưa có dữ liệu Chưa chọn nhóm khách của kênh này trong PKD Settings.']]);
+            await T.sach(p, `${h}, kênh chưa có nhóm khách`);
+            await p.context().close();
+        }
     },
 
     /** Mọi màn: tiền viết một kiểu, ngày viết một kiểu, không lộ tên cột, chữ lập trình. */

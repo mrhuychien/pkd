@@ -305,7 +305,7 @@ function renderAll(d) {
             <div class="kd-kpi-card"><div class="kd-kpi-label">Độ đa dạng</div><div class="kd-kpi-value">${s.skus || 0} <span style="font-size:.8rem;font-weight:600;">SKU</span></div>
                 <div class="kd-kpi-sub">${(h ? g.bought : s.groups_bought) || 0}/${g.total_groups || 0} nhóm hàng kênh bán 12 tháng qua</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Mục tiêu</div>
-                <div class="kd-kpi-value">${t.attainment_pct == null ? '—' : t.attainment_pct.toFixed(0) + '%'}</div>
+                <div class="kd-kpi-value">${t.attainment_pct == null ? '—' : `${Math.round(t.attainment_pct) || 0}%`}</div>
                 <div class="kd-kpi-sub">${t.monthly_target ? formatVNDShort(t.monthly_target) + '/tháng · nhịp ~' + (t.expected_pace_pct || 0).toFixed(0) + '%' : (t.available === false ? 'Site chưa có mục tiêu theo khách' : 'Chưa đặt mục tiêu')}</div></div>${h ? gridNote(growthNote(s, h)) : ''}
         </div>
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Xu hướng doanh số &amp; sản lượng (12 tháng)</h3>

@@ -31,7 +31,7 @@ function attBadge(pct) {
     if (pct === null || pct === undefined) return '<span class="kd-text-muted">— chưa đặt</span>';
     const ref = _pace || 100;
     const color = pct >= ref ? 'var(--kd-success)' : (pct >= ref * 0.8 ? 'var(--kd-warning)' : 'var(--kd-danger)');
-    return `<strong style="color:${color};">${pct.toFixed(0)}%</strong>`;
+    return `<strong style="color:${color};">${Math.round(pct) || 0}%</strong>`;
 }
 
 const BTN = 'padding:8px 14px;font-size:.85rem;border:none;border-radius:10px;font-weight:700;cursor:pointer;';
@@ -121,7 +121,7 @@ function drawTotals() {
     byId('kd-tg2-totals').innerHTML = html`
         <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng mục tiêu</div><div class="kd-kpi-value">${formatVNDShort(target)}</div></div>
         <div class="kd-kpi-card"><div class="kd-kpi-label">Doanh số thực</div><div class="kd-kpi-value">${formatVNDShort(t.revenue || 0)}</div>${_ly ? `<div class="kd-kpi-sub">${_ly.label}: <span class="kd-old-nb">${t.ly == null ? '—' : formatVNDShort(t.ly)}</span></div>` : ''}</div>
-        <div class="kd-kpi-card"><div class="kd-kpi-label">% hoàn thành</div><div class="kd-kpi-value">${done === null ? '—' : `${done.toFixed(0)}%`}</div><div class="kd-kpi-sub">Nhịp kỳ vọng ~${_pace.toFixed(0)}%</div></div>
+        <div class="kd-kpi-card"><div class="kd-kpi-label">% hoàn thành</div><div class="kd-kpi-value">${done === null ? '—' : `${Math.round(done) || 0}%`}</div><div class="kd-kpi-sub">Nhịp kỳ vọng ~${_pace.toFixed(0)}%</div></div>
     `;
 }
 

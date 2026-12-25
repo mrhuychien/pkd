@@ -331,8 +331,21 @@ def explore_(w):
 		one = {r["key"]: r["value"] for r in rows("2026-11-01", "2026-12-24", "", dimension="item_group")[0]}
 		g = max(one, key=one.get)
 		c("chọn một nhóm hàng vẫn chỉ ra nhóm đó", near(sum(r["value"] for r in rows("2026-11-01", "2026-12-24", "", item_group=g)[0]), one[g]) and len(one) > 1, one)
-		names = [r["name"] for r in explore.get_item_groups()]
-		c("ô chọn nhóm hàng: đủ mọi nhóm, theo thứ tự tên", names == sorted(x[0] for x in frappe.db.sql("SELECT name FROM `tabItem Group`")) and len(names) > 2, names)
+		def groups():
+			return [r["name"] for r in explore.get_item_groups()]
+		leaves = groups()
+		c("ô chọn nhóm hàng: đủ mọi nhóm lá, theo thứ tự tên; không có nhóm gốc, chọn vào thì số nào cũng 0", leaves == sorted(
+			x[0] for x in frappe.db.sql("SELECT name FROM `tabItem Group`") if x[0] != "All Item Groups") and len(leaves) > 2, leaves)
+		one_item = frappe.db.sql("SELECT name, item_group FROM `tabItem` ORDER BY name LIMIT 1")[0]
+		frappe.db.sql("UPDATE `tabItem` SET item_group = 'All Item Groups' WHERE name = %s", one_item[:1])
+		by_item = groups()
+		frappe.db.sql("UPDATE `tabItem` SET item_group = %s WHERE name = %s", (one_item[1], one_item[0]))
+		line = frappe.db.sql("SELECT name, item_group FROM `tabSales Invoice Item` ORDER BY name LIMIT 1")[0]
+		frappe.db.sql("UPDATE `tabSales Invoice Item` SET item_group = 'All Item Groups' WHERE name = %s", line[:1])
+		by_line = groups()
+		frappe.db.sql("UPDATE `tabSales Invoice Item` SET item_group = %s WHERE name = %s", (line[1], line[0]))
+		c("nhóm cha có mặt hàng, hay có dòng hoá đơn cũ, gắn thẳng vào thì vẫn chọn được", by_item == by_line == sorted([*leaves, "All Item Groups"])
+			and groups() == leaves, (by_item, by_line))
 		csv = call("customer", "2026-11-01", "2026-12-24", compare="yoy", fmt="csv", hist=1)["csv"].splitlines()
 		full = call("customer", "2026-11-01", "2026-12-24", compare="prev", fmt="csv", hist=1)["csv"].splitlines()
 		c("tệp CSV: kỳ trước chưa đủ số thì để trống ô", len(csv) == len(full) > 2 and all(x.endswith(",,") for x in csv[1:]) and not any(

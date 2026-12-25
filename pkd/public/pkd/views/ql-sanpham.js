@@ -117,8 +117,9 @@ async function loadData(months) {
         renderSkuTable();
         loadSlow();
         loadDepth();
-        const sel = document.getElementById('kd-sp-ws');
+        const sel = document.getElementById('kd-sp-ws'), chosen = sel.value;
         sel.innerHTML = _groups.filter((g) => g.buyers !== null).map((g) => `<option value="${escapeHtml(g.item_group)}">${escapeHtml(g.item_group)}</option>`).join('');
+        if ([...sel.options].some((o) => o.value === chosen)) sel.value = chosen;   // đổi kỳ thì vẫn xem nhóm đang chọn
         loadWhiteSpace();
         charts.destroy();
         const Chart = await loadChartLib();

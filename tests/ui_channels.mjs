@@ -7,7 +7,7 @@
 // tính lại ở đây cũng đúng. Ca không có trong seed (tháng hở, chuỗi có địa chỉ giao, phản hồi về muộn…): sửa phản hồi thật trên đường về.
 // DB = BC_TEST_DB (mặc định pkd_test_ui_b) + "_<cổng>", bị XOÁ và dựng lại; cổng = UI_PORTS (ba cổng), mặc định 8210,8211,8212.
 import { spawnSync } from 'child_process';
-import { bieuDo, cap, chay, cho, chu, chuCua, dauVet, doan, dongBang, khoi, oSo, so, sq, tang, tien } from './ui_lib.mjs';
+import { bieuDo, cap, chay, cho, chu, chuCua, dauVet, doan, dongBang, khoi, oSo, so, sq, tang, thangNgan, tien } from './ui_lib.mjs';
 
 const CONG = (process.env.UI_PORTS || '8210,8211,8212').split(','), CHON = process.argv.slice(2), thu = (man) => !CHON.length || CHON.includes(man);
 const DON_VI = { npp: 'NPP', mt: 'Chuỗi', dulich: 'Khách' }, A = 'NPP Thử Nghiệm A', C = 'NPP Thử Nghiệm C', E = encodeURIComponent;
@@ -25,7 +25,7 @@ const ngayTB = (v) => (v < 0.5 ? 'dưới 1 ngày' : `${so(v)} ngày`);   // chu
 /** Biểu đồ + chú giải khi trỏ vào: chữ của từng đường (tháng 5 triệu), chữ cuối của từng tháng. */
 const bieuDoCu = async (p, id) => ({ ...await bieuDo(p, id), ...await p.evaluate((i) => {
     const c = window.Chart.getChart(i), f = c.options.plugins.tooltip.callbacks;
-    return { tro: c.data.datasets.map((d) => f.label({ dataset: d, parsed: { y: 5e6 } })), chan: c.data.labels.map((_, k) => f.footer([{ dataIndex: k }])) };
+    return { tro: c.data.datasets.map((d) => f.label({ dataset: d, parsed: { y: 5e6 } }).replaceAll('\u00a0', ' ')), chan: c.data.labels.map((_, k) => f.footer([{ dataIndex: k }])) };
 }, id) });
 const chanCu = (rows) => rows.map((r) => (r.old ? 'Số của hệ thống cũ' : ''));
 
@@ -74,7 +74,7 @@ async function haiDuong(p, id, rows, nhan) {
     const b = await bieuDoCu(p, id), nay = rows.map((r) => r.amount), trang = id === 'kd-kh-12m' && !rows.some((r) => r.ly);   // khách mới / mã cũ chưa nối: không vẽ đường số 0
     if (id === 'kd-kh-12m') ca('khach: không có số năm trước', trang);
     T.same(`${nhan}: biểu đồ 12 tháng có đường năm trước, chú giải nói tháng nào của hệ thống cũ`, [b.labels, b.sets.map((s) => [s.label, s.data]), b.tro, b.chan],
-        [rows.map((r) => r.month), trang ? [[null, nay]] : [['Doanh số', nay], ['Cùng kỳ năm trước', rows.map((r) => r.ly)]], trang ? ['5,0 tr'] : ['Doanh số: 5,0 tr', 'Cùng kỳ năm trước: 5,0 tr'], chanCu(rows)]);
+        [rows.map((r) => thangNgan(r.month)), trang ? [[null, nay]] : [['Doanh số', nay], ['Cùng kỳ năm trước', rows.map((r) => r.ly)]], trang ? ['5,0 tr'] : ['Doanh số: 5,0 tr', 'Cùng kỳ năm trước: 5,0 tr'], chanCu(rows)]);
 }
 /** Biểu đồ xu hướng của Quản lý kênh: tháng không có số thùng / không có số năm trước thì để trống. */
 async function xuHuong(p, id, rows, h, nhan, them = '') {

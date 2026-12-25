@@ -1,11 +1,11 @@
-// Bố cục của MỌI màn /kd ở sáu bề rộng, và những chỗ chỉ sai ở một bề rộng hay một năm. Số trên màn: ui_reports.mjs, ui_channels.mjs.
+// Bố cục của MỌI màn /kd ở tám bề rộng, và những chỗ chỉ sai ở một bề rộng hay một năm. Số trên màn: ui_reports.mjs, ui_channels.mjs.
 //	node ui_layout.mjs
 // DB = BC_TEST_DB (mặc định pkd_test_ui_layout) + "_<cổng>", bị XOÁ và dựng lại; cổng = UI_PORTS, mặc định 8220.
-import { boCuc, chay, cho, tang, tien } from './ui_lib.mjs';
+import { boCuc, chay, cho, sq, tang, tien } from './ui_lib.mjs';
 
 const MAN = ['/', '/theongay', '/lichsu', '/npp', '/mt', '/dulich', '/them', '/trungbay', '/tet', '/chitieu', '/khampha',
     '/ql-ov', '/ql-sp', '/ql-khach', '/ql-target', '/ql-alert', '/ql-debt', '/ql-ds', '/npp-tt'];
-const RONG = [1280, 1024, 820, 768, 390, 360], dt = (r) => r < 768;
+const RONG = [1280, 1024, 820, 768, 390, 360, 344, 320], dt = (r) => r < 768;
 /** Phần khuất (px) cho phép ở 768 và 820px: bằng bản chưa có số cũ đo trên cùng dữ liệu; bảng mục tiêu thì ít hơn (bản đó 76) nhờ ô nhập thu hẹp. */
 const TRAN = { 'kd-ql-table': 138, 'kd-tg2-table': 60, 'kd-ql-matrix': 369 };
 
@@ -27,7 +27,7 @@ await chay({ ten: 'ui_layout', db: process.env.BC_TEST_DB || 'pkd_test_ui_layout
     const nay = await w.api('pkd.api.report.get_business_report', { fiscal_year: '' });
     const khach = nay.top_customers.find((r) => r.route).route;
 
-    console.log('\n── Mọi màn × sáu bề rộng ──');
+    console.log('\n── Mọi màn × tám bề rộng ──');
     const di = async (rong) => {
         const p = await w.mo('#/', { dt: dt(rong), rong }), hong = [];
         for (const m of [...MAN, khach]) {
@@ -63,7 +63,7 @@ await chay({ ten: 'ui_layout', db: process.env.BC_TEST_DB || 'pkd_test_ui_layout
             const chuGiai = await p.evaluate(() => Object.values(window.Chart.instances).filter((c) => c.config.type === 'line').flatMap((c) =>
                 c.data.datasets.map((ds, i) => [!!ds.spanGaps, c.options.plugins.tooltip.callbacks.label({ dataset: ds, datasetIndex: i, dataIndex: 0, parsed: { x: 0, y: 1234567 } })])));
             check('chú giải của đường Tết: mùa chỉ có số theo tháng ghi "≈", không lẫn thẻ HTML', chuGiai.some(([uoc]) => uoc) && chuGiai.some(([uoc]) => !uoc)
-                && chuGiai.every(([uoc, c]) => !/[<>]/.test(c) && c.endsWith(`: ${uoc ? '≈ ' : ''}1,2 tr`)), chuGiai);
+                && chuGiai.every(([uoc, c]) => !/[<>&]/.test(c) && sq(c).endsWith(`: ${uoc ? '≈ ' : ''}1,2 tr`)), chuGiai);
         }
         await T.chonO(p, '#kd-tet-year', '2024');
         const hep = await p.evaluate(() => [...document.querySelectorAll('.kd-donut-name')].filter((e) => e.getBoundingClientRect().width < 60).map((e) => e.innerText));

@@ -932,19 +932,19 @@ def portion(w, a, b, ch, by=None, group=None, gross=False) -> dict:
 
 
 def sold_before(w, year, n, ch, group) -> dict | None:
-	"""Đã bán trước cửa sổ của một mùa nằm trọn ở hệ thống cũ: đi lùi từng tháng tới khi cả tháng bán dưới 1% phần trong cửa sổ."""
+	"""Đã bán trước cửa sổ của một mùa nằm trọn ở hệ thống cũ: đi lùi từng tháng tới khi cả công ty bán cả tháng dưới 1% phần trong cửa
+	sổ, rồi cộng phần của kênh đang lọc trong các tháng đó."""
 	g = group or "Hàng Tết"
 
-	def sold(a, b):
-		return portion(w, a, b, ch, group=g, gross=True).get(None, 0)
+	def sold(a, b, kenh=None):
+		return portion(w, a, b, kenh, group=g, gross=True).get(None, 0)
 
 	start, end = TET[year - 1] + DAY, TET[year] - (n + 1) * DAY
 	floor, total, first, est = sold(end + DAY, TET[year]) / 100, 0, None, False
 	while end >= start and sold(end.replace(day=1), month_end(end)) >= floor > 0:
 		a = max(start, end.replace(day=1))
-		if not sold(a, end):
-			break
-		total, first, est = total + sold(a, end), a, est or (a.day, end) != (1, month_end(end))
+		if sold(a, end, ch):
+			total, first, est = total + sold(a, end, ch), a, est or (a.day, end) != (1, month_end(end))
 		end = a - DAY
 	return first and {"amount": total, "first_date": str(first), "from": str(start), "to": str(TET[year] - (n + 1) * DAY), "groups": [g],
 		"estimated": est, "scope": "item_group" if group else "tet_groups",
@@ -1030,19 +1030,24 @@ def tet_(w, days=("2026-08-20", "2026-11-10", "2026-12-24", "2027-01-31", "2027-
 					was = tet.get_tet_dashboard(2027, ch, group, n)["sold_before_window"]
 					bad(f"{at_} đã bán trước cửa sổ: mùa ở ERPNext như không có số cũ", d["sold_before_window"] == was, (d["sold_before_window"], was))
 		c(f"{day}: đường luỹ kế, thẻ, theo khách, độ phủ của 4 kênh × {len(filters)} bộ lọc khớp dòng trần", not bad, bad[:6])
-	if note:
-		return
+
+
+def tet_cu_(w):
+	print("\n── Mùa Tết nằm ở hệ thống cũ; hai nhóm hàng Tết ──")
 	with at(w, "2026-12-24") as (t, bad):
-		kinds = set()
+		kinds, amounts = set(), {}
 		for year in (2025, 2026):
 			for ch in (None, "npp", "mt"):
 				for n in (14, 47, 60, 150):
 					for group in (None, "Hàng Tết", "Hàng truyền thống"):
 						got, want = tet.get_tet_dashboard(year, ch, group, n, 1)["sold_before_window"], sold_before(w, year, n, ch, group)
 						kinds.add(want and want["estimated"])
+						amounts.setdefault((year, n, group), {})[ch] = (got or {}).get("amount", 0)
 						bad(f"{year} {ch} {n} {group}", got == want or (got and want and near(got["amount"], want["amount"], 5)
 							and {**got, "amount": 0} == {**want, "amount": 0}), (got, want and {**want, "amount": float(want["amount"])}))
 	c("mùa ở hệ thống cũ: số đã bán trước cửa sổ khớp dòng trần, tháng cắt ngang ghi là số ước", not bad and {True, False} <= kinds, (bad[:3], kinds))
+	over = [(k, v, every[None]) for k, every in amounts.items() for v in every.values() if v > every[None] + 1]
+	c("đã bán trước cửa sổ: không kênh nào bán nhiều hơn cả công ty", len(amounts) == 24 and not over, over[:4])
 	with K.old_item_group(w, "MH13", "Quà Tết thử"), at(w, "2026-12-24") as (t, bad):
 		for year, ch, n in ((2025, None, 14), (2026, None, 60), (2026, "npp", 14)):
 			got, want = tet.get_tet_dashboard(year, ch, None, n, 1)["sold_before_window"], sold_before(w, year, n, ch, None)
@@ -1250,7 +1255,7 @@ def ho_(w):
 
 
 GROUPS = {"npp": npp_, "mt": mt_, "dulich": dulich_, "khach": customer_, "hanhdong": actions_, "ql_tongquan": ql_tongquan_,
-	"ql_sanpham": ql_sanpham_, "ql_chitieu": ql_chitieu_, "ql_khach": ql_khach_, "ql_bang": ql_bang_, "chitieu": chitieu_, "tet": tet_, "ho": ho_,
+	"ql_sanpham": ql_sanpham_, "ql_chitieu": ql_chitieu_, "ql_khach": ql_khach_, "ql_bang": ql_bang_, "chitieu": chitieu_, "tet": tet_, "tet_cu": tet_cu_, "ho": ho_,
 	"ca": ca_, "tat": tat_}
 
 

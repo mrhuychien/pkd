@@ -25,7 +25,7 @@ const tangSan = (v) => (v == null ? '—' : `${v >= 0 ? '▲' : '▼'} ${Math.ab
 const uoc = (v, e) => `${e ? '≈ ' : ''}${tien(v)}`, bo = (...l) => l.filter(Boolean);
 /** Ô tăng trưởng: phần trăm + cặp số; khách / mã chưa nối mà kỳ này đã sang ERPNext (chuaRo): không phần trăm, số 0 là chưa biết. */
 const oTang = (two, chuaRo) => (!two || (!two[0] && !two[1]) ? '—' : chuaRo && !two[0] ? `— / ${tien(two[1])}` : `${chuaRo ? '—' : tang(two)} ${cap(two)}`);
-const cu = (r) => !!r.old_only, NHAN = ' hệ thống cũ', ten = (r) => sq(r.customer_name) + (cu(r) ? NHAN : ''), duong = (r) => (cu(r) ? null : `#${r.route}`);
+const cu = (r) => !!r.old_only, NHAN = ' hệ thống cũ', ten = (r) => sq(r.customer_name) + (cu(r) ? NHAN : ''), duong = (r) => (cu(r) ? null : `#/khach/${encodeURIComponent(r.route.slice(7))}`);
 /** Hai số của cặp so, đơn vị triệu, giữ dấu như số lớn ngay trên. */
 const capTrieu = (two) => `${trieu(two[0])} / ${trieu(two[1])}`;
 /** Nhãn "hệ thống cũ" nghĩa là gì (như oldTagNote của old-figures.js, với khách). */
@@ -90,8 +90,8 @@ async function kiemBaoCao(p, nhan) {
     T.same(`${nhan}: bốn ô lớn`, await cacChu(p, `${B} .kd-stat-tile > :not(.kd-stat-label)`), [trieu(t.gross), o('gross'),
         trieu(t.returns), sq((c ? `${c.label}: ${capTrieu(c.totals.returns)}` : thieuSo) + truoc(lon(pv.returns))), trieu(t.net), o('net'),
         pt(t.return_rate_pct, 2), sq((c ? `${c.label}: ${tyLe.join(' / ')}` : thieuSo) + truoc(pv.return_rate_pct == null ? '' : pt(pv.return_rate_pct, 2)))]);
-    T.same(`${nhan}: 24 ô tháng, tháng thiếu số là "—"`, await cacChu(p, `${B} .kd-month-value`),
-        ['gross', 'returns'].flatMap((k) => d.months.map((x) => (!x[k] && ho(d, 'cur').includes(x.key) ? '—' : trieu(x[k])))));
+    T.same(`${nhan}: 24 ô tháng, tháng thiếu số hay chưa tới là "—"`, await cacChu(p, `${B} .kd-month-value`),
+        ['gross', 'returns'].flatMap((k) => d.months.map((x) => (!x[k] && (ho(d, 'cur').includes(x.key) || x.key > d.asof.slice(0, 7)) ? '—' : trieu(x[k])))));
     T.same(`${nhan}: năm kênh so với năm trước`, await cacChu(p, `${B} .kd-old-mini`), d.channels.map((k) => sq(`${c && !caNam ? 'So cùng kỳ' : 'So năm trước'}${
         c ? ` (${c.label})` : ''} ${tang(c?.channels_net[k.key])} ${c ? capTrieu(c.channels_net[k.key]) : ''}`)));
     T.check(`${nhan}: tiêu đề tỷ trọng kênh nói đúng khoảng thời gian`, await the(p, `Tỷ trọng các kênh (thực bán, ${ho(d, 'cur').length ? `thiếu ${dsThang(ho(d, 'cur'))}` : 'cả năm'})`));
@@ -251,8 +251,8 @@ async function kiemTetBan(p, nhan) {
     const mua = (chuoi) => (pv ? ` cả năm ${d.prev.fiscal_year}: ${chuoi(pv)}` : '');
     T.same(`${nhan}: bốn ô, cả năm trước`, await cacChu(p, `${B} .kd-stat-tile > :not(.kd-stat-label)`), [trieu(t.gross), `bán ra${mua((x) => trieu(x.gross))}`, trieu(t.returns),
         `hàng Tết khách trả${mua((x) => trieu(x.returns))}`, pt(t.return_rate_pct, 2), `trả lại ÷ bán ra${mua((x) => pt(x.return_rate_pct, 2))}`, trieu(t.net), `bán ra − trả lại${mua((x) => trieu(x.net))}`]);
-    T.same(`${nhan}: ô tháng, tháng thiếu số là "—"`, await cacChu(p, `${B} .kd-month-value`),
-        d.months.map((x) => (!x.net && ho(d, 'cur').includes(String(x.key).replace(/(..)$/, '-$1')) ? '—' : trieu(x.net))));
+    T.same(`${nhan}: ô tháng, tháng thiếu số hay chưa tới là "—"`, await cacChu(p, `${B} .kd-month-value`),
+        d.months.map((x) => [x.net, String(x.key).replace(/(..)$/, '-$1')]).map(([v, k]) => (!v && (ho(d, 'cur').includes(k) || k > d.asof.slice(0, 7)) ? '—' : trieu(v))));
     const hang = await the(p, 'Số lượng theo mã hàng Tết');
     T.same(`${nhan}: mã hàng, số không tách / không đếm được là "—"`, (await bang(p, hang)).slice(1), d.products.map((r) =>
         [sq(r.item_code) + (cu(r) ? NHAN : ''), sq(r.item_name), r.uom, dem(r.qty_out), r.qty_ret ? so(-r.qty_ret) : dem(r.qty_ret), so(r.qty), so(r.net), dem(r.customers), null]));
@@ -302,7 +302,7 @@ async function kiemNhipTet(p, nhan) {
             : `cùng mốc mùa trước: ${so(v.prev_same_offset)}${hut}`] : [])]);
     T.same(`${nhan}: đường từng mùa; điểm lẻ của mùa cũ có chấm, nối với nhau, chú giải ghi số ước`, await p.evaluate(() => {
         const c = window.Chart.getChart('kd-tet-chart');
-        return c.data.datasets.map((s) => [s.label, s.data, [].concat(s.pointRadius).map((r) => r > 0), !!s.spanGaps, c.options.plugins.tooltip.callbacks.label({ dataset: s, parsed: { y: s.data.findLast((x) => x != null) } })]);
+        return c.data.datasets.map((s) => [s.label, s.data, [].concat(s.pointRadius).map((r) => r > 0), !!s.spanGaps, c.options.plugins.tooltip.callbacks.label({ dataset: s, parsed: { y: s.data.findLast((x) => x != null) } }).replaceAll('\u00a0', ' ')]);
     }), ve.map((s) => {
         const n = `Tết ${s.year}${{ partial: ' (thiếu đầu mùa)', month: ' (số theo tháng)' }[s.coverage] || ''}`, l = s.points.map((x) => x.cum), cuoi = l.findLast((x) => x != null);
         return [n, l, roi(s) ? le(s) : [false], roi(s), `${n}: ${cuoi == null ? '—' : uoc(cuoi, roi(s))}`];
@@ -354,8 +354,9 @@ async function kiemChiTieu(p, nhan) {
 
 async function chitieu(m) {
     const luu = [], MODAL = '#kd-modal-mount', oCua = (t, k) => `td[data-thang="${t}"][data-kenh="${k}"]`, ig = (i) => `.kd-tg-ig[data-i="${i}"]`, amt = (i) => `.kd-tg-amt[data-i="${i}"]`;
-    let p = await moMan(m, 'chitieu', { sua: async (h, a) => {
+    let p = await moMan(m, 'chitieu', { sua: async (h, a, that) => {
         if (h === 'get_target_attainment' && a.nam === '2025') await cho(800);   // năm 2025 về muộn hơn năm chọn sau
+        if (h === 'get_item_groups') return [...await that(), { name: 'Nhóm chưa bán' }];
         return h === 'save_target' ? { ok: luu.push(JSON.parse(a.data)) } : undefined;
     } });
     await xem(p, 'Chỉ tiêu 1280', kiemChiTieu);
@@ -374,7 +375,7 @@ async function chitieu(m) {
     await p.locator(amt(0)).pressSequentially('600000000');   // gõ từng phím: vẽ lại danh sách giữa chừng là mất con trỏ
     await T.sach(p, 'Chỉ tiêu 1280, hộp nhập', MODAL);
     await T.bam(p, '#kd-tg-save');
-    T.same('lưu: chỉ gửi nhóm hàng và số tiền', luu, [{ nam: 2026, thang: 12, kenh: 'npp', chi_tieu_thang: 9e8, items: [{ item_group: nhom[0].item_group, chi_tieu: 6e8 }, { item_group: la, chi_tieu: 3e8 }] }]);
+    T.same('lưu: chỉ gửi nhóm hàng, số tiền và mốc của bản đang mở', luu, [{ nam: 2026, thang: 12, kenh: 'npp', chi_tieu_thang: 9e8, modified: null, items: [{ item_group: nhom[0].item_group, chi_tieu: 6e8 }, { item_group: la, chi_tieu: 3e8 }] }]);
     await p.selectOption('#kd-tg-year', '2025');
     await T.chonO(p, '#kd-tg-year', '2027');
     p.nhan.get_target_attainment = await m.api('pkd.api.targets.get_target_attainment', { nam: 2027 });   // phản hồi cuối cùng trang nhận là của 2025

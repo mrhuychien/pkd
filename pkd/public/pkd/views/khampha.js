@@ -77,7 +77,7 @@ export async function render({ container }) {
         }
     });
 
-    document.getElementById('kd-ex-run').addEventListener('click', () => runQuery());
+    document.getElementById('kd-ex-run').addEventListener('click', () => { fillItemGroups('kd-ex-ig'); runQuery(); });
     document.getElementById('kd-ex-csv').addEventListener('click', () => downloadCsv());
     runQuery();  // chạy lần đầu với mặc định
 }

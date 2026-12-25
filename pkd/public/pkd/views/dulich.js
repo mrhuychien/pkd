@@ -2,8 +2,9 @@ import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
 import { customerHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
-import { daysText } from '../lib/days.js';
+import { daysText, monthText } from '../lib/days.js';
 import { banner } from '../components/banner.js';
+import { emptyState } from '../components/empty-state.js';
 import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
@@ -91,12 +92,13 @@ function renderBody(d) {
 
 async function renderChart(series) {
     const el = document.getElementById('kd-dl-12m');
-    if (!el || !series.length) return;
+    if (!el) return;
+    if (!series.length) { el.parentElement.outerHTML = emptyState({ title: 'Chưa có dữ liệu', message: 'Chưa chọn nhóm khách của kênh này trong PKD Settings.' }); return; }
     const Chart = await loadChartLib(), ly = lastYearLine(series);
     charts.destroy();
     charts.add(new Chart(el, {
         type: 'line',
-        data: { labels: series.map((s) => s.month), datasets: [{ data: series.map((s) => s.amount), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,.12)', fill: true, tension: 0.3, ...(ly && { label: 'Doanh số' }) }, ...(ly ? [ly] : [])] },
+        data: { labels: series.map((s) => monthText(s.month)), datasets: [{ data: series.map((s) => s.amount), borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,.12)', fill: true, tension: 0.3, ...(ly && { label: 'Doanh số' }) }, ...(ly ? [ly] : [])] },
         options: { responsive: true, maintainAspectRatio: false, ...(ly && { interaction: { mode: 'index', intersect: false } }), plugins: { legend: ly ? { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } : { display: false }, tooltip: { callbacks: { label: (c) => `${ly ? `${c.dataset.label}: ` : ''}${formatVNDShort(c.parsed.y)}`, footer: oldMonthFooter(series) } } }, scales: { y: { ticks: { callback: (v) => formatVNDShort(v) } } } },
     }));
 }

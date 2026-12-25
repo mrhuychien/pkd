@@ -22,12 +22,14 @@ export const cho = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const nghin = (n) => (n < 0 ? '-' : '') + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 /** 1234567 → "1.234.567" */
 export const so = (n) => nghin(Math.round(Number(n)));
-/** Như formatVNDShort: "1,6 tỷ", "12 tỷ", "9,5 tr", "33 tr", "200.000 ₫". */
+/** Như formatVNDShort: "1,6 tỷ", "12 tỷ", "9,5 tr", "33 tr", "200.000 ₫". Đơn vị nhỏ nhất mà số đã làm tròn còn dưới 1000. */
 export function tien(n) {
     n = Number(n) || 0;
-    const a = Math.abs(n), le = (v, c) => v.toFixed(c).replace('.', ',');
-    return a >= 1e9 ? `${le(n / 1e9, a >= 1e10 ? 0 : 1)} tỷ` : a >= 1e6 ? `${le(n / 1e6, a >= 1e7 ? 0 : 1)} tr` : `${so(n)} ₫`;
+    const ghi = (v) => { const x = v.toFixed(1); return Math.abs(x) < 10 ? x : v.toFixed(0); }, tr = ghi(n / 1e6);
+    return Math.abs(Math.round(n)) < 1e6 ? `${so(n)} ₫` : Math.abs(tr) < 1000 ? `${tr.replace('.', ',')} tr` : `${ghi(n / 1e9).replace('.', ',')} tỷ`;
 }
+/** "2026-05" → "T5/26", nhãn tháng trên trục biểu đồ. */
+export const thangNgan = (ym) => `T${Number(ym.split('-')[1])}/${ym.slice(2, 4)}`;
 /** Tăng trưởng của cặp [nay, trước] như trên màn: "▲ 12.3%"; kỳ gốc dưới 1 triệu hay không có cặp → "—". */
 export function tang(cap) {
     if (!cap || Math.abs(cap[1] || 0) < 1e6) return '—';
@@ -90,6 +92,16 @@ export const boCuc = (page, khung = '#kd-view') => page.evaluate((k) => {
         bao(!trongCuon && !chuY && e.textContent.trim() && e.scrollWidth > e.clientWidth + 1 && st.overflowX === 'hidden', 'chữ bị cắt', e);
         bao(e.matches('.kd-old-pct, .kd-old-pair, .kd-old-tag') && e.getClientRects().length > 1, 'gãy dòng', e);
     });
+    // Số một dòng, đơn vị rớt xuống dòng sau: ô số, và số tiền trong bảng, không được như vậy (câu văn dài, "206 ngày" trong bảng thì được)
+    const chu = document.createTreeWalker(document.querySelector(k), NodeFilter.SHOW_TEXT), vung = document.createRange();
+    while (chu.nextNode()) {
+        const n = chu.currentNode;
+        if (!n.parentElement.closest('.kd-kpi-value, .kd-stat-value, .kd-old-nb, td') || !n.parentElement.getClientRects().length) continue;
+        for (const m of n.data.matchAll(n.parentElement.closest('.kd-kpi-value, .kd-stat-value') ? /\d[\d.,]*\s(?:₫|(?:tr|tỷ|ngày|thùng)(?!\p{L}))/gu : /\d[\d.,]*\s(?:₫|(?:tr|tỷ)(?!\p{L}))/gu)) {
+            vung.setStart(n, m.index); vung.setEnd(n, m.index + m[0].length);
+            if (new Set([...vung.getClientRects()].map((r) => Math.round(r.top))).size > 1) loi.push(`số rời đơn vị: "${m[0]}" trong "${n.parentElement.closest('td, div').textContent.trim().replace(/\s+/g, ' ').slice(0, 50)}"`);
+        }
+    }
     return [...new Set(loi)].slice(0, 6);
 }, khung);
 

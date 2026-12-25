@@ -327,6 +327,7 @@ def _tet_business(tet_year, channel, so) -> dict:
 		"available": True,
 		"tet_year": year,
 		"tet_date": str(td),
+		"asof": nowdate(),
 		"period": {"fiscal_year": fy_name, "start": str(start), "end": str(end)},
 		"prev": prev,
 		"channel": channel,

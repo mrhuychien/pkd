@@ -77,7 +77,7 @@ function renderGrid(attMap) {
             const inner = target != null
                 ? `<div>${formatVNDShort(target)}</div>
                    <div class="kd-text-sm kd-text-muted">TH ${gap || later ? '—' : formatVNDShort(actual)}</div>
-                   <span class="kd-cell-light ${lc}">${later ? 'chưa tới' : attain != null ? attain.toFixed(0) + '%' : '—'}</span>`
+                   <span class="kd-cell-light ${lc}">${later ? 'chưa tới' : attain != null ? `${Math.round(attain) || 0}%` : '—'}</span>`
                 : `<span class="kd-cell-light kd-cell-empty">+ nhập</span>`;
             tds += `<td data-label="${label}" class="kd-matrix-cell" data-thang="${thang}" data-kenh="${key}">${inner}${a.ly == null ? '' : `<div class="kd-old-ly">T${thang}/${_nam - 1}: ${formatVNDShort(a.ly)}</div>`}</td>`;
         });

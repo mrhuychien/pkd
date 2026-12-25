@@ -1,7 +1,7 @@
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
-import { daysText } from '../lib/days.js';
+import { daysText, monthText } from '../lib/days.js';
 import { some, unmatchedNote } from '../components/aging.js';
 import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
@@ -115,7 +115,7 @@ async function renderChart(series) {
     charts.destroy();
     charts.add(new Chart(el, {
         type: 'bar',
-        data: { labels: series.map((s) => s.month), datasets: [{ data: series.map((s) => s.amount), backgroundColor: '#3b82f6', borderRadius: 4, ...(ly && { label: 'Doanh số' }) }, ...(ly ? [ly] : [])] },
+        data: { labels: series.map((s) => monthText(s.month)), datasets: [{ data: series.map((s) => s.amount), backgroundColor: '#3b82f6', borderRadius: 4, ...(ly && { label: 'Doanh số' }) }, ...(ly ? [ly] : [])] },
         options: { responsive: true, maintainAspectRatio: false, ...(ly && { interaction: { mode: 'index', intersect: false } }), plugins: { legend: ly ? { position: 'bottom', reverse: true, labels: { boxWidth: 12, font: { size: 11 } } } : { display: false }, tooltip: { itemSort: (a, b) => a.datasetIndex - b.datasetIndex, callbacks: { label: (c) => `${ly ? `${c.dataset.label}: ` : ''}${formatVNDShort(c.parsed.y)}`, footer: oldMonthFooter(series) } } }, scales: { y: { ticks: { callback: (v) => formatVNDShort(v) } } } },
     }));
 }

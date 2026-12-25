@@ -136,23 +136,24 @@ def _with_old_season(so, cum, td, n, channel, item_group, extra) -> tuple:
 
 def _old_sold_before(so, start, end, cur_tet, channel, item_group) -> dict | None:
 	"""Phần hệ thống cũ của _sold_before_window([start, end]): các tháng bán LIỀN TRƯỚC cửa sổ, đi lùi tới khi cả tháng bán dưới 1%
-	phần đã bán trong cửa sổ — hàng Tết bán lẻ giữa năm không phải đầu mùa. → {amount, first (date), groups, estimated: có tháng
-	cắt ngang, ước theo ngày} | None; không phần nào của cửa sổ nằm ở hệ thống cũ → None."""
+	phần đã bán trong cửa sổ — hàng Tết bán lẻ giữa năm không phải đầu mùa. Các tháng đó chọn theo số của MỌI kênh và mọi nhóm cùng
+	loại hàng, rồi mới lấy phần của kênh và nhóm đang lọc: mỗi kênh lùi tới một tháng riêng thì một kênh bán trước cửa sổ nhiều hơn
+	cả công ty. → {amount, first (date), groups, estimated: có tháng cắt ngang, ước theo ngày} | None; không phần nào của cửa sổ
+	nằm ở hệ thống cũ → None."""
 	is_tet = not item_group or item_group in tet_item_groups() or is_tet_group(item_group)
 
-	def sold(a, b) -> tuple:
-		w = so.window(a, b, by="group", kind=None if item_group else "tet", channel=channel, mode="current", tet=is_tet)
-		rows = {g: v["gross"] for g, v in w["rows"].items() if not item_group or g == item_group}
+	def sold(a, b, channel=None, group=None if is_tet else item_group) -> tuple:
+		w = so.window(a, b, by="group", kind="tet" if is_tet else None, channel=channel, mode="current", tet=is_tet)
+		rows = {g: v["gross"] for g, v in w["rows"].items() if not group or g == group}
 		return sum(rows.values()), {g for g, v in rows.items() if v > 0}, w["q"] == "est"
 
 	floor = sold(add_days(end, 1), cur_tet)[0] * 0.01
 	total, first, groups, estimated = 0.0, None, set(), False
 	while floor > 0 and end >= start and sold(get_first_day(end), get_last_day(end))[0] >= floor:
 		a = max(getdate(start), getdate(get_first_day(end)))
-		amount, names, est = sold(a, end)
-		if amount <= 0:
-			break
-		total, first, groups, estimated = total + amount, a, groups | names, estimated or est
+		amount, names, est = sold(a, end, channel, item_group)
+		if amount > 0:
+			total, first, groups, estimated = total + amount, a, groups | names, estimated or est
 		end = add_days(a, -1)
 	return {"amount": total, "first": first, "groups": groups, "estimated": estimated} if first else None
 

@@ -2,16 +2,23 @@
 
 import * as api from '../lib/api.js';
 
+/** Điền danh mục vào ô #id. Gọi lại được: đã điền thì thôi, lần trước hỏng thì tải lại (nút Làm mới, nút Chạy của màn). */
 export async function fillItemGroups(id) {
     const sel = document.getElementById(id);   // lấy trước khi chờ: rời màn rồi quay lại thì đây là ô cũ, không điền hai lần vào ô mới
-    let groups;
+    let groups, failed = false;
     try {
         groups = await api.cached.itemGroups();
     } catch (err) {
+        failed = true;
+    }
+    if (sel.dataset.filled) return;
+    sel.querySelector('option[disabled]')?.remove();
+    if (failed) {
         const o = new Option('Chưa tải được danh mục, bấm nút làm mới');
         o.disabled = true;
         sel.add(o);
         return;
     }
+    sel.dataset.filled = '1';
     groups.forEach((g) => sel.add(new Option(g.name, g.name)));
 }

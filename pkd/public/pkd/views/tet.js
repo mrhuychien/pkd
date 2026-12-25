@@ -6,6 +6,7 @@
 
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
+import { daysText } from '../lib/days.js';
 import { routeHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
@@ -50,7 +51,7 @@ export async function render({ container }) {
     const loadAll = () => Promise.all([loadBusiness(), load()]);
     ['kd-tet-year', 'kd-tet-channel'].forEach((id) => document.getElementById(id).addEventListener('change', loadAll));
     ['kd-tet-ig', 'kd-tet-window'].forEach((id) => document.getElementById(id).addEventListener('change', load));
-    document.getElementById('kd-tet-run').addEventListener('click', loadAll);
+    document.getElementById('kd-tet-run').addEventListener('click', () => { fillItemGroups('kd-tet-ig'); loadAll(); });
     // Nút "Mở rộng cửa sổ" trong cảnh báo (delegation trên body — node sống suốt view).
     document.getElementById('kd-tet-body').addEventListener('click', (e) => {
         const b = e.target.closest('[data-tet-window]');
@@ -136,6 +137,10 @@ async function load() {
     }
 }
 
+/** Cửa sổ n ngày trước mùng 1 đã mở chưa. */
+const opened = (d, n) => n >= (d.cards?.days_to_tet || 0);
+const longest = (d) => Math.max(...WINDOWS, d.settings_window_days || 0);
+
 /** Bán kính từng điểm: mùa ở hệ thống cũ chỉ có điểm lẻ (cuối tháng, mùng 1), hai bên trống → phải chấm mới thấy. */
 const dots = (d, s) => s.points.map((p, i, a) => (d.history && s.coverage !== 'full' && p.cum != null
     && a[i - 1]?.cum == null && a[i + 1]?.cum == null ? 3 : 0));
@@ -144,15 +149,15 @@ function noticeHtml(d) {
     const out = [];
     const ws = formatDate(d.window_start);
     if (d.phase === 'before_window') {
-        const daysTo = Math.round((new Date(d.window_start) - new Date(new Date().toDateString())) / 86400000);
+        const n = longest(d), from = new Date(new Date(d.tet_date) - n * 86400000);
         out.push(`<div class="kd-tet-note kd-tet-note-warn">⏳ Hôm nay <b>chưa vào cửa sổ</b> tính mùa Tết ${d.tet_year}:
-            cửa sổ ${d.window_days} ngày bắt đầu từ <b>${ws}</b>${daysTo > 0 ? ` (còn ${formatNumber(daysTo)} ngày)` : ''} — nên số mùa này đang là 0.
-            Chọn <b>Cửa sổ</b> dài hơn để tính từ sớm hơn.</div>`);
+            cửa sổ ${d.window_days} ngày bắt đầu từ <b>${ws}</b> (còn ${formatNumber(d.cards.days_to_tet - d.window_days)} ngày) — nên số mùa này đang là 0.
+            ${opened(d, n) ? 'Chọn <b>Cửa sổ</b> dài hơn để tính từ sớm hơn.' : n > d.window_days ? `Cửa sổ dài nhất, ${n} ngày, đến <b>${formatDate(from)}</b> mới mở.` : ''}</div>`);
     }
     const sb = d.sold_before_window;
     if (sb && sb.amount > 0) {
         const what = sb.scope === 'item_group' ? `nhóm <b>${escapeHtml(d.item_group)}</b>` : `<b>hàng Tết</b> (${(sb.groups || []).map(escapeHtml).join(', ')})`;
-        const btn = sb.suggested_window > d.window_days
+        const btn = sb.suggested_window > d.window_days && opened(d, sb.suggested_window)
             ? ` <button type="button" class="kd-btn-sm" data-tet-window="${sb.suggested_window}">Mở rộng cửa sổ lên ${sb.suggested_window} ngày</button>` : '';
         out.push(`<div class="kd-tet-note kd-tet-note-warn">⚠️ Đã bán <b>${sb.estimated ? approx(sb.amount) : formatVNDShort(sb.amount)}</b> ${what} từ <b>${formatDate(sb.first_date)}</b>
             — TRƯỚC cửa sổ (${ws}) nên <b>chưa được tính</b> vào mùa này.${btn}
@@ -178,13 +183,13 @@ function renderBody(body, d) {
     const mt = d.mt_status;
     // Mùa nằm ở hệ thống cũ: số tới một ngày giữa tháng là số ước → "≈", không phần trăm.
     const money = (v, est) => (est ? approx(v) : formatVNDShort(v));
-    const early = d.phase === 'before_window';
+    const early = d.phase === 'before_window', all = d.item_group ? ' (mọi hàng)' : '';   // hai khối đếm khách không theo ô Nhóm hàng
     const prevNote = c.prev_coverage === 'none'
         ? `mùa Tết ${c.prev_year} chưa có dữ liệu để so`
         : early ? 'chưa tới mốc để so với mùa trước'
         : (c.cur_estimated || c.prev_estimated) && c.cum_prev_same_offset != null
             ? `cùng mốc mùa trước ${money(c.cum_prev_same_offset, c.prev_estimated)}${c.prev_coverage === 'partial' ? ' (mùa trước thiếu số đầu cửa sổ)' : ''}`
-        : (c.vs_prev_pct != null ? `${c.vs_prev_pct.toFixed(0)}% so cùng mốc mùa trước${c.prev_coverage === 'partial' ? ' (mùa trước thiếu dữ liệu đầu cửa sổ)' : ''}` : 'mùa trước chưa bán tới mốc này');
+        : (c.vs_prev_pct != null ? `${Math.round(c.vs_prev_pct) || 0}% so cùng mốc mùa trước${c.prev_coverage === 'partial' ? ' (mùa trước thiếu dữ liệu đầu cửa sổ)' : ''}` : 'mùa trước chưa bán tới mốc này');
     const thieu = d.history && c.prev_coverage === 'partial' ? ' (thiếu số đầu cửa sổ)' : '';
     const offLbl = d.phase === 'before_window' ? 'chưa vào cửa sổ' : `đến mốc D${c.off_today}`;
     body.innerHTML = html`
@@ -195,7 +200,7 @@ function renderBody(body, d) {
         ${noticeHtml(d)}
         <div class="kd-kpi-grid">
             <div class="kd-kpi-card"><div class="kd-kpi-label">Còn đến Tết ${d.tet_year}</div>
-                <div class="kd-kpi-value">${c.days_to_tet > 0 ? formatNumber(c.days_to_tet) + ' ngày' : 'Đã qua'}</div>
+                <div class="kd-kpi-value">${c.days_to_tet > 0 ? daysText(c.days_to_tet) : c.days_to_tet === 0 ? 'Hôm nay' : 'Đã qua'}</div>
                 <div class="kd-kpi-sub">Mùng 1: ${formatDate(d.tet_date)}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Luỹ kế mùa này <span class="kd-text-muted">(${offLbl})</span></div>
                 <div class="kd-kpi-value">${money(c.cum_current || 0, c.cur_estimated)}</div>
@@ -203,7 +208,7 @@ function renderBody(body, d) {
             <div class="kd-kpi-card"><div class="kd-kpi-label">Ước cả mùa <span class="kd-text-muted">(thô)</span></div>
                 <div class="kd-kpi-value">${c.est_full_season != null ? money(c.est_full_season, c.cur_estimated || c.prev_estimated) : '—'}</div>
                 <div class="kd-kpi-sub">${c.prev_full_season != null ? `${d.history ? `Mùa trước${d.item_group ? '' : ' (mọi hàng)'}` : 'Mùa trước cả mùa'}: ${money(c.prev_full_season, c.prev_estimated)}${thieu}` : 'cần mùa trước có dữ liệu để ước'}</div></div>
-            ${cov ? `<div class="kd-kpi-card"><div class="kd-kpi-label">NPP đã lên đơn</div>
+            ${cov ? `<div class="kd-kpi-card"><div class="kd-kpi-label">NPP đã lên đơn${all}</div>
                 <div class="kd-kpi-value">${formatNumber(cov.current)}</div>
                 <div class="kd-kpi-sub">${c.prev_coverage === 'none' ? 'mùa trước chưa có dữ liệu' : early ? 'chưa vào cửa sổ'
                     : cov.prev_same_offset == null ? 'chưa so được tới cùng mốc: số cũ chỉ theo tháng' : `cùng mốc mùa trước: ${formatNumber(cov.prev_same_offset)}${thieu}`}</div></div>` : ''}
@@ -215,7 +220,7 @@ function renderBody(body, d) {
         ${accumHtml(d)}
 
         ${mt && early ? closedCard('Chuỗi MT trong cửa sổ Tết', d, 'bảng này ghi chuỗi nào đã đặt hàng, chuỗi nào chưa')
-            : mt ? `<div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Chuỗi MT trong cửa sổ Tết — đã đơn ${mt.ordered_count} · chưa ${mt.pending_count}</h3>
+            : mt ? `<div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Chuỗi MT trong cửa sổ Tết${all} — đã đơn ${mt.ordered_count} · chưa ${mt.pending_count}</h3>
             <h4 class="kd-font-bold kd-text-sm kd-mt-2">Chưa có đơn (${mt.pending_count})</h4>
             ${(mt.pending || []).length ? pagedTable({
                 columns: [{ key: 'customer_name', label: 'Chuỗi', render: (r) => `<a href="${routeHref(r.route)}" class="kd-link">${escapeHtml(r.customer_name)}</a>` }],
@@ -261,7 +266,7 @@ async function renderChart(d) {
     const curHasPoint = shown.some((s) => s.is_current && s.points.some((p) => p.cum != null && p.cum > 0));
     if (!shown.length || (!curHasPoint && shown.every((s) => s.is_current))) {
         document.getElementById('kd-tet-chart-box').innerHTML = emptyState({ icon: '📉', title: 'Chưa có số liệu để vẽ',
-            message: d.phase === 'before_window' ? 'Mùa này chưa vào cửa sổ tính — chọn Cửa sổ dài hơn.' : 'Chưa có hoá đơn nào trong cửa sổ đang chọn.' });
+            message: d.phase === 'before_window' ? `Mùa này chưa vào cửa sổ tính${opened(d, longest(d)) ? ' — chọn Cửa sổ dài hơn' : ''}.` : 'Chưa có hoá đơn nào trong cửa sổ đang chọn.' });
         return;
     }
     const Chart = await loadChartLib();

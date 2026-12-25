@@ -87,7 +87,8 @@ export function tetBusinessHtml(d) {
     const channels = (d.channels || []).filter((c) => c.tet.gross || c.tet.returns || c.normal.gross || c.normal.returns);
     const range = `${formatDate(p.start)} → ${formatDate(p.end)}`;
     const scope = p.fiscal_year ? `năm tài chính ${escapeHtml(p.fiscal_year)} (${range})` : `mùa Tết ${d.tet_year} (${range})`;
-    const gapCur = gapMonths(d.history, 'cur').map((m) => Number(m.replace('-', ''))), gapPrev = monthList(gapMonths(d.history, 'prev'));
+    const ymKey = (s) => Number(s.slice(0, 7).replace('-', '')), thisMonth = d.asof ? ymKey(d.asof) : Infinity;   // tháng chưa tới: "—", không phải 0
+    const gapCur = gapMonths(d.history, 'cur').map(ymKey), gapPrev = monthList(gapMonths(d.history, 'prev'));
     const prevNote = d.prev && d.prev.coverage !== 'full'
         ? `<div class="kd-tet-note">ℹ️ ${gapPrev ? `Mùa Tết ${d.prev.tet_year} thiếu số ${gapPrev} (không hệ thống nào có đủ)` : `Hệ thống chưa có đủ dữ liệu mùa Tết ${d.prev.tet_year}`}, nên các cột "Năm trước" chưa dùng để so sánh được và cột "% đạt mục tiêu" để trống.</div>` : '';
     // Màn toàn số 0 (đầu năm tài chính, kênh không bán hàng Tết): nói vì sao, mở được mùa trước nếu có số.
@@ -116,7 +117,7 @@ export function tetBusinessHtml(d) {
         </div>
         <div class="kd-month-grid kd-tet-months${d.history ? ' kd-old-months' : ''} kd-mt-2">${(d.months || []).map((m) => html`
             <div class="kd-month-tile ${m.net > 0 ? 'tet' : (m.net < 0 ? 'danger' : 'muted')}">
-                <div class="kd-month-label">${escapeHtml(m.label)}</div><div class="kd-month-value">${!m.net && gapCur.includes(m.key) ? '—' : trieu(m.net)}</div></div>`).join('')}</div>
+                <div class="kd-month-label">${escapeHtml(m.label)}</div><div class="kd-month-value">${!m.net && (m.key > thisMonth || gapCur.includes(m.key)) ? '—' : trieu(m.net)}</div></div>`).join('')}</div>
 
         <div class="kd-tet-split kd-mt-2">
             ${donutCard('kd-tb-kenh', 'Tỷ trọng doanh số Tết theo kênh', channelSlices(d))}

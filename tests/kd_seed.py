@@ -69,7 +69,7 @@ def world(fys=FYS, pkd=None, **kw):  # noqa: A002
 	single("PKD Settings", **{**SETTINGS, **(pkd or {})})
 	for name, a, b in fys:
 		insert("Fiscal Year", name=name, year=name, year_start_date=a, year_end_date=b)
-	insert("Item Group", name="All Item Groups", item_group_name="All Item Groups", lft=1, rgt=2 * len(S.NHOM_HANG_SONG) + 2)
+	insert("Item Group", name="All Item Groups", item_group_name="All Item Groups", is_group=1, lft=1, rgt=2 * len(S.NHOM_HANG_SONG) + 2)
 	for i, g in enumerate(S.NHOM_HANG_SONG):
 		frappe.db.sql("UPDATE `tabItem Group` SET parent_item_group = 'All Item Groups', lft = %s, rgt = %s WHERE name = %s",
 			(2 * i + 2, 2 * i + 3, g))
@@ -200,6 +200,7 @@ def second_tet_group(w, *items):
 	frappe.db.sql("UPDATE `tabItem Group` SET rgt = rgt + 2 WHERE rgt >= %s", (rgt,))
 	frappe.db.sql("UPDATE `tabItem Group` SET lft = lft + 2 WHERE lft > %s", (rgt,))
 	insert("Item Group", name=group, item_group_name=group, parent_item_group="Hàng Tết", lft=rgt, rgt=rgt + 1)
+	frappe.db.sql("UPDATE `tabItem Group` SET is_group = 1 WHERE name = 'Hàng Tết'")
 	w.live_kind = lambda g: "tet" if g == group else S.W.live_kind(w, g)
 	put(dict.fromkeys(items, group))
 	try:
@@ -207,6 +208,7 @@ def second_tet_group(w, *items):
 	finally:
 		del w.live_kind
 		frappe.db.sql("DELETE FROM `tabItem Group` WHERE name = %s", (group,))
+		frappe.db.sql("UPDATE `tabItem Group` SET is_group = 0 WHERE name = 'Hàng Tết'")
 		frappe.db.sql("UPDATE `tabItem Group` SET lft = lft - 2 WHERE lft > %s", (rgt,))
 		frappe.db.sql("UPDATE `tabItem Group` SET rgt = rgt - 2 WHERE rgt >= %s", (rgt,))
 		put(was)

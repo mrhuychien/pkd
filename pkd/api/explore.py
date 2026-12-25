@@ -159,10 +159,20 @@ def _to_csv(rows, dimension, measure, has_compare) -> str:
 
 @frappe.whitelist()
 def get_item_groups():
-	"""Tên các nhóm hàng cho ô chọn ở Khám phá, Tết, Chỉ tiêu. Tài khoản cổng chỉ có vai Sales Dashboard, không đọc được danh mục
-	này qua frappe.client."""
+	"""Tên các nhóm hàng cho ô chọn ở Khám phá, Tết, Chỉ tiêu. Ba màn lọc đúng nhóm ghi trên dòng hoá đơn, không gồm nhóm con, nên
+	nhóm cha chỉ có mặt khi có mặt hàng hay dòng hoá đơn gắn thẳng vào nó: chọn nhóm cha khác thì số nào cũng ra 0. Tài khoản cổng
+	chỉ có vai Sales Dashboard, không đọc được danh mục này qua frappe.client."""
 	_guard()
-	return frappe.get_all("Item Group", fields=["name"], order_by="name asc", limit_page_length=0)
+	return frappe.db.sql(
+		"""
+		SELECT ig.name FROM `tabItem Group` ig
+		WHERE ig.is_group = 0
+		  OR EXISTS (SELECT 1 FROM `tabItem` i WHERE i.item_group = ig.name)
+		  OR EXISTS (SELECT 1 FROM `tabSales Invoice Item` sii WHERE sii.item_group = ig.name)
+		ORDER BY ig.name
+		""",
+		as_dict=True,
+	)
 
 
 @frappe.whitelist()

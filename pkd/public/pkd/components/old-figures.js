@@ -94,7 +94,7 @@ export function sourceNote(history, extra = '') {
 }
 
 /** Số ước tính: "≈ 1,2 tỷ", không màu. */
-export const approx = (v) => (v == null ? DASH : `<span title="Số ước tính: hệ thống cũ chỉ có số theo tháng">≈ ${formatVNDShort(v)}</span>`);
+export const approx = (v) => (v == null ? DASH : `<span title="Số ước tính: hệ thống cũ chỉ có số theo tháng">≈&nbsp;${formatVNDShort(v)}</span>`);
 
 /** Tên khách trong bảng: có trang thì là link; khách của hệ thống cũ chưa nối thì là chữ + nhãn. href KHÔNG có dấu # ở đầu. */
 export function customerName(name, route, oldOnly = false) {

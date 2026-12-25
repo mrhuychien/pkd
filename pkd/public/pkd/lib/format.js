@@ -7,17 +7,19 @@ export function formatNumber(n) {
     return VND.format(Math.round(Number(n)) || 0);   // || 0: bỏ "-0"
 }
 
+// Trước đơn vị là dấu cách không ngắt: thẻ hẹp trên điện thoại không để "₫" rớt xuống một dòng riêng.
 export function formatCurrency(n) {
-    return formatNumber(n) + ' ₫';
+    return formatNumber(n) + '\u00a0₫';
 }
 
-/** Rút gọn tiền VND cho thẻ lớn: 1.600.000.000 → "1,6 tỷ"; 33.000.000 → "33 tr". */
+/** Rút gọn tiền VND cho thẻ lớn: 1.600.000.000 → "1,6 tỷ"; 33.000.000 → "33 tr". Các ngưỡng xét số ĐÃ làm tròn:
+ *  999.600.000 → "1,0 tỷ" chứ không phải "1000 tr", 9.960.000 → "10 tr" chứ không phải "10,0 tr". */
 export function formatVNDShort(n) {
     n = Number(n) || 0;
-    const a = Math.abs(n);
-    if (a >= 1e9) return (n / 1e9).toFixed(a >= 1e10 ? 0 : 1).replace('.', ',') + ' tỷ';
-    if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace('.', ',') + ' tr';
-    return formatNumber(n) + ' ₫';
+    const a = Math.abs(n), one = (v) => v.toFixed(Math.abs(v) >= 9.95 ? 0 : 1).replace('.', ',');
+    if (a >= 999.5e6) return one(n / 1e9) + '\u00a0tỷ';
+    if (a >= 999999.5) return one(n / 1e6) + '\u00a0tr';
+    return formatCurrency(n);
 }
 
 export function formatDate(input) {

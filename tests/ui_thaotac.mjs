@@ -1,6 +1,6 @@
 // Thao tác trên cổng /kd: gõ và dán số tiền, hộp nhập chỉ tiêu, máy chủ báo lỗi, nút sang trang. Trang + view thật, API thật trên MariaDB.
 //
-//	node tests/ui_thaotac.mjs [nhóm …]     nhóm = tien muctieu luucho chitieu loi cauloi luuhong bieudo bang duongdan; không ghi = tất cả
+//	node tests/ui_thaotac.mjs [nhóm …]     nhóm = tien muctieu luucho chitieu loi cauloi luuhong bieudo bang giuchon duongdan; không ghi = tất cả
 //
 // DB = BC_TEST_DB (mặc định pkd_test_ui_thaotac) + "_<cổng>", bị XOÁ và dựng lại; cổng = UI_PORTS, mặc định 8224.
 import { chay, cho, coSieuThi, haiSieuThi, J, chu, hong, man, oSo, tien } from './ui_lib.mjs';
@@ -409,10 +409,19 @@ const NHOM = {
         await T.bam(c, '#kd-modal-close'); await T.bam(c, o(10, 'npp'));
         T.check('… mở lại hộp thì tự tải lại danh mục', await c.locator('.kd-tg-ig option').count() > 2 && await chu(c, '#kd-tg-nogroups') === '');
         await c.context().close();
-        for (const [r, sel, cham] of [['#/khampha', '#kd-ex-ig', '#kd-ex-result table'], ['#/tet', '#kd-tet-ig', '#kd-tb-body .kd-card']]) {
-            const k = await w.mo(r, { chan: async (ten) => (ten === 'get_item_groups' ? hong(403) : undefined) });
-            T.same(`${r}: danh mục nhóm hàng hỏng → màn vẫn chạy, ô chọn nói chưa tải được`, [!!await k.$(cham), await k.$eval(sel, (e) => [...e.options].map((x) => [x.text, x.disabled])), await k.locator('.kd-error').count()],
-                [true, [['Tất cả', false], ['Chưa tải được danh mục, bấm nút làm mới', true]], 0]);
+        const nhom = (await w.api('pkd.api.explore.get_item_groups')).map((g) => [g.name, false]), CHUA = [['Tất cả', false], ['Chưa tải được danh mục, bấm nút làm mới', true]];
+        for (const [r, sel, cham, nut] of [['#/khampha', '#kd-ex-ig', '#kd-ex-result table', '#kd-ex-run'], ['#/tet', '#kd-tet-ig', '#kd-tb-body .kd-card', '#kd-tet-run']]) {
+            let hu2 = true;
+            const k = await w.mo(r, { chan: async (ten) => (ten === 'get_item_groups' && hu2 ? hong(403) : undefined) }), o2 = () => k.$eval(sel, (e) => [...e.options].map((x) => [x.text, x.disabled]));
+            T.same(`${r}: danh mục nhóm hàng hỏng → màn vẫn chạy, ô chọn nói chưa tải được`, [!!await k.$(cham), await o2(), await k.locator('.kd-error').count()], [true, CHUA, 0]);
+            await T.bam(k, nut);
+            const vanHong = await o2();
+            hu2 = false;
+            await T.bam(k, nut);
+            const co = await o2();
+            await k.selectOption(sel, nhom[0][0]);
+            await T.bam(k, nut);
+            T.same(`${r}: nút ngay trong màn tải lại danh mục; bấm nhiều lần không lặp dòng, nhóm đang chọn còn nguyên`, [vanHong, co, await o2(), await triCua(k, sel)], [CHUA, [['Tất cả', false], ...nhom], [['Tất cả', false], ...nhom], nhom[0][0]]);
             await k.context().close();
         }
 
@@ -454,6 +463,16 @@ const NHOM = {
         await q.evaluate(() => { location.hash = '#/ql-sp?k=npp'; }); await cho(100); await T.yen(q);
         T.same('Tăng mạnh: quay lại màn thì nút đang tô khớp với bảng', [gia[0], pt[0], await xem()], [['Giá trị'], ['%'], pt]);
         await q.context().close();
+    },
+
+    /** Đổi kỳ thì ô chọn khác trên màn giữ nguyên. */
+    async giuchon() {
+        const p = await w.mo('#/ql-sp?k=npp'), O = '#kd-sp-ws', co = await p.$$eval(`${O} option`, (l) => l.map((e) => e.value)), sau = [];
+        await T.chonO(p, O, co[1]);
+        for (const n of ['3', '6']) { await T.chonO(p, '#kd-sp-period', n); sau.push([await triCua(p, O), await chu(p, '#kd-sp-ws-list')]); }
+        const dung = []; for (const n of [3, 6]) dung.push((await w.api('pkd.api.manager.white_space', { channel: 'npp', item_group: co[1], months: n })).length);
+        T.same('Phân tích sản phẩm: đổi kỳ vẫn xem nhóm hàng đang chọn, danh sách của đúng nhóm đó', [co.length > 1, sau.map(([v]) => v), sau.map(([, c], i) => (dung[i] ? !c.includes('đều đã có') : c.includes(`đều đã có "${co[1]}"`)))], [true, [co[1], co[1]], [true, true]]);
+        await p.context().close();
     },
 
     /** Mã khách có "/", "%", "?" nằm thẳng trong đường dẫn máy chủ trả về (route = "/khach/<mã>"): bấm tên khách vẫn mở đúng trang. */

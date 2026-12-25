@@ -136,7 +136,7 @@ function renderTetBanner(tet) {
     root.innerHTML = html`
         <a href="#/tet" class="kd-card kd-mb-2" style="display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--kd-text);border-left:4px solid var(--kd-warning);">
             <span style="font-size:1.6rem;">🧧</span>
-            <span><b>Mùa Tết ${tet.tet_year}</b> — còn ${formatNumber(tet.days_to_tet)} ngày. Xem theo dõi Tết →</span>
+            <span><b>Mùa Tết ${tet.tet_year}</b> — ${tet.days_to_tet ? `còn ${formatNumber(tet.days_to_tet)} ngày` : 'hôm nay mùng 1'}. Xem theo dõi Tết →</span>
         </a>`;
 }
 
@@ -164,7 +164,7 @@ function renderKpis(ov) {
         </div>
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">% Đạt chỉ tiêu</div>
-            <div class="kd-kpi-value">${attain != null ? attain.toFixed(0) + '%' : '—'} <span class="kd-badge ${paceClass(attain, pace)}">nhịp ${pace != null ? pace.toFixed(0) : '—'}%</span></div>
+            <div class="kd-kpi-value">${attain != null ? `${Math.round(attain) || 0}%` : '—'} <span class="kd-badge ${paceClass(attain, pace)}">nhịp ${pace != null ? pace.toFixed(0) : '—'}%</span></div>
             <div class="kd-kpi-sub">Chỉ tiêu tháng ${formatVNDShort(t.target || 0)}</div>
         </div>
         <div class="kd-kpi-card">
@@ -191,7 +191,7 @@ function renderChannels(ov) {
                 <div class="kd-dash-value">${formatVNDShort(c.mtd || 0)}</div>
                 <div class="kd-dash-sub">${pctBadge(c.growth_pct)} · ${formatNumber(c.boxes_mtd || 0)} thùng</div>${c.ly_month?.reached_pct != null ? `
                 <div class="kd-dash-sub">bằng ${c.ly_month.reached_pct.toFixed(1)}% cả ${escapeHtml(c.ly_month.label)}</div>` : ''}
-                <div class="kd-dash-sub"><span class="kd-badge ${paceClass(attain, pace)}">đạt ${attain != null ? attain.toFixed(0) + '%' : '—'}</span></div>
+                <div class="kd-dash-sub"><span class="kd-badge ${paceClass(attain, pace)}">đạt ${attain != null ? `${Math.round(attain) || 0}%` : '—'}</span></div>
             </div>`;
         return linked
             ? html`<a href="#/${c.key}" class="kd-card kd-dash-card">${inner}<i class="fas fa-chevron-right kd-dash-chev"></i></a>`
@@ -399,6 +399,8 @@ function refCustomers(d) {
     })}${rows.some(chuaRo) ? `<div class="kd-old-note">${oldTagNote()}</div>` : ''}</div>`;
 }
 
+const later = (d, key) => Boolean(d.asof && key > d.asof.slice(0, 7));   // tháng chưa tới
+
 function renderBusinessReport(body, d) {
     const t = d.totals || {};
     const pv = (d.prev || {}).totals || {};
@@ -413,10 +415,10 @@ function renderBusinessReport(body, d) {
 
     const monthTiles = (key, cls0) => (d.months || []).map((m) => {
         const v = m[key] || 0;
-        const cls = v ? cls0 : 'muted', trong = !v && thieu.includes(m.key);
-        return `<div class="kd-month-tile ${cls}" title="${trong ? 'Không hệ thống nào có đủ số tháng này' : formatVNDShort(v)}">
+        const cls = v ? cls0 : 'muted', why = v ? '' : later(d, m.key) ? 'Chưa tới tháng này' : thieu.includes(m.key) ? 'Không hệ thống nào có đủ số tháng này' : '';
+        return `<div class="kd-month-tile ${cls}" title="${why || formatVNDShort(v)}">
             <div class="kd-month-label">${escapeHtml(m.label)}</div>
-            <div class="kd-month-value">${trong ? '—' : trieu(v)}</div></div>`;
+            <div class="kd-month-value">${why ? '—' : trieu(v)}</div></div>`;
     }).join('');
 
     const pvCh = (d.prev || {}).channels_net || {};
@@ -573,8 +575,8 @@ async function renderBusinessCharts(d) {
     bcCharts.destroy();
     const M = (v) => Math.round((v || 0) / 1e6) || 0;   // || 0: bỏ "-0"
     // Để trống tháng thiếu số và tháng chưa tới, để đường luỹ kế dừng ở tháng này chứ không chạy ngang tới cuối năm.
-    const thieu = gapMonths(d.history), later = (key) => Boolean(d.asof && key > d.asof.slice(0, 7));
-    const blank = (m, v) => !v && (thieu.includes(m.key) || later(m.key)), Mt = (m, v) => (blank(m, v) ? null : M(v));
+    const thieu = gapMonths(d.history);
+    const blank = (m, v) => !v && (thieu.includes(m.key) || later(d, m.key)), Mt = (m, v) => (blank(m, v) ? null : M(v));
     const labels = (d.months || []).map((m) => m.label);
     const money = (ctx) => `${ctx.dataset.label}: ${formatVNDShort(ctx.parsed.y * 1e6)}`;
     const commonBar = {
