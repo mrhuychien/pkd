@@ -240,6 +240,8 @@ def future_(w):
 			"Bản đồ": geo.get_province_sales()["total_net"],
 			"Khách, biểu đồ 12 tháng": page["series_12m"][-1]["amount"],
 			"Khách, nhóm hàng": page["top_sku_mix"][0]["amount"],
+			"Khách, từng năm": customer.get_customer_detail(x, 1)["years"][0]["net"],
+			"Hồ sơ khách, từng năm": manager.customer_detail("npp", x, 1, 1)["years"][0]["net"],
 			"Hồ sơ khách": own["sales"]["revenue"],
 			"Hồ sơ khách, biểu đồ": own["sales"]["monthly"][-1]["revenue"],
 			"Tổng quan kênh": chan["totals"]["revenue"],
@@ -272,7 +274,8 @@ def future_(w):
 def suggest_(w):
 	print("\n── Gợi ý mục tiêu tháng: chỉ lấy tháng đã trọn ──")
 	blank(w)
-	steady, fresh, never = of(w, "npp")[:3]
+	back = "Khách mới thử 2026"   # không có ở hệ thống cũ
+	steady, fresh, never = [x for x in of(w, "npp") if x != back][:3]
 	bills = [bill(f"2026-{m:02d}-05", steady, 30) for m in range(6, 13)] + [bill(f"2026-{m}-10", fresh, 40) for m in (11, 12)]
 	want = {"2026-11-30": {steady: 33, fresh: None, never: None}, "2026-12-01": {steady: 33, fresh: 44, never: None},
 		"2026-12-24": {steady: 33, fresh: 44, never: None}, "2027-01-02": {steady: 33, fresh: 44, never: None}}
@@ -284,6 +287,12 @@ def suggest_(w):
 				if got != one:
 					bad.append((day, got, one))
 	c("mua đều 30 tr một tháng: ngày nào cũng gợi ý 33 tr; khách mới chia cho số tháng đã mua, chưa có tháng trọn nào thì không gợi ý", not bad, bad)
+	every = [bill(f"2026-{m:02d}-02", steady, 1) for m in range(5, 13)]   # tháng nào cũng có hoá đơn: bật số cũ thì không tháng nào bị coi là thiếu số
+	two, got = [*every, bill("2026-10-10", back, 20), bill("2026-11-10", back, 20)], []
+	for more in ([], [bill("2026-09-05", back, -50)], [bill("2026-10-20", back, -10)]):
+		with K.billed(w, *two, *more), K.on(TODAY):
+			got += [row(manager.targets("npp", 1, h)["rows"], back)["suggested"] / TR for h in (None, 1)]
+	c("trả hàng trước tháng mua đầu không kéo số gợi ý xuống, trả trong các tháng đã mua thì có", got == [22, 22, 22, 22, 16.5, 16.5], got)
 	frappe.db.sql("UPDATE `tabCustomer` SET custom_monthly_target = IF(name = %s, 120000000, 0)", steady)
 	with K.billed(w, *bills), K.on(TODAY):
 		t = manager.targets("npp")["totals"]

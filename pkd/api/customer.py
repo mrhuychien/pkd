@@ -45,7 +45,7 @@ def yearly_sales(customer, so, today) -> list[dict]:
 			continue
 		net = sum(v["net"] for m, v in old.items() if str(start)[:7] <= m <= str(end)[:7])
 		if first_invoice and getdate(first_invoice) <= end:
-			net += _net(customer, start, end)
+			net += _net(customer, start, min(end, today))
 		gap = so.window(start, min(end, today))["gap"]
 		out.append({"label": f["name"], "net": net, "running": end >= today, "gap": bool(gap),
 			"since": month_label(f"{so.first}-01") if gap and so.first and max(gap) < so.first <= str(end)[:7] else None})

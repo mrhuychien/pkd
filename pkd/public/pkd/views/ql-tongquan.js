@@ -12,6 +12,7 @@ import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-
 import { salesMatrixHtml } from '../components/sales-matrix.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
 import { nameAxis } from '../components/name-axis.js';
+import { groupDonut } from '../components/group-donut.js';
 import { renderGovernance } from '../components/governance.js';
 import { oldMonthFooter, sourceNote } from '../components/old-figures.js';
 import { dsoText, gridNote, growthNote, growthSubs } from '../components/ql-growth.js';
@@ -223,12 +224,7 @@ function renderCharts(Chart, d) {
         },
     }));
 
-    const grp = d.by_group || [];
-    charts.add(new Chart(document.getElementById('kd-ql-group'), {
-        type: 'doughnut',
-        data: { labels: grp.map((x) => x.item_group), datasets: [{ data: grp.map((x) => x.revenue), backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6'] }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c) => `${c.label}: ${formatCurrency(c.parsed)}` } } } },
-    }));
+    groupDonut(Chart, charts, document.getElementById('kd-ql-group'), d.by_group || []);
 
     const top = [...(d.customers || [])].sort((a, b) => b.revenue - a.revenue).slice(0, 10);
     charts.add(new Chart(document.getElementById('kd-ql-top'), {

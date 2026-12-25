@@ -696,20 +696,27 @@ def _targets(channel, months, so) -> dict:
 
 def _suggested_targets(channel, names, today, by_customer, so) -> dict:
 	"""{khách: mục tiêu gợi ý một tháng, tròn nghìn} — xem targets(). Không lấy tháng đang chạy: chia đều cho 3 thì đầu tháng gợi ý thấp
-	hẳn. by_customer(từ, đến) = {khách: thực bán trên hoá đơn}."""
-	start, end = getdate(get_first_day(add_months(today, -3))), getdate(add_days(get_first_day(today), -1))
-	sold, spans = by_customer(start, end), so.spans() if so else {}
-	if so:
-		if so.window(start, end)["gap"]:
-			return dict.fromkeys(names)
-		sold = plus_old(sold, so.roster_rows(channel, names, start, end))
-	bought, out = order_stats(names, today), {}
+	hẳn. Khách mới chỉ cộng từ tháng mua đầu: phiếu trả hàng có trước đó (hàng mua từ hồi hệ thống cũ) không kéo số xuống.
+	by_customer(từ, đến) = {khách: thực bán trên hoá đơn}."""
+	end = getdate(add_days(get_first_day(today), -1))
+
+	def since(n):
+		return getdate(get_first_day(add_months(today, -n)))
+
+	def sold_in(n) -> dict:
+		"""{khách: thực bán n tháng đã hết gần nhất}"""
+		got = by_customer(since(n), end)
+		return plus_old(got, so.roster_rows(channel, names, since(n), end)) if so else got
+
+	if so and so.window(since(3), end)["gap"]:
+		return dict.fromkeys(names)
+	bought, spans, months = order_stats(names, today), so.spans() if so else {}, {}
 	for c in names:
 		when = bought.get(c, {})
 		first = lifetime(spans.get(c), when.get("first"), when.get("last"))[0]
-		months = min(3, (end.year - first.year) * 12 + end.month - first.month + 1) if first else 0
-		out[c] = max(0.0, round(sold.get(c, 0.0) / months * 1.1, -3)) if months > 0 else None
-	return out
+		months[c] = min(3, (end.year - first.year) * 12 + end.month - first.month + 1) if first else 0
+	sold = {n: sold_in(n) for n in set(months.values()) if n > 0}
+	return {c: max(0.0, round(sold[n].get(c, 0.0) / n * 1.1, -3)) if n > 0 else None for c, n in months.items()}
 
 
 @frappe.whitelist()

@@ -366,6 +366,27 @@ const NHOM = {
         await tb.context().close();
     },
 
+    /** Biểu đồ tròn: Chart.js vẽ số âm thành một lát như thường, nên nhóm bị trả nhiều hơn bán không được đưa vào. */
+    async tron() {
+        const NHOM = [['Hàng Tết', -12e6], ['Hàng truyền thống', 30e6], ['Sản phẩm khác', 10e6]].map(([item_group, revenue]) => ({ item_group, revenue, qty: 0, buyers: 1, pct: 0 }));
+        const xem = async (p, id) => [await bieuDo(p, id).then((b) => b && [b.labels, b.sets[0].data], () => null), sq(await p.locator(`.kd-card:has(#${id}) > .kd-text-sm`).last().innerText()), await p.locator(`#${id}`).isVisible()];
+        const co = [], KQ = [[['Hàng truyền thống', 'Sản phẩm khác'], [30e6, 10e6]], 'Không vẽ nhóm Hàng Tết (-12 tr): trả về nhiều hơn bán ra.', true];
+        for (const [h, fn, id, dat] of [['#/ql-ov?k=npp', 'overview', 'kd-ql-group', (d, l) => { d.by_group = l; }], [`#/ql-khach?k=npp&c=${E(A)}`, 'customer_detail', 'kd-d-group', (d, l) => { d.item_groups.by_group = l; }]]) {
+            let l = NHOM;
+            const p = await w.mo(h, sua(fn, (d) => dat(d, l)));
+            co.push(await xem(p, id));
+            const lai = async (rows) => { l = rows; await T.chonO(p, h.includes('khach') ? '#kd-d-period' : '#kd-ql-period', rows.length ? '6' : '3'); return (await xem(p, id)).slice(1); };
+            T.same(`${h}: cả kỳ chỉ có hàng trả, rồi kỳ không có gì: không vẽ hình tròn rỗng, nói vì sao`, [await lai(NHOM.slice(0, 1)), await lai([])],
+                [['Không vẽ nhóm Hàng Tết (-12 tr): trả về nhiều hơn bán ra.', false], ['Chưa có doanh số trong kỳ.', false]]);
+            await T.sach(p, `${h}: biểu đồ tròn`);
+            await p.context().close();
+        }
+        T.same('Cơ cấu nhóm hàng ở hai màn quản lý kênh: nhóm âm không thành lát, ghi ra ở dưới', co, [KQ, KQ]);
+        const p = await w.mo('#/', sua('get_business_report', (d) => { d.nganh_hang.forEach((r, i) => { r.net = i ? 40e6 : -5e6; }); }));
+        T.same('Tỷ trọng ngành hàng: ngành âm không thành lát', (await bieuDo(p, 'kd-bc-nganh')).sets[0].data, [0, 40e6]);
+        await p.context().close();
+    },
+
     /** Biểu đồ thanh ngang trên điện thoại: tên dài xuống dòng, thanh nào cũng có tên, không tên nào mất phần đầu. */
     async tenthanh() {
         const DAI = (i) => (i === 3 ? 'MA-THU-RAT-DAI-KHONG-CO-DAU-CACH-NAO-CA-2026' : `${i + 1}. Bánh thử truyền thống hộp giấy 400g mẫu mới, loại đặc biệt dành làm quà biếu`), dat = (l, k) => l.forEach((r, i) => { r[k] = DAI(i); });

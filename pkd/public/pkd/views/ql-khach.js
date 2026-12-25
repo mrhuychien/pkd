@@ -11,6 +11,7 @@ import { paged } from '../components/data-table.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
 import { salesMatrixHtml } from '../components/sales-matrix.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
+import { groupDonut } from '../components/group-donut.js';
 import { growthCell, oldItemTag, oldMonthFooter, sourceNote, yearsBlock } from '../components/old-figures.js';
 import { dsoText, gridNote, growthNote, growthSubs, moverLine, oldItemHint, prevLabel, prevNote } from '../components/ql-growth.js';
 
@@ -93,7 +94,7 @@ async function loadDetail(customer) {
         const Chart = await loadChartLib();
         if (!fresh()) return;
         renderTrend(Chart, d.sales.monthly || [], d.history);
-        renderGroupChart(Chart, d.item_groups.by_group || []);
+        groupDonut(Chart, charts, document.getElementById('kd-d-group'), d.item_groups.by_group || []);
     } catch (err) {
         if (fresh()) showError(body, err, () => loadDetail(customer));
     }
@@ -448,16 +449,5 @@ function renderTrend(Chart, m, h) {
             plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c) => c.dataset.yAxisID === 'y' ? `${c.dataset.label}: ${formatCurrency(c.parsed.y)}` : `Thùng: ${formatNumber(c.parsed.y)}`, ...(h && { footer: oldMonthFooter(m) }) } } },
             scales: { y: { position: 'left', ticks: { callback: (v) => formatVNDShort(v) } }, y1: { position: 'right', grid: { drawOnChartArea: false }, ticks: { precision: 0, callback: (v) => formatNumber(v) } } },
         },
-    }));
-}
-
-function renderGroupChart(Chart, grp) {
-    const el = document.getElementById('kd-d-group');
-    if (!el) return;
-    if (!grp.length) { const w = el.closest('.kd-chart-wrap'); if (w) w.innerHTML = '<div class="kd-text-muted kd-text-center" style="padding:2rem;">Chưa có doanh số trong kỳ</div>'; return; }
-    charts.add(new Chart(el, {
-        type: 'doughnut',
-        data: { labels: grp.map((x) => x.item_group), datasets: [{ data: grp.map((x) => x.revenue), backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'] }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c) => `${c.label}: ${formatCurrency(c.parsed)}` } } } },
     }));
 }

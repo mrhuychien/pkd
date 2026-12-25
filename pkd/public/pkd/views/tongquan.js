@@ -646,12 +646,12 @@ async function renderBusinessCharts(d) {
         options: commonBar,
     }));
 
-    // 2) Donut ngành hàng (2 lát; giá trị âm hiển thị |v|, bảng cạnh giữ dấu).
+    // 2) Donut ngành hàng (2 lát; ngành bị trả nhiều hơn bán thì không có lát, bảng cạnh ghi số âm).
     const el2 = document.getElementById('kd-bc-nganh');
     if (el2) bcCharts.add(new Chart(el2, {
         type: 'doughnut',
         data: { labels: (d.nganh_hang || []).map((n) => n.label),
-            datasets: [{ data: (d.nganh_hang || []).map((n) => Math.abs(n.net || 0)), backgroundColor: ['#f59e0b', '#10b981'], borderWidth: 2, borderColor: '#fff' }] },
+            datasets: [{ data: (d.nganh_hang || []).map((n) => Math.max(0, n.net || 0)), backgroundColor: ['#f59e0b', '#10b981'], borderWidth: 2, borderColor: '#fff' }] },
         options: { responsive: true, maintainAspectRatio: false,
             plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
                 tooltip: { callbacks: { label: (c) => { const n = (d.nganh_hang || [])[c.dataIndex]; return `${c.label}: ${formatVNDShort(n ? n.net : c.parsed)}`; } } } } },
