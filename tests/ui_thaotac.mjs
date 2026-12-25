@@ -220,6 +220,8 @@ const NHOM = {
         T.same('… xoá chữ số đầu rồi bỏ đó: hỏi lại, không coi là bỏ mục tiêu', [await triCua(r, oTien(C)), await cau(C)], ['00.000.000', KHONG_RO]);
         await go(r, oTien(C), '200.000.00');
         T.same('… tự gõ thiếu một số 0 thì vẫn hỏi lại', [await triCua(r, oTien(C)), await cau(C)], ['200.000.00', KHONG_RO]);
+        await go(r, oTien(C), '150 tr'); await cuoi(C, '.5000');
+        T.same('… tự gõ thêm dấu chấm vào số màn đã viết: đọc đúng như đã gõ, hỏi lại', [await triCua(r, oTien(C)), await cau(C)], ['150.000.000.5000', KHONG_RO]);
         await go(r, oTien(C), '150 tr');
         await r.locator(oTien(C)).press('Control+a'); await r.keyboard.insertText('150.5'); await r.keyboard.press('Tab');
         T.same('dán "150.5" đè lên 150.000.000: hỏi lại, không thành 1.505đ', [await triCua(r, oTien(C)), await cau(C)], ['150.5', QUA_NHO]);

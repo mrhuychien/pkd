@@ -302,7 +302,7 @@ function applySaved(done) {
     done.forEach(({ customer, amount }) => {
         if (_pending.get(customer)?.value === amount) _pending.delete(customer);
         const r = rowOf(customer);
-        if (!r) return;   // đã sang kênh khác
+        if (!r) return;   // bảng đang tải lại
         r.monthly_target = amount;
         r.target = amount * _months;
         r.attainment_pct = r.target ? (r.revenue || 0) / r.target * 100 : null;
