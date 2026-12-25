@@ -8,6 +8,7 @@ import { loadChartLib, chartRegistry, CH_COLORS, TOP10 } from '../components/cha
 import { renderGovernance } from '../components/governance.js';
 import { renderVnMap } from '../components/vn-map.js';
 import { compareNote, customerName, gapMonths, growthBadge, growthCell, growthLabel, growthOf, insideOld, monthList, oldItemTag, oldTagNote, sourceNote } from '../components/old-figures.js';
+import { dsoText } from '../components/ql-growth.js';
 
 const charts = chartRegistry();
 const bcCharts = chartRegistry();   // chart của section Kinh doanh chung (re-render riêng)
@@ -168,7 +169,7 @@ function renderKpis(ov) {
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">Nợ quá 30 ngày</div>
             <div class="kd-kpi-value danger">${formatVNDShort(over30)}</div>
-            <div class="kd-kpi-sub">Tổng nợ ${formatVNDShort(ag.total || 0)} · DSO ${ov.history && ag.dso == null ? '—' : `~${ag.dso != null ? Math.round(ag.dso) : '—'} ngày`}</div>
+            <div class="kd-kpi-sub">Tổng nợ ${formatVNDShort(ag.total || 0)} · DSO ${dsoText(ag.dso)}</div>
         </div>
     `;
 }

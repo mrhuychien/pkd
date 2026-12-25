@@ -4,20 +4,22 @@
 qua_nhip (NPP quá nhịp tái đặt) · no_31_60 (nợ mới vào 31–60, mọi kênh) ·
 rot_segment (NPP rớt phân khúc) · mt_im_lang (chuỗi MT im lặng) ·
 thieu_sku (NPP thiếu SKU mix). Mỗi item có route để tap → drill-down khách.
-Doanh số loại opening; công nợ giữ opening. Không margin.
+Hàng đợi của một kênh = khách HIỆN thuộc kênh và đang dùng, mua dưới nhóm khách nào cũng tính: khách đã chuyển sang kênh khác,
+đã ngừng dùng thì không bị kênh cũ báo quá nhịp. Doanh số loại opening; công nợ giữ opening. Không margin.
 hist=1 (xem _history): phân khúc tính cả lần mua ở hệ thống cũ — khách quen không bị coi là "Mới".
 """
 
 from __future__ import annotations
 
 import frappe
-from frappe.utils import add_days, flt, get_first_day, getdate, nowdate
+from frappe.utils import add_days, get_first_day, getdate, nowdate
 
-from pkd.api._debt_gl import channel_debt, debtors
+from pkd.api._debt_gl import group_debt, owes
 from pkd.api._history import with_history
 from pkd.api._metrics import (
 	SEGMENT_RANK,
 	customer_names,
+	customers_in_groups,
 	order_stats,
 	segment_map,
 	sku_group_count,
@@ -40,44 +42,31 @@ def _route(customer: str) -> str:
 	return f"/khach/{customer}"
 
 
-def _q_qua_nhip(settings, today, limit) -> list[dict]:
-	"""NPP: days_since > avg_cycle × hệ số quá nhịp (cần ≥2 đơn để có nhịp)."""
-	npp = groups_of("npp")
-	stats = order_stats(npp, today)
-	hs = flt(settings.he_so_qua_nhip) or 1.5
-	items = []
-	for cust, s in stats.items():
-		cyc = s["avg_cycle"]
-		if cyc and cyc > 0 and s["days_since"] > cyc * hs:
-			items.append(
-				{
-					"customer": cust,
-					"metric": f"nhịp {days_text(cyc)}",
-					"value": int(s["days_since"]),
-					"route": _route(cust),
-				}
-			)
-	items.sort(key=lambda x: (-x["value"], x["customer"]))
-	return items[:limit]
-
-
-def _q_no_31_60(today, all_groups, limit) -> list[dict]:
-	"""Mọi kênh: khách có nợ trong bucket 31–60 ngày (sổ cái, giữ opening), sort tiền."""
+def _q_qua_nhip(stats) -> list[dict]:
+	"""NPP nghỉ lâu hơn nhịp đặt hàng × hệ số quá nhịp (cần ≥2 lần mua để có nhịp)."""
 	items = [
-		{"customer": c, "metric": "₫ nợ 31–60 ngày", "value": v["buckets"]["d31_60"], "route": _route(c)}
-		for c, v in channel_debt(debtors(all_groups), today).items()
-		if v["buckets"]["d31_60"] > 0
+		{"customer": cust, "metric": f"nhịp {days_text(s['avg_cycle'])}", "value": int(s["days_since"]), "route": _route(cust)}
+		for cust, s in stats.items() if s["late"]
 	]
 	items.sort(key=lambda x: (-x["value"], x["customer"]))
-	return items[:limit]
+	return items
 
 
-def _q_rot_segment(today, limit, so=None) -> list[dict]:
+def _q_no_31_60(debts) -> list[dict]:
+	"""Mọi kênh: khách có nợ trong bucket 31–60 ngày (sổ cái, giữ opening, kể cả khách đã ngừng), sort tiền."""
+	items = [
+		{"customer": c, "metric": "₫ nợ 31–60 ngày", "value": v["buckets"]["d31_60"], "route": _route(c)}
+		for c, v in debts.items()
+		if owes(v["buckets"]["d31_60"])
+	]
+	items.sort(key=lambda x: (-x["value"], x["customer"]))
+	return items
+
+
+def _q_rot_segment(npp, stats, today, so=None) -> list[dict]:
 	"""NPP: segment hôm nay xấu hơn segment đầu tháng (anchor)."""
-	npp = groups_of("npp")
-	anchor = get_first_day(today)
-	seg_now = segment_map(npp, today, so)
-	seg_anchor = segment_map(npp, anchor, so)
+	seg_now = segment_map(npp, today, so, stats)
+	seg_anchor = segment_map(npp, get_first_day(today), so)
 	items = []
 	for cust, now_seg in seg_now.items():
 		from_seg = seg_anchor.get(cust)
@@ -94,13 +83,11 @@ def _q_rot_segment(today, limit, so=None) -> list[dict]:
 				}
 			)
 	items.sort(key=lambda x: (-x["value"], x["customer"]))
-	return items[:limit]
+	return items
 
 
-def _q_mt_im_lang(settings, today, limit) -> list[dict]:
-	"""MT: chuỗi có đơn trước đây nhưng im lặng ≥ mt_ngay_im_lang ngày."""
-	mt = groups_of("mt")
-	stats = order_stats(mt, today)
+def _q_mt_im_lang(settings, stats) -> list[dict]:
+	"""MT: chuỗi từng mua nhưng im lặng ≥ mt_ngay_im_lang ngày."""
 	threshold = int(settings.mt_ngay_im_lang or 30)
 	items = [
 		{
@@ -113,14 +100,12 @@ def _q_mt_im_lang(settings, today, limit) -> list[dict]:
 		if s["days_since"] >= threshold
 	]
 	items.sort(key=lambda x: (-x["value"], x["customer"]))
-	return items[:limit]
+	return items
 
 
-def _q_thieu_sku(settings, today, limit) -> list[dict]:
+def _q_thieu_sku(npp, settings, today) -> list[dict]:
 	"""NPP đang hoạt động (90d) nhưng số nhóm hàng < sku_toi_thieu."""
-	npp = groups_of("npp")
 	min_sku = int(settings.sku_toi_thieu or 3)
-	counts = sku_group_count(npp, 90, today)
 	items = [
 		{
 			"customer": cust,
@@ -128,26 +113,32 @@ def _q_thieu_sku(settings, today, limit) -> list[dict]:
 			"value": n,
 			"route": _route(cust),
 		}
-		for cust, n in counts.items()
+		for cust, n in sku_group_count(npp, 90, today).items()
 		if n < min_sku
 	]
 	items.sort(key=lambda x: (x["value"], x["customer"]))  # ít nhóm nhất lên đầu
-	return items[:limit]
+	return items
 
 
-def _compute_queues(channel: str | None, limit: int, so=None) -> list[dict]:
-	"""Tính 5 queue (đầy đủ items). channel=None → tất cả; else lọc theo kênh (+ 'all')."""
+def _compute_queues(channel: str | None, limit: int, so=None, debts=None) -> list[dict]:
+	"""Tính 5 queue: count = đủ số khách, items = `limit` khách đầu. channel=None → tất cả; else lọc theo kênh (+ 'all').
+	debts: group_debt() của ít nhất ba kênh, đã có sẵn."""
 	settings = get_settings()
 	today = getdate(nowdate())
 	all_groups = groups_of("npp") + groups_of("mt") + groups_of("dulich")
+	debts = group_debt(all_groups, today) if debts is None else {c: v for c, v in debts.items() if v["group"] in all_groups}
+	npp, mt = ([c.name for c in customers_in_groups(groups_of(k))] for k in ("npp", "mt"))
+	stats = order_stats(npp, today)
 
 	raw = {
-		"qua_nhip": _q_qua_nhip(settings, today, limit),
-		"no_31_60": _q_no_31_60(today, all_groups, limit),
-		"rot_segment": _q_rot_segment(today, limit, so),
-		"mt_im_lang": _q_mt_im_lang(settings, today, limit),
-		"thieu_sku": _q_thieu_sku(settings, today, limit),
+		"qua_nhip": _q_qua_nhip(stats),
+		"no_31_60": _q_no_31_60(debts),
+		"rot_segment": _q_rot_segment(npp, stats, today, so),
+		"mt_im_lang": _q_mt_im_lang(settings, order_stats(mt, today)),
+		"thieu_sku": _q_thieu_sku(npp, settings, today),
 	}
+	counts = {qid: len(items) for qid, items in raw.items()}
+	raw = {qid: items[:limit] for qid, items in raw.items()}
 
 	# Enrich customer_name 1 query IN cho toàn bộ item.
 	all_custs = [it["customer"] for items in raw.values() for it in items]
@@ -166,7 +157,7 @@ def _compute_queues(channel: str | None, limit: int, so=None) -> list[dict]:
 				"id": qid,
 				"label": meta["label"],
 				"channel": meta["channel"],
-				"count": len(items),
+				"count": counts[qid],
 				"items": items,
 				# 90 ngày qua còn tháng của hệ thống cũ, mà nhóm hàng của từng khách chỉ đếm trên hoá đơn
 				**({"erp_only": so.meta()["label"]} if so and qid == "thieu_sku" and so.touches(add_days(today, -90), today) else {}),
@@ -175,14 +166,14 @@ def _compute_queues(channel: str | None, limit: int, so=None) -> list[dict]:
 	return queues
 
 
-def queue_counts(channel: str | None = None, so=None) -> dict:
+def queue_counts(channel: str | None = None, so=None, debts=None) -> dict:
 	"""{queue_id: count} — dùng cho badge Tổng quan (overview.action_counts)."""
-	return {q["id"]: q["count"] for q in _compute_queues(channel, limit=50, so=so)}
+	return {q["id"]: q["count"] for q in _compute_queues(channel, limit=0, so=so, debts=debts)}
 
 
 @frappe.whitelist()
 def get_action_queues(channel=None, hist=None):
-	"""5 hàng đợi hành động, mỗi queue tối đa 50 item; item có route để drill-down. hist=1: erp_only = nhãn mốc ("T4/2026") khi
-	hàng đợi chỉ tính được hoá đơn trên ERPNext, sau mốc đó."""
+	"""5 hàng đợi hành động, mỗi queue tối đa 50 item (count = đủ số khách); item có route để drill-down. hist=1: erp_only = nhãn mốc
+	("T4/2026") khi hàng đợi chỉ tính được hoá đơn trên ERPNext, sau mốc đó."""
 	_guard()
 	return with_history(hist, lambda so: {"queues": _compute_queues(channel, limit=50, so=so)})

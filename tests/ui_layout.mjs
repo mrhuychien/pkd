@@ -114,7 +114,9 @@ await chay({ ten: 'ui_layout', db: process.env.BC_TEST_DB || 'pkd_test_ui_layout
         const thay = (x) => (Array.isArray(x) ? x.map(thay) : !x || typeof x !== 'object' ? x : Object.fromEntries(Object.entries(x).map(([k, v]) =>
             [k, k === 'route' && /^\/khach\//.test(v) ? `/khach/${doc}` : k === 'customer' && typeof v === 'string' && !v.startsWith('ls:') ? doc : thay(v)])));
         const p = await w.mo('#/them', { chan: async (ten, a, that) => (ten === 'get_display_summary' ? { available: true, programs: [],
-            rank_npp: [{ customer_name: 'NPP thử', route: `/khach/${doc}`, approved: 1, revenue_mtd: 1e6, growth_pct: null }] } : /^pkd\./.test(a.cmd) ? thay(await that()) : undefined) });
+            rank_npp: [{ customer_name: 'NPP thử', route: `/khach/${doc}`, approved: 1, revenue_mtd: 1e6, growth_pct: null }] }
+            : ten === 'get_tourism_dashboard' ? { ...thay(await that()), quiet_regulars: [{ customer: doc, customer_name: 'Lữ hành thử', route: `/khach/${doc}`, avg_cycle: 7, days_since: 30 }] }
+            : /^pkd\./.test(a.cmd) ? thay(await that()) : undefined) });
         const sai = [], coLink = [];
         for (const m of MAN) {
             await p.evaluate((h) => { location.hash = h; }, `#${m}`);

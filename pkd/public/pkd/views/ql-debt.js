@@ -16,6 +16,8 @@ const BUCKETS = [
     ['d31_60', '31–60 ngày', 'warning'], ['d61_90', '61–90 ngày', 'warning'], ['over_90', '> 90 ngày', 'danger'],
 ];
 
+const closedTag = (r) => (r.closed ? ' <span class="kd-badge kd-badge-muted">đã ngừng</span>' : '');
+
 export async function render({ container, query }) {
     _k = channelOf(query);
     container.innerHTML = html`
@@ -68,7 +70,7 @@ function renderDebt(d) {
                 <thead><tr><th>${noun}</th><th>Tỉnh</th><th class="kd-text-end">Nợ quá hạn</th></tr></thead>
                 <tbody>
                     ${slice.map((r) => html`<tr>
-                        <td data-label="${noun}"><a href="#/ql-khach?k=${_k}&c=${encodeURIComponent(r.customer)}" class="kd-link">${escapeHtml(r.customer_name)}</a>${r.closed ? ' <span class="kd-badge kd-badge-muted">đã ngừng</span>' : ''}</td>
+                        <td data-label="${noun}"><a href="#/ql-khach?k=${_k}&c=${encodeURIComponent(r.customer)}" class="kd-link">${escapeHtml(r.customer_name)}</a>${closedTag(r)}</td>
                         <td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td>
                         <td data-label="Nợ quá hạn" class="kd-text-end"><strong style="color:var(--kd-danger);">${formatCurrency(r.overdue)}</strong></td>
                     </tr>`).join('')}
@@ -85,7 +87,7 @@ function renderDebt(d) {
                 <thead><tr><th>${noun}</th><th class="kd-text-end">Hạn mức</th><th class="kd-text-end">Dư nợ</th><th class="kd-text-end">% dùng</th></tr></thead>
                 <tbody>
                     ${slice.map((r) => html`<tr>
-                        <td data-label="${noun}">${r.usage_pct >= 100 ? '🔴 ' : (r.usage_pct >= 80 ? '🟠 ' : '')}<a href="#/ql-khach?k=${_k}&c=${encodeURIComponent(r.customer)}" class="kd-link">${escapeHtml(r.customer_name)}</a></td>
+                        <td data-label="${noun}">${r.usage_pct >= 100 ? '🔴 ' : (r.usage_pct >= 80 ? '🟠 ' : '')}<a href="#/ql-khach?k=${_k}&c=${encodeURIComponent(r.customer)}" class="kd-link">${escapeHtml(r.customer_name)}</a>${closedTag(r)}</td>
                         <td data-label="Hạn mức" class="kd-text-end">${formatCurrency(r.credit_limit)}</td>
                         <td data-label="Dư nợ" class="kd-text-end">${formatCurrency(r.outstanding)}</td>
                         <td data-label="% dùng" class="kd-text-end"><strong style="color:${r.usage_pct >= 100 ? 'var(--kd-danger)' : (r.usage_pct >= 80 ? 'var(--kd-warning)' : 'var(--kd-text)')};">${r.usage_pct.toFixed(0)}%</strong></td>

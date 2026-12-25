@@ -124,9 +124,15 @@ function oldNote({ history: h, compare } = {}) {
         : `Chưa so được: hoá đơn trên ERPNext chưa đủ cả kỳ so sánh (${kept}).`} Số đủ theo tháng xem ở <a href="#/lichsu" class="kd-link">Lịch sử bán hàng</a>.</div>`;
 }
 
+/** Tổng của mọi dòng, kể cả các dòng không hiện hết. */
+function totalLine({ total, prev_total: prev, measure } = {}) {
+    if (total == null) return '';
+    return `<p class="kd-text-sm kd-mb-2">Tổng: <b>${fmtValue(measure, total)}</b>${prev == null ? '' : ` · kỳ so sánh: <b>${fmtValue(measure, prev)}</b>`}</p>`;
+}
+
 function renderTable(data) {
     const rows = data.rows || [];
-    const measure = data.meta?.measure || 'amount';
+    const measure = data.meta?.measure || 'amount', all = data.meta?.count ?? rows.length;
     const hasCompare = rows.length && rows[0].prev_value !== undefined;
     const columns = [
         { key: 'label', label: data.meta?.dimension_label || 'Nhãn', render: (r) => escapeHtml(r.label ?? '(trống)') },
@@ -144,11 +150,12 @@ function renderTable(data) {
         });
     }
     document.getElementById('kd-ex-result').innerHTML =
-        `<div class="kd-card"><h3 class="kd-font-bold kd-mb-2">Kết quả (${rows.length})</h3>${oldNote(data.meta)}${pagedTable({ columns, rows })}</div>`;
+        `<div class="kd-card"><h3 class="kd-font-bold kd-mb-2">Kết quả (${all > rows.length ? `${formatNumber(rows.length)} dòng đầu trong ${formatNumber(all)}, tải CSV để có đủ` : formatNumber(all)})</h3>${
+            oldNote(data.meta)}${rows.length ? totalLine(data.meta) : ''}${pagedTable({ columns, rows })}</div>`;
 }
 
 async function renderChart(data, fresh) {
-    const rows = (data.rows || []).slice(0, 15);
+    const rows = (data.rows || []).filter((r) => r.value).slice(0, 15);   // dòng chỉ có ở kỳ so sánh: không có gì để vẽ
     const card = document.getElementById('kd-ex-chart-card');
     if (!rows.length) { card.hidden = true; return; }
     card.hidden = false;

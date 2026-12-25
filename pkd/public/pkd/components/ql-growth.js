@@ -49,5 +49,5 @@ export function moverLine(x, pair, mark = '') {
 /** Dưới các danh sách có mã của hệ thống cũ: nhãn đó nghĩa là gì (chưa chắc đã ngừng bán). */
 export const oldItemHint = (rows) => (rows.some((x) => x.old_only) ? `<div class="kd-old-note">${oldTagNote('mã')}</div>` : '');
 
-/** "~14 ngày"; có số hệ thống cũ mà vẫn thiếu tháng để tính → "—". */
-export const dsoText = (v, history) => (history && v == null ? '—' : `~${Math.round(v || 0)} ngày`);
+/** Số ngày thu tiền: "~14 ngày"; "—" khi chưa tính được (12 tháng qua không bán gì, có tháng thiếu số, hay khách trả trước nhiều hơn nợ). */
+export const dsoText = (v) => (v == null ? '—' : `~${Math.round(v)} ngày`);

@@ -24,7 +24,7 @@ import frappe
 from frappe.utils import add_days, cint, flt, get_first_day, get_last_day, getdate, nowdate
 
 from pkd.api._history import is_month_end, old_only, with_history
-from pkd.api._metrics import active_customers, customer_names, customers_in_groups
+from pkd.api._metrics import active_customers, customer_names, customers_in_groups, order_stats
 from pkd.api.report import BC_CHANNELS, BC_FILTERS, _fiscal_years, _group_filter_sql
 from pkd.api.utils import (
 	_guard,
@@ -414,11 +414,10 @@ def _coverage(npp_groups, cur_tet, prev_year, n, off_today, dates=None, so=None)
 
 
 def _mt_status(mt_groups, cur_tet, n, today, so=None):
-	"""Chuỗi MT đã/chưa có đơn trong cửa sổ Tết hiện hành."""
-	roster = customers_in_groups(mt_groups)
-	end = min(today, cur_tet)
-	ordered = active_customers(mt_groups, add_days(cur_tet, -n), end) | _old_buyers(so, add_days(cur_tet, -n), end, "mt")
-	names = {r.name: r.customer_name for r in roster}
+	"""Chuỗi MT đã/chưa có đơn trong cửa sổ Tết hiện hành (khách HIỆN thuộc kênh, hoá đơn ghi nhóm nào cũng tính)."""
+	names = {r.name: r.customer_name for r in customers_in_groups(mt_groups)}
+	start, end = add_days(cur_tet, -n), min(today, cur_tet)
+	ordered = {c for c, s in order_stats(names, end).items() if s["last"] >= start} | _old_buyers(so, start, end, "mt")
 	done = [{"customer": c, "customer_name": names.get(c, c), "route": f"/khach/{c}"} for c in names if c in ordered]
 	pending = [{"customer": c, "customer_name": names.get(c, c), "route": f"/khach/{c}"} for c in names if c not in ordered]
 	return {"ordered_count": len(done), "pending_count": len(pending), "ordered": done, "pending": pending[:50]}

@@ -65,7 +65,7 @@ function renderRows(rows, stopped) {
                     ${slice.map((r) => html`<tr>
                         <td data-label="${noun}"><strong>${escapeHtml(r.customer_name)}</strong>${r.overdue > 0 ? ` <span class="kd-text-sm kd-text-muted">(nợ quá hạn ${formatVNDShort(r.overdue)})</span>` : ''}</td>
                         <td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td>
-                        <td data-label="Phân khúc"><span class="kd-badge kd-badge-${SEG_BADGE[r.segment] || 'muted'}">${escapeHtml(r.segment)}</span></td>
+                        <td data-label="Phân khúc"><span class="kd-badge kd-badge-${SEG_BADGE[r.segment] || 'muted'}">${r.closed ? 'đã ngừng' : escapeHtml(r.segment)}</span></td>
                         <td data-label="Sức khỏe" style="min-width:120px;">${healthBar(r.health)}</td>
                         <td data-label="Giá trị rủi ro" class="kd-text-end"><strong style="color:var(--kd-danger);">${formatVNDShort(r.risk_value)}</strong></td>
                         <td data-label="Hành động"><span class="kd-badge kd-badge-${ACTION_BADGE[r.action] || 'muted'}">${escapeHtml(r.action)}</span></td>

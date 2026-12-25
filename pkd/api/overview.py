@@ -11,8 +11,9 @@ from __future__ import annotations
 import frappe
 from frappe.utils import add_months, flt, get_first_day, get_last_day, getdate
 
-from pkd.api._debt_gl import aging, channel_debt, debtors
+from pkd.api._debt_gl import aging, group_debt
 from pkd.api._history import growth, month_label, reached, with_history, year_before
+from pkd.api.debt import dso
 from pkd.api.utils import (
 	BOX_UOMS,
 	CHANNEL_KEYS,
@@ -140,31 +141,6 @@ def _mix_item_group(start, end, limit: int = 10) -> list[dict]:
 	return out
 
 
-def _aging_total(today, so=None) -> dict:
-	"""Công nợ + tuổi nợ TOÀN BỘ khách (aging()) + dso."""
-	out = aging(channel_debt(debtors(), today))
-	# DSO = nợ / doanh số 12 tháng × 365 (doanh số loại opening).
-	rev12, days = (so.revenue_12m(_revenue_window, today) if so
-		else (_revenue_window(add_months(getdate(today), -12), today), 365))
-	return {**out, "dso": round(out["total"] / rev12 * days, 1) if rev12 else None}
-
-
-def _revenue_window(start, end) -> float:
-	"""Tổng doanh số TOÀN BỘ Sales Invoice trong [start,end] (loại opening) — cho DSO."""
-	row = frappe.db.sql(
-		"""
-		SELECT SUM(si.net_total) AS amt
-		FROM `tabSales Invoice` si
-		WHERE si.docstatus = 1
-		  AND IFNULL(si.is_opening, 'No') != 'Yes'
-		  AND si.posting_date BETWEEN %(start)s AND %(end)s
-		""",
-		{"start": start, "end": end},
-		as_dict=True,
-	)[0]
-	return flt(row.amt)
-
-
 def _invoices_buyers(start, end) -> dict:
 	"""Số hoá đơn + số khách mua trong kỳ — TOÀN BỘ Sales Invoice (loại opening)."""
 	row = frappe.db.sql(
@@ -279,7 +255,9 @@ def _overview(so) -> dict:
 	# Hàng đợi hành động — P0 chỉ count (đầy đủ items ở P1).
 	from pkd.api.actions import queue_counts
 
-	action_counts = queue_counts(so=so)
+	debts = group_debt(None, period["end"])   # mọi khách, đọc sổ cái một lần
+	action_counts = queue_counts(so=so, debts=debts)
+	owed = aging(debts)
 
 	return {
 		"period": {
@@ -292,7 +270,7 @@ def _overview(so) -> dict:
 		"total": total,
 		"channels": channels,
 		"mix_item_group": _mix_item_group(period["start"], period["end"]),
-		"aging_total": _aging_total(period["end"], so),
+		"aging_total": {**owed, "dso": dso(owed["total"], period["end"], so)},
 		"action_counts": action_counts,
 		"tet": tet_banner_info(period["end"], int(get_settings().tet_cua_so_ngay or 150)),
 		**({"history": so.meta()} if so else {}),

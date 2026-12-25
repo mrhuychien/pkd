@@ -8,6 +8,7 @@ import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
 import { lastYearLine, oldMonthFooter, sourceNote } from '../components/old-figures.js';
+import { dsoText } from '../components/ql-growth.js';
 
 const charts = chartRegistry();
 
@@ -78,7 +79,7 @@ function renderBody(d) {
                 <div class="kd-kpi-sub">Từ ${duNhom} trở lên · ${formatNumber(sku.short ?? (sku.thieu || []).length)} NPP chưa đủ</div>${erpOnly('div', 'kd-kpi-sub')}</div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng nợ NPP</div>
                 <div class="kd-kpi-value danger">${formatVNDShort(debt.buckets?.total || 0)}</div>
-                <div class="kd-kpi-sub">DSO ${d.history && debt.dso == null ? '—' : `~${debt.dso != null ? Math.round(debt.dso) : '—'} ngày`}</div></div>
+                <div class="kd-kpi-sub">DSO ${dsoText(debt.dso)}</div></div>
         </div>
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Doanh số 12 tháng</h3>

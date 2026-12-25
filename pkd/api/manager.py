@@ -32,7 +32,7 @@ from frappe.utils import (
 	getdate,
 )
 
-from pkd.api._debt_gl import aging, channel_debt, debtors, gl_balances
+from pkd.api._debt_gl import aging, channel_debt, gl_balances, group_debt, owes
 from pkd.api._history import (
 	came_back,
 	growth,
@@ -44,8 +44,9 @@ from pkd.api._history import (
 	span_label,
 	with_history,
 )
-from pkd.api._metrics import life_segment, rev_90
+from pkd.api._metrics import life_segment, order_stats, rev_90
 from pkd.api.customer import customer_history, yearly_sales
+from pkd.api.debt import dso
 from pkd.api.report import _fiscal_years, _pick_fy, fy_history, fy_pair, previous_fy, with_old_years
 from pkd.api.utils import (
 	BOX_UOMS,
@@ -106,9 +107,11 @@ def _names_of(channel: str) -> tuple:
 	return tuple(c["name"] for c in _channel_customers(channel))
 
 
-def closed_debtors(channel: str, names) -> tuple:
-	"""Khách của kênh còn số dư công nợ mà không nằm trong `names` (danh sách khách đang dùng) = đã ngừng. Tổng nợ của kênh phải gồm họ."""
-	return tuple(sorted(set(debtors(groups_of(channel))) - set(names)))
+def _debts_of(channel: str, names, today) -> tuple:
+	"""(group_debt() của cả kênh, các khách trong đó không nằm trong `names` (danh sách khách đang dùng) = đã ngừng mà còn số dư, xếp theo
+	mã). Tổng nợ của kênh phải gồm họ."""
+	debts = group_debt(groups_of(channel), today)
+	return debts, tuple(sorted(set(debts) - set(names)))
 
 
 def _sum_by_customer(query: str, params: tuple) -> dict:
@@ -147,25 +150,6 @@ def _rank_of(avg_month, rank_a, rank_b) -> str:
 	return "A" if avg_month >= rank_a else ("B" if avg_month >= rank_b else "C")
 
 
-def _order_dates(names, spans) -> dict:
-	"""{khách: {first, last, orders: hoá đơn ERPNext đầu / cuối, số hoá đơn, first_buy: hoá đơn BÁN đầu tiên | None}}, mọi thời gian.
-	Khách có số ở hệ thống cũ (spans): hoá đơn đầu kỳ là công nợ chuyển sang, không phải lần mua — lần mua thật nằm ở số cũ. Khách
-	khác: hoá đơn đầu kỳ vẫn tính như trước, đó là dấu vết duy nhất cho biết họ đã từng mua."""
-	out: dict = {}
-	for r in frappe.db.sql(
-			"""SELECT customer AS k, IFNULL(is_opening,'No')='Yes' AS opening, MAX(posting_date) AS last, MIN(posting_date) AS first,
-			          COUNT(*) AS orders, MIN(CASE WHEN IFNULL(is_return,0)=0 THEN posting_date END) AS first_buy
-			   FROM `tabSales Invoice` WHERE docstatus=1 AND customer IN %s GROUP BY k, opening""", (tuple(names),), as_dict=True):
-		if r["opening"] and r["k"] in spans:
-			continue
-		x = out.setdefault(r["k"], {"first": r["first"], "last": r["last"], "orders": 0, "first_buy": None})
-		x["first"], x["last"] = min(x["first"], r["first"]), max(x["last"], r["last"])
-		x["orders"] += int(r["orders"])
-		if not r["opening"]:
-			x["first_buy"] = r["first_buy"]
-	return out
-
-
 def _growth_block(so, value, start, today, months, revenue) -> dict:
 	"""Khối growth khi có số cũ: prev / ly = History.compare() với kỳ liền trước / cùng kỳ năm trước (None = chưa so được), ly_full =
 	History.last_year(); bốn khoá cũ lấy theo prev / ly."""
@@ -198,8 +182,8 @@ def _meta(channel: str) -> dict:
 # ─── Overview ────────────────────────────────────────────────────────────────
 @frappe.whitelist()
 def overview(channel: str, months: int = 3, hist=None) -> dict:
-	"""Dashboard điều hành kênh + bảng phân tích từng khách (so-kỳ period-aligned). totals.debt, risk gồm cả khách đã ngừng còn số dư
-	(totals.closed_debt {count, debt}), họ không có trong customers.
+	"""Dashboard điều hành kênh + bảng phân tích từng khách (so-kỳ period-aligned). totals.debt, required_payment, risk gồm cả khách đã
+	ngừng còn số dư (totals.closed_debt {count, debt}), họ không có trong customers. dso: 12 tháng gần nhất (debt.dso), không theo kỳ.
 
 	hist=1 và có số hệ thống cũ → doanh số, tập trung, DSO, phân khúc, tháng của năm trước tính cả hệ thống cũ; thêm:
 	  growth.prev / ly {label, closed, start, end, prev_start, prev_end, cur, prev, pct} | None, growth.ly_full (_growth_block);
@@ -221,12 +205,15 @@ def _overview(channel, months, so) -> dict:
 	end = today  # kỳ hiện tại tính ĐẾN HÔM NAY (partial), không lấy cả tháng
 
 	customers = _channel_customers(channel)
-	if not customers:
+	names = tuple(c["name"] for c in customers)
+	# Công nợ GL + tuổi nợ từng khách — nguồn chuẩn duy nhất.
+	cd, closed = _debts_of(channel, names, today)
+	if not names and not closed:
 		return {"meta": _meta(channel), "months": months, "customers": [], "totals": {},
 			"growth": {}, "monthly": [], "by_group": [], "by_territory": [],
 			"territory_clean": False, "risk": {}, "segments": {}, "concentration": {},
 			**({"history": {**so.meta(), "partial": so.touches(start, end), "gap": []}} if so else {})}
-	names = tuple(c["name"] for c in customers)
+	names = names or ("__none__",)   # kênh chỉ còn khách đã ngừng: vẫn phải thấy nợ của họ
 
 	def ch_rev(s, e) -> float:
 		return flt(frappe.db.sql(
@@ -259,10 +246,7 @@ def _overview(channel, months, so) -> dict:
 		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
 		     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s GROUP BY si.customer""",
 		(names, start, end, tuple(BOX_UOMS)))
-	# Công nợ GL + tuổi nợ từng khách — nguồn chuẩn duy nhất.
-	cd = channel_debt(names, today)
-	closed = channel_debt(closed_debtors(channel, names), today)
-	dates = _order_dates(names, spans)
+	bought = order_stats(names, today)
 	rev90 = rev_90(names, today, so)
 
 	month = today.month
@@ -274,7 +258,7 @@ def _overview(channel, months, so) -> dict:
 		tet_map = _sum_by_customer(
 			"""SELECT customer AS k, COALESCE(SUM(grand_total),0) AS v FROM `tabSales Invoice`
 			   WHERE docstatus=1 AND customer IN %s AND posting_date >= %s AND IFNULL(is_opening,'No')!='Yes'
-			   GROUP BY customer""", (names, f"{tet_year}-11-01"))
+			   GROUP BY customer""", (names + closed, f"{tet_year}-11-01"))
 		# Tết: cần TT = công nợ GL − 50% tổng HĐ mùa Tết
 		req_of = lambda n: max(0.0, cd.get(n, {}).get("balance", 0.0) - tet_map.get(n, 0.0) * 0.5)  # noqa: E731
 	else:
@@ -293,8 +277,8 @@ def _overview(channel, months, so) -> dict:
 		rev = inv + (old[name]["net"] if name in old else 0.0)
 		span = spans.get(name)
 		debt = cd.get(name, {}).get("balance", 0.0); req = req_of(name)
-		orders = ord_map.get(name, 0); when = dates.get(name, {}); last = when.get("last"); first = when.get("first")
-		days_since = date_diff(today, last) if last else None
+		orders = ord_map.get(name, 0); when = bought.get(name, {}); last = when.get("last"); first = when.get("first")
+		days_since = when.get("days_since")
 
 		if last is None and not span:
 			status = "Chưa mua"
@@ -306,17 +290,13 @@ def _overview(channel, months, so) -> dict:
 		segment = life_segment(span, first, last, *rev90[name], today, settings)
 		seg_count[segment] = seg_count.get(segment, 0) + 1
 
-		is_new = bool(first and not span and getdate(first) >= start)
-		first_buy = when.get("first_buy")
-		is_back = bool(first_buy and getdate(first_buy) >= start) and came_back(span, first_buy, lost_days)
+		is_new = bool(first and not span and first >= getdate(start))
+		is_back = bool(first and first >= getdate(start)) and came_back(span, first, lost_days)
 		if is_new:
 			n_new += 1
 		n_back += is_back
 
-		every = int(when.get("orders") or 0)   # số đơn từ trước tới nay, như first / last; orders chỉ là của kỳ đang xem
-		avg_cycle = (date_diff(last, first) / (every - 1)) if (every > 1 and first and last) else None
-		hs = flt(settings.he_so_qua_nhip) or 1.5
-		overdue_reorder = bool(avg_cycle and days_since is not None and days_since > avg_cycle * hs)
+		avg_cycle = when.get("avg_cycle")   # từ trước tới nay, không theo kỳ đang xem
 
 		rank = None if gap else _rank_of(rev / months, rank_a, rank_b)   # kỳ có tháng thiếu số thì bình quân tháng thấp giả
 		province = _resolve_province(c.get("territory"), c["customer_name"])
@@ -331,10 +311,12 @@ def _overview(channel, months, so) -> dict:
 			"orders": orders, "aov": (inv / orders) if orders else 0.0,
 			"last_order": str(last) if last else None, "days_since": days_since,
 			"status": status, "segment": segment, "rank": rank, "is_new": is_new,
-			"avg_cycle": round(avg_cycle, 1) if avg_cycle else None, "overdue_reorder": overdue_reorder,
+			"avg_cycle": round(avg_cycle, 1) if avg_cycle else None, "overdue_reorder": when.get("late", False),
 			**({"is_back": is_back, "last_old": month_label(span[1]) if span and not last else None} if so else {})})
 	t_rev += sum(unlinked)
-	t_debt += sum(v["balance"] for v in closed.values())
+	closed_debt = sum(cd[c]["balance"] for c in closed)
+	t_debt += closed_debt
+	t_req += sum(req_of(c) for c in closed)
 
 	# Pareto / tập trung rủi ro
 	sorted_rev = sorted([*(r["revenue"] for r in rows), *unlinked], reverse=True)
@@ -401,11 +383,9 @@ def _overview(channel, months, so) -> dict:
 			     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s
 			   GROUP BY i.item_group ORDER BY revenue DESC, i.item_group""", (names, start, end, tuple(BOX_UOMS)), as_dict=True)]
 
-	overdue_total = sum(v["overdue"] for d in (cd, closed) for v in d.values())
-	over_90 = sum(v["buckets"]["over_90"] for d in (cd, closed) for v in d.values())
-	dso = (t_debt / t_rev * date_diff(end, start)) if t_rev and date_diff(end, start) else 0.0
-	if gap:
-		dso = None
+	overdue_total = sum(v["overdue"] for v in cd.values())
+	over_90 = sum(v["buckets"]["over_90"] for v in cd.values())
+	days_owed = dso(t_debt, today, so, channel=channel)
 
 	return {
 		"meta": _meta(channel),
@@ -423,12 +403,12 @@ def _overview(channel, months, so) -> dict:
 			"npp_count": len(rows), "active": n_active, "dormant": n_dormant, "new": n_new,
 			"orders": sum(ord_map.values()),
 			"aov": (inv_rev / sum(ord_map.values())) if sum(ord_map.values()) else 0.0,
-			"run_rate": run_rate, "dso": dso,
-			"closed_debt": {"count": len(closed), "debt": sum(v["balance"] for v in closed.values())},
+			"run_rate": run_rate, "dso": days_owed,
+			"closed_debt": {"count": len(closed), "debt": closed_debt},
 			**({"back": n_back, "unlinked": {"count": len(unlinked), "revenue": sum(unlinked)}} if so else {}),
 		},
 		"growth": growth_block,
-		"risk": {"overdue": overdue_total, "over_90": over_90, "dso": dso},
+		"risk": {"overdue": overdue_total, "over_90": over_90, "dso": days_owed},
 		**({"history": {**so.meta(), "partial": partial, "gap": gap}} if so else {}),
 	}
 
@@ -443,7 +423,7 @@ def _groups_merged(customers, start, end, old_rows) -> list:
 		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
 		     AND IFNULL(si.is_opening,'No')!='Yes'
 		   GROUP BY i.item_group""", (tuple(customers), start, end)), old_rows)
-	return [{"item_group": g, "revenue": v, "qty": None} for g, v in sorted(money.items(), key=lambda x: (-x[1], x[0]))]
+	return [{"item_group": g, "revenue": v, "qty": None} for g, v in sorted(money.items(), key=lambda x: (-x[1], x[0] or ""))]
 
 
 # ─── Sản phẩm ────────────────────────────────────────────────────────────────
@@ -831,20 +811,20 @@ def _acc(d: dict, k: str, v: float) -> None:
 # ─── Công nợ ─────────────────────────────────────────────────────────────────
 @frappe.whitelist()
 def receivables(channel: str) -> dict:
-	"""Aging kênh + top khách nợ quá hạn + % dùng hạn mức tín dụng (công nợ GL). Gồm cả khách đã ngừng còn số dư (top[].closed)."""
+	"""Aging kênh + top khách nợ quá hạn + % dùng hạn mức tín dụng (công nợ GL). Gồm cả khách đã ngừng còn số dư (top[].closed,
+	credit[].closed)."""
 	_guard()
 	_check_channel(channel)
 	today = getdate()
 	names = _names_of(channel)
-	closed = closed_debtors(channel, names)
+	cd, closed = _debts_of(channel, names, today)
 	names += closed
 	if not names:
 		return {"meta": _meta(channel), "buckets": {}, "top": [], "credit": [], "totals": {}}
 
-	cd = channel_debt(names, today)
 	all_ = aging(cd)
 	buckets = {**{k: all_[k] for k in ("current", "d1_30", "d31_60", "d61_90")}, "over_90": all_["d90p"]}
-	overdue_by = {c: v["overdue"] for c, v in cd.items() if v["overdue"] > 0}
+	overdue_by = {c: v["overdue"] for c, v in cd.items() if owes(v["overdue"])}
 
 	info = {c["name"]: c for c in frappe.get_all(
 		"Customer", filters={"name": ["in", list(names)]}, fields=["name", "customer_name", "territory"])}
@@ -865,12 +845,12 @@ def receivables(channel: str) -> dict:
 				continue
 			out = max(0.0, cd.get(k, {}).get("balance", 0.0))
 			credit.append({"customer": k, "customer_name": (info.get(k) or {}).get("customer_name") or k,
-				"credit_limit": climit, "outstanding": out, "usage_pct": out / climit * 100})
+				"credit_limit": climit, "outstanding": out, "usage_pct": out / climit * 100, "closed": k in closed})
 		credit.sort(key=lambda x: (-x["usage_pct"], x["customer"]))
 	except Exception:
 		credit = []
 	return {"meta": _meta(channel), "buckets": buckets, "top": top, "credit": credit,
-		"totals": {"debt": all_["total"], "overdue": sum(overdue_by.values()), "unknown": all_["unknown"], "advance": all_["advance"],
+		"totals": {"debt": all_["total"], "overdue": sum(v["overdue"] for v in cd.values()), "unknown": all_["unknown"], "advance": all_["advance"],
 			"current": buckets["current"], "npp_with_debt": len(overdue_by)}}
 
 
@@ -885,9 +865,7 @@ def insights(channel: str) -> dict:
 	if not names:
 		return {"meta": _meta(channel), "alerts": []}
 
-	last = {r["k"]: r["v"] for r in frappe.db.sql(
-		"SELECT customer AS k, MAX(posting_date) AS v FROM `tabSales Invoice` "
-		"WHERE docstatus=1 AND customer IN %s GROUP BY customer", (names,), as_dict=True)}
+	bought = order_stats(names, today)
 	info = {c["name"]: c for c in frappe.get_all(
 		"Customer", filters={"name": ["in", list(names)]}, fields=["name", "customer_name", "territory"])}
 	debt_map = gl_balances(names)
@@ -909,15 +887,14 @@ def insights(channel: str) -> dict:
 	for c in names:
 		nm = (info.get(c) or {}).get("customer_name") or c
 		terr = _resolve_province((info.get(c) or {}).get("territory"), nm)
-		last_d = last.get(c)
 		debt = debt_map.get(c, 0.0)
-		days = date_diff(today, last_d) if last_d else None
+		days = bought.get(c, {}).get("days_since")
 
-		if debt > 0 and days is not None and days > 30:
+		if owes(debt) and days is not None and days > 30:
 			alerts.append({"type": "debt_risk", "level": "danger", "customer": c, "customer_name": nm,
 				"territory": terr, "value": debt,
 				"message": f"Còn nợ {vnd(debt)} nhưng đã {days} ngày không mua"})
-		elif last_d is not None and days is not None and days > DORMANT_DAYS:
+		elif days is not None and days > DORMANT_DAYS:
 			alerts.append({"type": "dormant", "level": "warning", "customer": c, "customer_name": nm,
 				"territory": terr, "value": debt,
 				"message": f"Ngủ đông — {days} ngày chưa đặt hàng"})
@@ -937,7 +914,8 @@ def insights(channel: str) -> dict:
 
 @frappe.whitelist()
 def action_center(channel: str, hist=None) -> dict:
-	"""1 dòng/khách: health score + giá trị rủi ro + hành động gợi ý. Sort theo rủi ro.
+	"""1 dòng/khách: health score + giá trị rủi ro + hành động gợi ý. Sort theo rủi ro. Khách đã ngừng (closed) chỉ có mặt khi còn nợ
+	quá hạn, để thu nợ: segment, avg_cycle None.
 
 	hist=1: phân khúc tính cả lần mua ở hệ thống cũ (khách quen không phải "Mới"). Khách chỉ mua ở hệ thống cũ mà không nợ quá hạn
 	thì không vào danh sách này — đã nghỉ từ trước khi dùng ERPNext, xem ở bảng khách của Tổng quan kênh; history {cutover, label,
@@ -951,33 +929,33 @@ def _action_center(channel, so) -> dict:
 	settings = get_settings()
 	today = getdate()
 	names = _names_of(channel)
+	cd, closed = _debts_of(channel, names, today)
+	closed = tuple(c for c in closed if owes(cd[c]["overdue"]))
+	names += closed
 	if not names:
 		return {"meta": _meta(channel), "rows": [], **({"history": {**so.meta(), "stopped": 0}} if so else {})}
 	cust = {c["name"]: c for c in frappe.get_all(
 		"Customer", filters={"name": ["in", list(names)]}, fields=["name", "customer_name", "territory"])}
 	spans = so.spans() if so else {}
-	fl = _order_dates(names, spans)
-	cd = channel_debt(names, today)
+	bought = order_stats(names, today)
 	rev90 = rev_90(names, today, so)
 
-	hs = flt(settings.he_so_qua_nhip) or 1.5
 	rows, stopped = [], 0
 	for c in names:
 		info = cust.get(c, {})
-		flc = fl.get(c, {})
-		last = flc.get("last"); first = flc.get("first"); orders = int(flc.get("orders") or 0)
-		days_since = date_diff(today, last) if last else None
+		when = bought.get(c, {})
+		last = when.get("last"); days_since = when.get("days_since")
 		_cd = cd.get(c, {}); d = _cd.get("balance", 0.0); od = _cd.get("overdue", 0.0)
 		o90 = _cd.get("buckets", {}).get("over_90", 0.0)
 		r90, p90 = rev90[c]
 
-		seg = life_segment(spans.get(c), first, last, r90, p90, today, settings)
-		if not last and c in spans and od <= 0:   # chỉ mua ở hệ thống cũ
+		seg = None if c in closed else life_segment(spans.get(c), when.get("first"), last, r90, p90, today, settings)
+		if not last and c in spans and not owes(od):   # chỉ mua ở hệ thống cũ
 			stopped += seg in ("Ngủ đông", "Mất")
 			continue
 
-		avg_cycle = (date_diff(last, first) / (orders - 1)) if (orders > 1 and first and last) else None
-		overdue_reorder = bool(avg_cycle and days_since is not None and days_since > avg_cycle * hs)
+		avg_cycle = None if c in closed else when.get("avg_cycle")
+		overdue_reorder = c not in closed and when.get("late", False)
 
 		health = 100
 		if seg == "Mất":
@@ -986,9 +964,9 @@ def _action_center(channel, so) -> dict:
 			health -= 30
 		elif seg == "Suy giảm":
 			health -= 20
-		if od > 0:
+		if owes(od):
 			health -= 20
-		if o90 > 0:
+		if owes(o90):
 			health -= 15
 		if overdue_reorder:
 			health -= 10
@@ -997,7 +975,7 @@ def _action_center(channel, so) -> dict:
 		losing = (r90 / 3.0) if seg in ("Suy giảm", "Ngủ đông", "Mất") else 0.0
 		risk_value = od + losing
 
-		if od > 0:
+		if owes(od):
 			action = "Gọi thu nợ"
 		elif seg in ("Ngủ đông", "Mất"):
 			action = "Chào tái đặt / thăm"
@@ -1009,18 +987,18 @@ def _action_center(channel, so) -> dict:
 			action = "Theo dõi"
 
 		# Bỏ qua khách khỏe, không rủi ro
-		if risk_value <= 0 and health >= 85 and not overdue_reorder:
+		if not owes(risk_value) and health >= 85 and not overdue_reorder:
 			continue
 
 		rows.append({
 			"customer": c, "customer_name": info.get("customer_name") or c,
 			"territory": _resolve_province(info.get("territory"), info.get("customer_name")),
-			"segment": seg, "health": health, "debt": d, "overdue": od, "over90": o90,
+			"segment": seg, "closed": c in closed, "health": health, "debt": d, "overdue": od, "over90": o90,
 			"days_since": days_since, "avg_cycle": round(avg_cycle, 1) if avg_cycle else None,
 			"risk_value": risk_value, "action": action,
 		})
 
-	rows.sort(key=lambda x: x["risk_value"], reverse=True)
+	rows.sort(key=lambda x: (-x["risk_value"], x["customer"]))
 	return {"meta": _meta(channel), "rows": rows, **({"history": {**so.meta(), "stopped": stopped}} if so else {})}
 
 
@@ -1123,7 +1101,7 @@ def _customer_detail(channel, customer, months, so) -> dict:
 		frappe.throw(_("Khách không tồn tại"))
 	groups = set(groups_of(channel))
 	cinfo = frappe.db.get_value(
-		"Customer", customer, ["customer_name", "territory", "customer_group", "creation"], as_dict=True) or {}
+		"Customer", customer, ["customer_name", "territory", "customer_group", "creation", "disabled"], as_dict=True) or {}
 	if cinfo.get("customer_group") not in groups:
 		frappe.throw(_("Khách hàng này không thuộc kênh {0}").format(CHANNEL_LABELS[channel]))
 	monthly_target = 0.0
@@ -1186,13 +1164,10 @@ def _customer_detail(channel, customer, months, so) -> dict:
 	qty = flt(qg["qty"]); skus = int(qg["skus"] or 0); groups_bought_n = int(qg["grps"] or 0)
 
 	# ── Vòng đời / nhịp đặt (all-time) ──────────────────────────────────
-	fl = _order_dates([customer], {customer} if span else ()).get(customer, {})
-	last = fl.get("last"); first = fl.get("first"); n_all = fl.get("orders", 0)
-	days_since = date_diff(today, last) if last else None
-	avg_cycle = (date_diff(last, first) / (n_all - 1)) if (n_all > 1 and first and last) else None
-	next_expected = str(add_days(last, int(round(avg_cycle)))) if (avg_cycle and last) else None
-	hs = flt(settings.he_so_qua_nhip) or 1.5
-	overdue_reorder = bool(avg_cycle and days_since is not None and days_since > avg_cycle * hs)
+	when = order_stats([customer], today).get(customer, {})
+	last = when.get("last"); first = when.get("first")
+	days_since, avg_cycle, overdue_reorder = when.get("days_since"), when.get("avg_cycle"), when.get("late", False)
+	next_expected = str(add_days(last, int(round(avg_cycle)))) if avg_cycle else None
 
 	seg = life_segment(span, first, last, *rev_90([customer], today, so)[customer], today, settings)
 
@@ -1231,11 +1206,6 @@ def _customer_detail(channel, customer, months, so) -> dict:
 		"SELECT name, posting_date, due_date, grand_total, outstanding_amount "
 		"FROM `tabSales Invoice` WHERE docstatus=1 AND customer=%s AND outstanding_amount>0 "
 		"ORDER BY COALESCE(due_date,posting_date) ASC", (customer,), as_dict=True)
-	dso = (debt / rev_12 * 365) if rev_12 else None
-	if so:
-		rev_cal, days_cal = so.revenue_12m(rev_between, today, customers=[customer])
-		dso = (debt / rev_cal * days_cal) if rev_cal else None
-
 	credit_limit = 0.0
 	try:
 		for r in frappe.get_all("Customer Credit Limit",
@@ -1309,7 +1279,7 @@ def _customer_detail(channel, customer, months, so) -> dict:
 		total_grp_rev = sum(r["revenue"] for r in by_group)
 		by_group = [{**r, "pct": (r["revenue"] / total_grp_rev * 100) if total_grp_rev else 0} for r in by_group]
 		bought_groups |= {r["item_group"] for r in by_group if r["revenue"] > 0}
-	names = _names_of(channel)
+	names = _names_of(channel) or (customer,)   # kênh chỉ còn khách đã ngừng
 	chan_groups = [r[0] for r in frappe.db.sql(
 		"SELECT i.item_group FROM `tabSales Invoice Item` sii "
 		"JOIN `tabSales Invoice` si ON sii.parent=si.name JOIN `tabItem` i ON sii.item_code=i.item_code "
@@ -1369,34 +1339,38 @@ def _customer_detail(channel, customer, months, so) -> dict:
 
 	# ── Khuyến nghị thị trường (bỏ mục margin) ──────────────────────────
 	recs = []
-	if overdue > 0:
+	if owes(overdue):
 		det = f"Nợ quá hạn {vnd(overdue)}"
-		if buckets["over_90"] > 0:
+		if owes(buckets["over_90"]):
 			det += f", trong đó quá 90 ngày {vnd(buckets['over_90'])}"
 		recs.append({"icon": "🔴", "level": "danger", "title": "Thu hồi nợ quá hạn", "detail": det})
 	if credit_usage_pct is not None and credit_usage_pct >= 80:
 		recs.append({"icon": "⚠️", "level": "warning", "title": "Sắp chạm hạn mức tín dụng",
 			"detail": f"Đã dùng {credit_usage_pct:.0f}% hạn mức ({vnd(debt)} / {vnd(credit_limit)})"})
-	if seg in ("Ngủ đông", "Mất"):
-		recs.append({"icon": "📞", "level": "warning", "title": "Chào tái đặt / thăm khách",
-			"detail": f"{seg} — đã {days_since} ngày không phát sinh đơn" if last else
-				f"{seg} — mua gần nhất {month_label(span[1])}, ở hệ thống cũ"})
-	elif overdue_reorder:
-		recs.append({"icon": "⏰", "level": "primary", "title": "Nhắc tái đặt",
-			"detail": f"Quá nhịp: {days_since} ngày (chu kỳ TB {days_text(avg_cycle)})"})
-	elif seg == "Suy giảm":
-		recs.append({"icon": "📉", "level": "warning", "title": "Tìm hiểu nguyên nhân & đẩy KM",
-			"detail": "Doanh số 90 ngày giảm so với kỳ trước"})
-	if target and attainment_pct is not None and attainment_pct < pace * 0.8:
-		recs.append({"icon": "🎯", "level": "warning", "title": "Chậm so với mục tiêu",
-			"detail": f"Mới đạt {attainment_pct:.0f}% (nhịp kỳ vọng ~{pace:.0f}%)"})
-	if not_bought:
-		recs.append({"icon": "🧩", "level": "primary", "title": "Chào thêm nhóm hàng chưa nhập",
-			"detail": "Chưa nhập: " + ", ".join(not_bought[:5])})
-	drop_skus = [p for p in products_rows if p["growth_pct"] is not None and p["growth_pct"] <= -40][:5]
-	if drop_skus:
-		recs.append({"icon": "🛒", "level": "muted", "title": "SKU đang rớt mạnh",
-			"detail": ", ".join(p["item_name"] for p in drop_skus)})
+	if cinfo.get("disabled"):
+		recs.append({"icon": "🚫", "level": "muted", "title": "Khách đã ngừng",
+			"detail": "Không còn trong danh sách khách của kênh, " + ("chỉ còn việc thu nợ." if owes(debt) else "không còn nợ.")})
+	else:
+		if seg in ("Ngủ đông", "Mất"):
+			recs.append({"icon": "📞", "level": "warning", "title": "Chào tái đặt / thăm khách",
+				"detail": f"{seg} — đã {days_since} ngày không phát sinh đơn" if last else
+					f"{seg} — mua gần nhất {month_label(span[1])}, ở hệ thống cũ"})
+		elif overdue_reorder:
+			recs.append({"icon": "⏰", "level": "primary", "title": "Nhắc tái đặt",
+				"detail": f"Quá nhịp: {days_since} ngày (chu kỳ TB {days_text(avg_cycle)})"})
+		elif seg == "Suy giảm":
+			recs.append({"icon": "📉", "level": "warning", "title": "Tìm hiểu nguyên nhân & đẩy KM",
+				"detail": "Doanh số 90 ngày giảm so với kỳ trước"})
+		if target and attainment_pct is not None and attainment_pct < pace * 0.8:
+			recs.append({"icon": "🎯", "level": "warning", "title": "Chậm so với mục tiêu",
+				"detail": f"Mới đạt {attainment_pct:.0f}% (nhịp kỳ vọng ~{pace:.0f}%)"})
+		if not_bought:
+			recs.append({"icon": "🧩", "level": "primary", "title": "Chào thêm nhóm hàng chưa nhập",
+				"detail": "Chưa nhập: " + ", ".join(not_bought[:5])})
+		drop_skus = [p for p in products_rows if p["growth_pct"] is not None and p["growth_pct"] <= -40][:5]
+		if drop_skus:
+			recs.append({"icon": "🛒", "level": "muted", "title": "SKU đang rớt mạnh",
+				"detail": ", ".join(p["item_name"] for p in drop_skus)})
 	if not recs:
 		recs.append({"icon": "✅", "level": "success", "title": "Khách khỏe mạnh",
 			"detail": "Không có cảnh báo nổi bật — duy trì chăm sóc định kỳ."})
@@ -1410,7 +1384,7 @@ def _customer_detail(channel, customer, months, so) -> dict:
 			"since": str(getdate(cinfo.get("creation"))) if cinfo.get("creation") else None,
 			"segment": seg, "rank": rank, "avg_monthly": avg_monthly,
 			"first_order": str(first) if first else None, "last_order": str(last) if last else None,
-			"days_since": days_since, "orders_all": n_all,
+			"days_since": days_since, "orders_all": when.get("orders", 0), "closed": bool(cinfo.get("disabled")),
 			"avg_cycle": round(avg_cycle, 1) if avg_cycle else None,
 			"next_expected": next_expected, "overdue_reorder": overdue_reorder,
 			**({"last_old": month_label(span[1]) if span and not last else None} if so else {}),
@@ -1421,7 +1395,7 @@ def _customer_detail(channel, customer, months, so) -> dict:
 			"monthly": monthly,
 		},
 		"finance": {
-			"debt": debt, "overdue": overdue, "buckets": buckets, "dso": dso, "unmatched": owed["unmatched"],
+			"debt": debt, "overdue": overdue, "buckets": buckets, "dso": dso(debt, today, so, customer=customer), "unmatched": owed["unmatched"],
 			"credit_limit": credit_limit, "credit_usage_pct": credit_usage_pct,
 			"open_invoices": open_invoices, "payments": payments,
 		},
@@ -1592,7 +1566,9 @@ def mt_chain_outlets(customer: str, months: int = 12) -> dict:
 	cur = frappe.db.sql(
 		"""SELECT IFNULL(si.shipping_address_name,'') AS outlet,
 		          COALESCE(SUM(si.net_total),0) AS revenue, COUNT(*) AS orders,
-		          MAX(si.posting_date) AS last_inv, MIN(si.posting_date) AS first_inv
+		          MAX(IF(IFNULL(si.is_return,0)=0, si.posting_date, NULL)) AS last_inv,
+		          MIN(IF(IFNULL(si.is_return,0)=0, si.posting_date, NULL)) AS first_inv,
+		          COUNT(DISTINCT IF(IFNULL(si.is_return,0)=0, si.posting_date, NULL)) AS times
 		   FROM `tabSales Invoice` si
 		   WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date BETWEEN %s AND %s
 		     AND IFNULL(si.is_opening,'No')!='Yes'
@@ -1657,8 +1633,8 @@ def mt_chain_outlets(customer: str, months: int = 12) -> dict:
 		last_inv = getdate(r["last_inv"]) if r["last_inv"] else None
 		first_inv = getdate(r["first_inv"]) if r["first_inv"] else None
 		days_since = date_diff(today, last_inv) if last_inv else None
-		# Nhịp đặt trong kỳ (orders>1); tham khảo — cửa sổ là kỳ đã chọn.
-		avg_cycle = (date_diff(last_inv, first_inv) / (orders - 1)) if (orders > 1 and first_inv and last_inv) else None
+		# Nhịp đặt trong kỳ, tính theo ngày có hoá đơn bán như _metrics.order_stats; tham khảo — cửa sổ là kỳ đã chọn.
+		avg_cycle = date_diff(last_inv, first_inv) / (r["times"] - 1) if r["times"] > 1 else None
 		prev = prev_map.get(o, 0.0)
 		ly = ly_map.get(o, 0.0)
 		mm = {k: flt(monthly_by.get(o, {}).get(k, 0.0)) for k in month_keys}

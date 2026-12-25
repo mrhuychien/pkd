@@ -7,7 +7,8 @@ tập trung Pareto toàn cục, tín hiệu công nợ (DSO, quá hạn, "nợ m
 tỷ lệ trả về theo tháng (đánh dấu tháng đột biến), và nhịp đạt mục tiêu MTD
 theo kênh. Attribution: ROSTER (customer IN khách hiện thuộc kênh) — tự nhiên
 cho tập khách; khác snapshot của Kinh doanh chung (ghi chú ở UI, là thiết kế).
-Doanh số loại opening; công nợ GIỮ opening; không margin/COGS (QĐ #3).
+Doanh số loại opening; công nợ GIỮ opening; không margin/COGS (QĐ #3). Mua đầu / mua cuối / còn mua chỉ tính hoá đơn BÁN: trả
+hàng không phải mua.
 hist=1 (xem _history): tháng trước khi dùng ERPNext lấy số của hệ thống cũ, và ngày mua đầu / cuối của khách tính cả những lần
 mua ở đó — không thì khách quen nào cũng thành "khách mới" kể từ ngày bắt đầu dùng ERPNext.
 """
@@ -17,11 +18,13 @@ from __future__ import annotations
 import frappe
 from frappe.utils import add_days, add_months, flt, get_first_day, getdate
 
-from pkd.api._debt_gl import channel_debt
-from pkd.api._history import came_back, of_roster, with_history
+from pkd.api._debt_gl import group_debt, owes
+from pkd.api._history import came_back, lifetime, of_roster, with_history
+from pkd.api._metrics import order_stats
+from pkd.api.debt import dso
 from pkd.api.utils import (
 	CHANNEL_KEYS, CHANNEL_LABELS, _guard, channel_map, get_settings,
-	iso, pace_pct, pct, period_mtd,
+	groups_of, iso, pace_pct, pct, period_mtd,
 )
 
 
@@ -105,14 +108,13 @@ def _governance(channel, so) -> dict:
 	cust_rows = frappe.db.sql(
 		f"""
 		SELECT si.customer AS cust,
-		       MIN(si.posting_date) AS first_order,
-		       MIN(CASE WHEN IFNULL(si.is_return, 0) = 0 THEN si.posting_date END) AS first_buy,
-		       MAX(si.posting_date) AS last_order,
+		       MIN(CASE WHEN IFNULL(si.is_return, 0) = 0 THEN si.posting_date END) AS first_order,
+		       MAX(CASE WHEN IFNULL(si.is_return, 0) = 0 THEN si.posting_date END) AS last_order,
 		       SUM(CASE WHEN si.posting_date > %(w90)s THEN si.net_total ELSE 0 END) AS cur90,
-		       SUM(CASE WHEN si.posting_date > %(w90)s THEN 1 ELSE 0 END) AS n_cur90,
+		       SUM(CASE WHEN si.posting_date > %(w90)s AND IFNULL(si.is_return, 0) = 0 THEN 1 ELSE 0 END) AS n_cur90,
 		       SUM(CASE WHEN si.posting_date > %(w180)s AND si.posting_date <= %(w90)s
 		                THEN si.net_total ELSE 0 END) AS prev90,
-		       SUM(CASE WHEN si.posting_date > %(w180)s AND si.posting_date <= %(w90)s
+		       SUM(CASE WHEN si.posting_date > %(w180)s AND si.posting_date <= %(w90)s AND IFNULL(si.is_return, 0) = 0
 		                THEN 1 ELSE 0 END) AS n_prev90,
 		       SUM(CASE WHEN si.posting_date >= %(m12)s THEN si.net_total ELSE 0 END) AS rev12
 		FROM `tabSales Invoice` si
@@ -160,9 +162,9 @@ def _governance(channel, so) -> dict:
 			if r is None:
 				cust_rows.append(frappe._dict(cust=k, first_order=first, last_order=last, cur90=0, n_cur90=0, prev90=0, n_prev90=0))
 				continue
-			if r.first_buy and getdate(r.first_buy) > w90 and came_back((first, last), r.first_buy, lost_days):
+			if r.first_order and getdate(r.first_order) > w90 and came_back((first, last), r.first_order, lost_days):
 				back.add(k)
-			r.first_order, r.last_order = min(getdate(r.first_order), first), max(getdate(r.last_order), last)
+			r.first_order, r.last_order = lifetime((first, last), r.first_order, r.last_order)
 		partial_90 = so.touches(add_days(w180, 1), today)
 
 	# ── Flow theo tháng: buyers/hoá đơn/bán-trả (1 query) + mới/rời (Python) ──
@@ -185,7 +187,8 @@ def _governance(channel, so) -> dict:
 	m_map = {r.ym: r for r in m_rows}
 	new_by_m = {k: 0 for k in month_keys}
 	lost_by_m = {k: 0 for k in month_keys}
-	for r in cust_rows:
+	bought = [r for r in cust_rows if r.first_order]   # khách mới chỉ trả hàng thì chưa mua lần nào: không mới, không rời
+	for r in bought:
 		fk = getdate(r.first_order).strftime("%Y-%m")
 		if fk in new_by_m:
 			new_by_m[fk] += 1
@@ -226,13 +229,13 @@ def _governance(channel, so) -> dict:
 	active_90 = sum(1 for r in cust_rows if r.n_cur90)
 	prev_buyers = [r for r in cust_rows if r.n_prev90]
 	retained = sum(1 for r in prev_buyers if r.n_cur90)
-	new_90 = sum(1 for r in cust_rows if getdate(r.first_order) > w90)
+	new_90 = sum(1 for r in bought if getdate(r.first_order) > w90)
 	# "Rời bỏ trong 90N" = TRỞ THÀNH mất (im lặng > ngay_mat) trong 90 ngày qua —
 	# cùng ngưỡng cấu hình với flow tháng, không hardcode 90/180.
 	lost_cut = add_days(today, -lost_days)
 	lost_window = add_days(today, -(90 + lost_days))
 	lost_90 = sum(
-		1 for r in cust_rows
+		1 for r in bought
 		if lost_window < getdate(r.last_order) <= lost_cut
 	)
 	rev90_total = sum(flt(r.cur90) for r in cust_rows)
@@ -258,7 +261,7 @@ def _governance(channel, so) -> dict:
 			"customer": r.cust, "customer_name": name_of.get(r.cust) or r.cust,
 			"prev90": flt(r.prev90), "cur90": flt(r.cur90), "delta": delta,
 			"pct": _growth(r.cur90, r.prev90),
-			"is_new": bool(getdate(r.first_order) > w90),
+			"is_new": bool(r.first_order and getdate(r.first_order) > w90),
 			**({"is_back": r.cust in back} if so else {}),
 			"route": f"/khach/{r.cust}",
 		}
@@ -269,7 +272,6 @@ def _governance(channel, so) -> dict:
 		key=lambda m: (-m["delta"], m["customer"]))[:10]
 
 	# ── Tập trung Pareto (12 tháng) ─────────────────────────────────────────
-	rev12_total = sum(rev12.values())   # net toàn bộ (mẫu số DSO)
 	rev12_sorted = sorted((v for v in rev12.values() if v > 0), reverse=True)
 	tot12 = sum(rev12_sorted)
 	cum = 0.0
@@ -286,31 +288,29 @@ def _governance(channel, so) -> dict:
 		"buyers_12m": len(rev12_sorted),
 	}
 
-	# ── Tín hiệu công nợ (GL — nguồn chuẩn duy nhất; GIỮ opening).
-	# Dùng ROSTER (không phải danh sách có hoá đơn bán) để không sót khách
-	# chỉ còn số dư opening/journal mà chưa từng có hoá đơn thường.
-	# Khách đã ngừng (disabled) không có trong roster của kênh nhưng còn nợ thì vẫn tính.
-	from pkd.api.manager import closed_debtors
-
-	cd = channel_debt(names + closed_debtors(channel, names) if channel else names, today)
+	# ── Tín hiệu công nợ (GL — nguồn chuẩn duy nhất; GIỮ opening): mọi khách hiện thuộc kênh còn số dư, kể cả khách đã ngừng
+	# (disabled) và khách chưa từng có hoá đơn thường.
+	cd = group_debt(groups_of(channel) if channel else None, today)
 	balance = sum(v["balance"] for v in cd.values())
+	owed = sum(max(0.0, v["balance"]) for v in cd.values())
 	overdue = sum(v["overdue"] for v in cd.values())
 	over_90 = sum(v["buckets"]["over_90"] for v in cd.values())
-	last_map = {r.cust: getdate(r.last_order) for r in cust_rows}
-	no_buy = [
-		(c, v["balance"]) for c, v in cd.items()
-		if v["balance"] > 0 and (c not in last_map or (today - last_map[c]).days > dormant_days)
-	]
+	orders, spans = order_stats(cd, today), so.spans() if so else {}
+
+	def quiet(c) -> bool:
+		when = orders.get(c, {})
+		last = lifetime(spans.get(c), when.get("first"), when.get("last"))[1]
+		return last is None or (today - last).days > dormant_days
+
+	no_buy = [(c, v["balance"]) for c, v in cd.items() if owes(v["balance"]) and quiet(c)]
 	gap = so.window(m12_start, today)["gap"] if so else []
 	debt = {
 		"balance": balance,
+		"owed": owed,           # cộng các khách còn nợ, chưa trừ khách trả trước: mẫu số của overdue_pct
 		"overdue": overdue,
-		"overdue_pct": pct(overdue, balance),
+		"overdue_pct": pct(overdue, owed),
 		"over_90": over_90,
-		# DSO = nợ ÷ doanh số/ngày. Cửa sổ 12T thực tế là 334–365 ngày (11 tháng
-		# tròn + MTD) → scale theo SỐ NGÀY THẬT, đừng nhân cứng 365 (lệch tới ~9%).
-		"dso": round(balance / rev12_total * ((today - m12_start).days + 1), 0)
-			if rev12_total > 0 and not gap else None,
+		"dso": dso(balance, today, so, channel=channel),
 		"no_buy_count": len(no_buy),
 		"no_buy_amount": sum(a for _, a in no_buy),
 	}

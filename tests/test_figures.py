@@ -1,8 +1,8 @@
-"""Cùng một con số thì mọi màn của /kd phải ra như nhau, và đúng: công nợ của một khách, của một kênh, của cả phòng; chu kỳ đặt hàng;
-phân khúc của một khách; mặt hàng đổi tên vẫn là một dòng; Khám phá cộng đủ mọi hoá đơn; hai dòng bằng nhau luôn cùng một thứ tự.
+"""Cùng một con số thì mọi màn của /kd phải ra như nhau, và đúng: công nợ của một khách, của một kênh, của cả phòng, kể cả khách đã
+ngừng; số ngày thu tiền (DSO); nợ lẻ không tính là còn nợ; chu kỳ đặt hàng; phân khúc của một khách; khách đổi kênh; mặt hàng đổi tên
+vẫn là một dòng; Khám phá cộng đủ mọi hoá đơn; hàng đợi đếm đủ khách; hai dòng bằng nhau luôn cùng một thứ tự.
 
-Chạy: BC_TEST_DB=pkd_test_figures python3 -B tests/test_figures.py [debt cycle segment rename explore order]   (cần repo bc, xem
-kd_seed.py)
+Chạy: BC_TEST_DB=pkd_test_figures python3 -B tests/test_figures.py [nhóm …]   (cần repo bc, xem kd_seed.py; nhóm: GROUPS cuối tệp)
 """
 import csv
 import datetime
@@ -17,7 +17,7 @@ import ls_seed as S  # noqa: E402
 import frappe  # noqa: E402  (giả)
 from kd_seed import Check, near, seed  # noqa: E402
 
-from pkd.api import actions, channel, customer, debt, explore, governance, manager, overview, report, tet_business  # noqa: E402
+from pkd.api import actions, channel, customer, debt, explore, governance, manager, overview, report, tet, tet_business  # noqa: E402
 
 c = Check()
 TODAY = "2026-12-24"
@@ -29,6 +29,24 @@ AGES = ("current", "d1_30", "d31_60", "d61_90", "over_90")
 def of(w, ch) -> list:
 	"""Khách của kênh theo nhóm HIỆN TẠI, xếp theo tên."""
 	return sorted(k for k, g in w.customer_group.items() if S.KENH_NHOM.get(g, "khac") == ch)
+
+
+def blank(w) -> None:
+	"""Bỏ hết hoá đơn ERPNext và sổ cái của thế giới thử."""
+	frappe.db.sql("UPDATE `tabSales Invoice` SET docstatus = 2")
+	frappe.db.sql("DELETE FROM `tabGL Entry`")
+	frappe.db.commit()
+	w.live = []
+
+
+def disable(*who) -> None:
+	frappe.db.sql("UPDATE `tabCustomer` SET disabled = 1 WHERE name IN %s", (who,))
+	frappe.db.commit()
+
+
+def back(n) -> str:
+	"""Ngày cách TODAY n ngày về trước."""
+	return (D(TODAY) - datetime.timedelta(days=n)).isoformat()
 
 
 # ═══ Công nợ ═════════════════════════════════════════════════════════════════
@@ -147,36 +165,244 @@ def debt_(w):
 # ═══ Chu kỳ đặt hàng ═════════════════════════════════════════════════════════
 def cycle_(w):
 	print("\n── Chu kỳ đặt hàng ──")
-	frappe.db.sql("UPDATE `tabSales Invoice` SET docstatus = 2 WHERE posting_date > %s", (TODAY,))
-	frappe.db.commit()
-	days: dict = {}
-	for name, who, day in frappe.db.sql("SELECT name, customer, posting_date FROM `tabSales Invoice` WHERE docstatus = 1"):
-		days.setdefault(who, []).append(day)
-	want = {k: (max(v) - min(v)).days / (len(v) - 1) for k, v in days.items() if len(v) > 1 and max(v) > min(v)}
-	bad, late, n = [], set(), 0
-	with K.on(TODAY):
+	npp, mt = of(w, "npp"), of(w, "mt")
+	buy = lambda who, n, amount=2_000_000, **k: {"day": back(n), "customer": who, "amount": amount, **k}  # noqa: E731
+	frappe.db.sql("UPDATE `tabSales Invoice` SET docstatus = 2 WHERE customer IN %s", (tuple(npp[1:5] + mt[1:2]),))
+	w.live = [x for x in w.live if x["customer"] not in npp[1:5] + mt[1:2]]
+	bills = [
+		*(buy(npp[1], n) for n in (54, 54, 54, 40, 40, 40, 26, 26, 26, 12, 12, 12)),            # 14 ngày một lần, mỗi lần tách ba hoá đơn
+		*(buy(npp[2], n) for n in (80, 70, 60, 50)), buy(npp[2], 2, -1_000_000),                   # nghỉ 50 ngày, trả hàng 2 ngày trước
+		buy(npp[3], 230, 9_000_000, opening=True), buy(npp[3], 40), buy(npp[3], 30),               # có hoá đơn đầu kỳ
+		buy(npp[4], 230, 9_000_000, opening=True),                                                  # chỉ có hoá đơn đầu kỳ: chưa mua lần nào
+		*(x for n in (83, 53, 23) for x in (buy(mt[1], n), buy(mt[1], n - 1, -500_000))),           # 30 ngày một lần, lần nào cũng trả lại ít hàng
+		buy(npp[0], -7)]                                                                             # hoá đơn ghi ngày tuần sau
+	with K.billed(w, *bills), K.on(TODAY):
+		days: dict = {}
+		for x in w.live:
+			if not x["is_return"] and x["date"] <= D(TODAY):
+				days.setdefault(x["customer"], set()).add(x["date"])
+		want = {k: (max(v) - min(v)).days / (len(v) - 1) for k, v in days.items() if len(v) > 1}
+		quiet = {k: (D(TODAY) - max(v)).days for k, v in days.items()}
+		late = {k for k, x in want.items() if quiet[k] > x * K.SETTINGS["he_so_qua_nhip"]}
+		c("(ca thử: nhịp 14, 10, 10, 30 ngày; đã nghỉ 12, 50, 30, 23 ngày)", [(want.get(k), quiet.get(k), k in late) for k in (*npp[1:5], mt[1])]
+			== [(14, 12, False), (10, 50, True), (10, 30, True), (None, None, False), (30, 23, False)] and npp[0] in want, want)
+
+		def right(cyc, since, over, k) -> bool:
+			return (cyc is None if k not in want else near(cyc, want[k], 0.051)) and since == quiet.get(k) and over is (k in late)
+
+		bad, n = [], 0
 		for ch in ("npp", "mt", "dulich"):
-			detail = {k: manager.customer_detail(ch, k)["profile"]["avg_cycle"] for k in of(w, ch)}
+			for k in of(w, ch):
+				p, d = manager.customer_detail(ch, k)["profile"], customer.get_customer_detail(k)["cycle"]
+				if not right(p["avg_cycle"], p["days_since"], p["overdue_reorder"], k):
+					bad.append(("Chi tiết khách", k, p["avg_cycle"], p["days_since"], p["overdue_reorder"], want.get(k)))
+				if not right(d["avg_days"], d["days_since"], d["qua_nhip"], k):
+					bad.append(("trang Khách", k, d, want.get(k)))
 			for months in (1, 3, 12):
 				for r in manager.overview(ch, months)["customers"]:
-					k, cyc = r["customer"], want.get(r["customer"])
-					n += cyc is not None
-					over = bool(cyc and (D(TODAY) - max(days[k])).days > cyc * K.SETTINGS["he_so_qua_nhip"])
-					late |= {k} if over else set()
-					if not (r["avg_cycle"] is None and cyc is None or cyc is not None and near(r["avg_cycle"], cyc, 0.051)) or r["overdue_reorder"] is not over:
-						bad.append((k, f"{months} tháng", r["avg_cycle"], cyc, r["overdue_reorder"], over))
-					if not (detail[k] is None and cyc is None or near(detail[k], cyc, 0.051)):
-						bad.append((k, "Chi tiết khách", detail[k], cyc))
-	c("chu kỳ = (đơn cuối − đơn đầu) ÷ (số đơn − 1) từ trước tới nay, xem kỳ 1, 3 hay 12 tháng đều một số; cờ quá nhịp theo đó", n > 30 and not bad, (n, bad[:4]))
-	c("… có gặp khách quá nhịp", bool(late), late)
+					n += r["customer"] in want
+					if not right(r["avg_cycle"], r["days_since"], r["overdue_reorder"], r["customer"]):
+						bad.append((r["customer"], f"{months} tháng", r["avg_cycle"], r["days_since"], r["overdue_reorder"], want.get(r["customer"])))
+			for r in manager.action_center(ch)["rows"]:
+				k = r["customer"]
+				if not right(r["avg_cycle"], r["days_since"], k in late, k) or (r["action"] == "Nhắc tái đặt" and k not in late):
+					bad.append(("Cần xử lý", r, want.get(k)))
+		c("một lần mua = một ngày có hoá đơn bán; phiếu trả, hoá đơn đầu kỳ, ngày chưa tới không tính; xem kỳ 1, 3 hay 12 tháng đều một số", n > 30 and not bad,
+			(n, bad[:4]))
+		must = {k: quiet[k] for k in npp if k in late}
+		got = [{x["customer"]: x["days_since"] for x in channel.get_npp_dashboard()["overdue_reorder"]},
+			{x["customer"]: x["value"] for x in next(q for q in actions.get_action_queues()["queues"] if q["id"] == "qua_nhip")["items"]}]
+		c("Kênh NPP và hàng đợi quá nhịp: đúng các khách đó", got == [must] * 2 and len(must) >= 2, (got, must))
+		got = {r["customer"]: r["days_silent"] for r in channel.get_mt_dashboard()["chains"] if r["customer"] in quiet and r["customer"] in mt}
+		c("bảng chuỗi MT: im lặng bao nhiêu ngày tính từ hoá đơn BÁN cuối", got and got == {k: quiet[k] for k in got} and mt[1] in got, got)
+
+
+# ═══ Khách đã ngừng, số ngày thu tiền ════════════════════════════════════════
+def dso_(w):
+	print("\n── Khách đã ngừng còn nợ; số ngày thu tiền (DSO) một con số ở mọi màn ──")
+	blank(w)
+	npp, mt, dl = of(w, "npp"), of(w, "mt"), of(w, "dulich")
+	a1, a2, a3, a4, a5, b, m1 = *npp[:5], npp[5], mt[0]
+	disable(a2, a3, a5, *dl)
+	M = 1_000_000
+	frappe.db.sql("DELETE FROM `tabCustomer Credit Limit`")
+	for k in (a1, a2):
+		K.insert("Customer Credit Limit", name=f"CL-{k}", parent=k, parenttype="Customer", parentfield="credit_limits", company="X", credit_limit=200 * M)
+	bills = [{"day": back(n), "customer": k, "amount": v * M} for k, n, v in ((a1, 24, 100), (a2, 14, 80), (a3, 136, 20), (a4, 20, 30), (a5, 200, 5), (b, 10, 60),
+		(m1, 5, 40))]
+	for who, amount in ((a1, 60), (a2, 80), (a3, 20), (a4, -10), (b, 90), (m1, 10), (dl[0], 25)):
+		owes(who, w.customer_group[who], [(amount * M, 70)] if amount > 0 else (), paid=max(0, -amount) * M)
+	frappe.db.commit()
+	owed, sold = 60 + 80 + 20 - 10, 100 + 80 + 20 + 30 + 5
+	other = next(g for g, ch in S.KENH_NHOM.items() if ch == "mt")
+	days = lambda debt_, sales: round(debt_ / sales * 365, 1)  # noqa: E731
+
+	def seen(ch) -> dict:
+		"""Số ngày thu tiền của kênh ở từng màn."""
+		o = {n: manager.overview(ch, n) for n in (1, 3, 12)}
+		return {**{f"Tổng quan kênh {n} tháng": d["totals"]["dso"] for n, d in o.items()}, **{f"rủi ro {n} tháng": d["risk"]["dso"] for n, d in o.items()},
+			"Giám sát": governance.get_governance(ch)["debt"]["dso"], "tuổi nợ": debt.get_debt_aging(ch)["dso"],
+			"tuổi nợ các kênh": next(x for x in debt.get_debt_aging()["by_channel"] if x["key"] == ch)["dso"],
+			**({"Kênh NPP": channel.get_npp_dashboard()["debt"]["dso"]} if ch == "npp" else {})}
+
+	with K.billed(w, *bills), K.on(TODAY):
+		# b trước nay ở kênh MT (hoá đơn ghi nhóm MT), nay thuộc NPP: nợ và doanh số của họ đều tính cho NPP.
+		frappe.db.sql("UPDATE `tabSales Invoice` SET customer_group = %s WHERE customer = %s", (other, b))
+		frappe.db.commit()
+		want = {"npp": days(owed + 90, sold + 60), "mt": days(10, 40), "dulich": None}
+		for ch, x in want.items():
+			got = seen(ch)
+			c(f"{ch}: mọi màn cùng một số, nợ và doanh số của cùng những khách đó (cả khách đã ngừng, khách mới đổi kênh)", set(got.values()) == {x}, (x, got))
+		got = [overview.get_overview()["aging_total"]["dso"], governance.get_governance()["debt"]["dso"], debt.get_debt_aging()["dso"]]
+		c("cả phòng: Tổng quan = Giám sát = tuổi nợ", got == [days(owed + 90 + 10 + 25, sold + 60 + 40)] * 3, got)
+		got = [manager.customer_detail("npp", k)["finance"]["dso"] for k in (a1, a2, a4)]
+		c("từng khách; khách trả trước thì không có số ngày", got == [days(60, 100), days(80, 80), None], got)
+
+		o, r, g, act = manager.overview("npp"), manager.receivables("npp"), governance.get_governance("npp")["debt"], manager.action_center("npp")["rows"]
+		c("Tổng quan kênh: có nợ của khách đã ngừng ở cả ba ô", (o["totals"]["debt"], o["risk"]["overdue"], o["totals"]["closed_debt"]) ==
+			(240 * M, 250 * M, {"count": 2, "debt": 100 * M}), (o["totals"], o["risk"]))
+		c("Giám sát: quá hạn không vượt 100% dù có khách trả trước", (g["overdue"], g["owed"], g["overdue_pct"]) == (250 * M, 250 * M, 100), g)
+		c("Giám sát: còn nợ mà ngừng mua: không đếm khách vừa mua 14 ngày trước, dù đã ngừng dùng", (g["no_buy_count"], g["no_buy_amount"]) == (1, 20 * M), g)
+		got = {x["customer"]: (x["closed"], x["segment"], x["avg_cycle"], x["action"], x["overdue"]) for x in act}
+		c("Cần xử lý: có khách đã ngừng còn nợ quá hạn, chỉ để thu nợ", [got.get(k) for k in (a2, a3)] ==
+			[(True, None, None, "Gọi thu nợ", v * M) for v in (80, 20)] and a5 not in got and got[a1][0] is False, got)
+		c("bảng hạn mức tín dụng: khách đã ngừng có nhãn", {x["customer"]: x["closed"] for x in r["credit"]} == {a1: False, a2: True}, r["credit"])
+		d = manager.customer_detail("npp", a2)
+		c("Chi tiết của khách đã ngừng: nói đã ngừng, chỉ nhắc thu nợ", d["profile"]["closed"] is True and [x["title"] for x in d["recommendations"]] ==
+			["Thu hồi nợ quá hạn", "Khách đã ngừng"], d["recommendations"])
+
+		o, g = manager.overview("dulich"), governance.get_governance("dulich")["debt"]
+		c("kênh chỉ còn khách đã ngừng: ba màn cùng thấy khoản nợ của họ", [o["totals"].get("debt"), manager.receivables("dulich")["totals"]["debt"], g["balance"],
+			o["totals"].get("closed_debt")] == [25 * M] * 3 + [{"count": 1, "debt": 25 * M}] and o["customers"] == [], (o["totals"], g))
+		c("… mở được chi tiết của họ", K.err(manager.customer_detail, "dulich", dl[0]) is None, K.err(manager.customer_detail, "dulich", dl[0]))
+	with K.billed(w, *bills), K.on("2027-03-10"):
+		o = manager.overview("npp")
+		c("ngoài mùa Tết: cần thanh toán = nợ quá hạn, cả của khách đã ngừng", (o["policy"], o["totals"]["required_payment"], o["risk"]["overdue"]) ==
+			("normal", 250 * M, 250 * M), (o["policy"], o["totals"]["required_payment"], o["risk"]))
+	with K.billed(w, *bills), K.on(TODAY):
+		half = lambda k, v: max(0, v - sum(x["amount"] for x in w.live if x["customer"] == k and str(x["date"]) >= "2026-11-01") / M / 2)  # noqa: E731
+		must = sum(half(k, v) for k, v in ((a1, 60), (a2, 80), (a3, 20), (b, 90))) * M
+		got = manager.overview("npp")["totals"]["required_payment"]
+		c("mùa Tết: cần thanh toán = nợ − nửa hoá đơn mùa Tết, cả của khách đã ngừng", near(got, must) and must == 130 * M, (got, must))
+		for who in (dl[0], m1):
+			ledger(who, -90 * M)
+		frappe.db.commit()
+		K.forget()
+		got = {**seen("mt"), "chi tiết": manager.customer_detail("mt", m1)["finance"]["dso"]}
+		c("kênh có số dư âm (trả trước): không có số ngày thu tiền", set(got.values()) == {None}, got)
+
+
+# ═══ Nợ lẻ ═══════════════════════════════════════════════════════════════════
+def small_(w):
+	print("\n── Nợ lẻ dưới 1.000 đồng ──")
+	blank(w)
+	npp, group = of(w, "npp"), w.customer_group
+	dust, penny, just, real = npp[:4]
+	# Ba hoá đơn 333.333,1 đồng còn trong hạn + một hoá đơn cũ đã trả mà chưa gắn: rải số dư vào ba hoá đơn mới xong còn thừa phần lẻ của số thực.
+	owes(dust, group[dust], [(333_333.1, -5), (333_333.1, -6), (333_333.1, -7), (50_000_000, 226)], paid=50_000_000)
+	owes(penny, group[penny], [(999, 45)])
+	owes(just, group[just], [(1_000, 45)])
+	owes(real, group[real], [(100_000_000, -3), (30_000_000, 226)], paid=29_999_680)   # trong hạn 100 tr, lẻ 320 đồng ở hoá đơn cũ
+	frappe.db.commit()
+	bills = [{"day": back(n), "customer": k, "amount": 9_000_000} for k in npp[:4] for n in (5, 12, 19)]
+	with K.billed(w, *bills), K.on(TODAY):
+		top = {x["customer"]: (round(x["outstanding"]), x["oldest_days"]) for x in channel.get_npp_dashboard()["debt"]["top"]}
+		c("NPP nợ nhiều nhất: phần lẻ không biến nợ trong hạn thành quá hạn 226 ngày; nợ 999 đồng không có mặt", top ==
+			{real: (100_000_320, 0), dust: (999_999, 0), just: (1_000, 45)}, top)
+		r, g = manager.receivables("npp"), governance.get_governance("npp")["debt"]
+		c("Công nợ: chỉ khách nợ quá hạn từ 1.000 đồng; tổng vẫn cộng đủ", [x["customer"] for x in r["top"]] == [just] and r["totals"]["npp_with_debt"] == 1
+			and near(r["totals"]["debt"], 101_002_318.3, 0.01) and near(r["totals"]["overdue"], 999 + 1000 + 320, 0.5) and near(g["balance"], 101_002_318.3, 0.01),
+			(r["top"], r["totals"], g))
+		act = {x["customer"]: (x["action"], x["health"]) for x in manager.action_center("npp")["rows"]}
+		c("Cần xử lý: không gọi thu nợ vì mấy đồng lẻ, không trừ điểm", [act.get(k, ("", 100)) for k in (dust, penny, real)] == [("", 100)] * 3
+			and act.get(just, "?")[0] == "Gọi thu nợ", act)
+		got = [[x["title"] for x in manager.customer_detail("npp", k)["recommendations"] if "nợ" in x["title"]] for k in (dust, penny, just, real)]
+		c("Chi tiết khách: cũng vậy", got == [[], [], ["Thu hồi nợ quá hạn"], []], got)
+		queue = [x["customer"] for x in next(q for q in actions.get_action_queues()["queues"] if q["id"] == "no_31_60")["items"]]
+		c("hàng đợi nợ 31–60 ngày: từ 1.000 đồng", queue == [just], queue)
+
+
+# ═══ Hàng đợi việc cần làm ═══════════════════════════════════════════════════
+def queue_(w):
+	print("\n── Hàng đợi: đếm đủ khách, đọc sổ cái một lượt ──")
+	blank(w)
+	group = "Nhà phân phối"
+	who = [f"Khách đông {i:02d}" for i in range(60)]
+	for k in who:
+		K.insert("Customer", name=k, customer_name=k, customer_group=group, disabled=0)
+		w.customer_group[k], w.customer_name[k] = group, k
+		owes(k, group, [(5_000_000, 45)])
+	frappe.db.commit()
+	with K.on(TODAY):
+		q = next(q for q in actions.get_action_queues()["queues"] if q["id"] == "no_31_60")
+		c("60 khách nợ 31–60 ngày: ghi đủ 60, đưa về 50 dòng đầu", (q["count"], len(q["items"])) == (60, 50), (q["count"], len(q["items"])))
+		c("… Tổng quan ghi cùng số", overview.get_overview()["action_counts"]["no_31_60"] == 60)
+	sql, asked = frappe.db.sql, []
+	frappe.db.sql = lambda q, *a, **k: (asked.append(q), sql(q, *a, **k))[1]
+	try:
+		for name, call in (("Tổng quan", overview.get_overview), ("hàng đợi", actions.get_action_queues), ("Kênh NPP", channel.get_npp_dashboard),
+				("Giám sát", governance.get_governance), ("Tổng quan kênh", lambda: manager.overview("npp")), ("Công nợ", lambda: manager.receivables("npp"))):
+			with K.on(TODAY):
+				asked.clear()
+				call()
+			n = sum("GL Entry" in x for x in asked)
+			c(f"{name}: đọc sổ cái một lần", n == 1, n)
+	finally:
+		frappe.db.sql = sql
+
+
+# ═══ Khách đổi kênh ══════════════════════════════════════════════════════════
+def moved_(w):
+	print("\n── Khách đổi kênh; khách không ghi nhóm hàng ──")
+	blank(w)
+	npp, mt = of(w, "npp"), of(w, "mt")
+	x, y, z = npp[1], mt[1], mt[2]
+	to_mt, to_npp = w.customer_group[mt[0]], w.customer_group[npp[0]]
+	weekly = [{"day": back(n), "customer": k, "amount": 3_000_000} for k in (x, y) for n in range(131, 240, 7)]     # lúc còn ở kênh cũ
+	after = [{"day": back(n), "customer": k, "amount": 3_000_000} for k in (x, y) for n in range(2, 131, 7)]      # từ khi sang kênh mới
+	was, now = {k: w.customer_group[k] for k in (x, y)}, {x: to_mt, y: to_npp}
+	with K.regroup(w, x, to_mt), K.regroup(w, y, to_npp), K.billed(w, *weekly, *after), K.on(TODAY):
+		for k in (x, y):
+			frappe.db.sql("UPDATE `tabSales Invoice` SET customer_group = %s WHERE customer = %s AND docstatus = 1 AND posting_date <= %s", (was[k], k, back(131)))
+		frappe.db.commit()
+		assert w.customer_group[x] == now[x]
+		queues = {q["id"]: [i["customer"] for i in q["items"]] for q in actions.get_action_queues()["queues"]}
+		c("khách sang kênh khác vẫn mua hằng tuần: kênh cũ không báo quá nhịp, im lặng", not {x, y} & {k for v in ("qua_nhip", "mt_im_lang", "rot_segment") for k in queues[v]},
+			queues)
+		d = channel.get_npp_dashboard()
+		c("… Kênh NPP: khách mới sang là khách của kênh, khách đã đi thì không", x not in {r["customer"] for r in d["overdue_reorder"]}
+			and d["coverage"]["active"] == 1 and {r["segment"]: r["count"] for r in d["segments"]} == {"Ổn định": 1, "Chưa mua": len(npp) - 1}, (d["coverage"], d["segments"]))
+		got = tet._mt_status([g for g, ch in S.KENH_NHOM.items() if ch == "mt"], D("2027-02-06"), 150, D(TODAY))
+		c("Tết, chuỗi đã có đơn trong cửa sổ: tính cả chuỗi mới sang kênh MT", x in {r["customer"] for r in got["ordered"]} and y not in
+			{r["customer"] for r in got["ordered"] + got["pending"]}, got)
+	with K.regroup(w, x, to_mt), K.billed(w, *weekly[:3]), K.on("2026-08-10"):
+		frappe.db.sql("UPDATE `tabSales Invoice` SET customer_group = %s WHERE customer = %s AND docstatus = 1", (was[x], x))
+		frappe.db.commit()
+		got = tet._mt_status([g for g, ch in S.KENH_NHOM.items() if ch == "mt"], D("2026-12-30"), 300, D("2026-08-10"))
+		c("… hoá đơn của họ còn ghi nhóm cũ cũng tính", x in {r["customer"] for r in got["ordered"]}, got["ordered"])
+
+	# Siêu thị: ba hoá đơn một ngày và phiếu trả không làm nhịp ngắn lại.
+	frappe.db.sql_ddl("CREATE TABLE IF NOT EXISTS `tabAddress` (name VARCHAR(140) PRIMARY KEY, address_title VARCHAR(140), city VARCHAR(140))")
+	bills = [{"day": back(n), "customer": z, "amount": v * 1_000_000} for n, v in ((70, 4), (70, 4), (70, 4), (40, 5), (10, 6), (3, -1))]
+	with K.billed(w, *bills), K.on(TODAY):
+		frappe.db.sql("UPDATE `tabSales Invoice` SET shipping_address_name = 'Siêu thị thử – Kho' WHERE customer = %s AND docstatus = 1", (z,))
+		frappe.db.commit()
+		row = manager.mt_chain_outlets(z)["outlets"][0]
+		c("Siêu thị của chuỗi: nhịp đặt và số ngày im lặng tính theo ngày có hoá đơn bán", (row["avg_cycle"], row["days_since"], row["last_invoice"]) == (30, 10, back(10)), row)
+
+	# Hai dòng 0 đồng, một dòng không ghi nhóm hàng: xếp hạng nhóm hàng không được lỗi (lỗi thì trang Khách lặng lẽ bỏ hết số hệ thống cũ).
+	old = next(k for k in npp if k in w.keys["customers"].values() and customer.get_customer_detail(k, 1).get("history"))
+	with K.billed(w, {"day": back(5), "customer": old, "amount": 0, "item": None, "name": "Phí ghi tay"}, {"day": back(5), "customer": old, "amount": 0, "item": "MH05"}), K.on(TODAY):
+		frappe.db.sql("UPDATE `tabSales Invoice Item` SET item_group = 'Nhóm chưa bán' WHERE name = 'SII-THEM-1'")
+		frappe.db.commit()
+		d = customer.get_customer_detail(old, 1)
+		c("trang Khách, dòng hàng 0 đồng không ghi nhóm: vẫn còn số hệ thống cũ", bool(d.get("history")), list(d))
 
 
 # ═══ Phân khúc khách ═════════════════════════════════════════════════════════
 def segment_(w):
 	print("\n── Phân khúc khách: một khách một phân khúc, mọi màn ──")
-	frappe.db.sql("UPDATE `tabSales Invoice` SET docstatus = 2")
-	frappe.db.commit()
-	w.live = []
+	blank(w)
 	cases = (   # [(cách nay bao nhiêu ngày, mua bao nhiêu triệu)] → phân khúc
 		([(180, 100), (90, 10), (14, 10)], "Ổn định"),              # ngày thứ 90 chỉ thuộc kỳ trước, ngày thứ 180 không thuộc kỳ nào
 		([(200, 10), (90, 10), (89, 3), (5, 5)], "Ổn định"),
@@ -191,8 +417,7 @@ def segment_(w):
 	npp, mt = of(w, "npp"), of(w, "mt")
 	who = [*npp, *mt][:len(cases)]
 	want = {k: seg for k, (_, seg) in zip(who, cases)}
-	day = lambda n: (D(TODAY) - datetime.timedelta(days=n)).isoformat()  # noqa: E731
-	bills = [{"day": day(n), "customer": k, "amount": v * 1_000_000} for k, (bought, _) in zip(who, cases) for n, v in bought]
+	bills = [{"day": back(n), "customer": k, "amount": v * 1_000_000} for k, (bought, _) in zip(who, cases) for n, v in bought]
 	with K.billed(w, *bills), K.on(TODAY):
 		got = {"Khách": {k: customer.get_customer_detail(k)["segment"] for k in who}}
 		for name, ch, own in (("npp", "npp", npp), ("mt", "mt", mt)):
@@ -211,9 +436,7 @@ def segment_(w):
 # ═══ Mặt hàng đổi tên ════════════════════════════════════════════════════════
 def rename_(w):
 	print("\n── Mặt hàng đổi tên giữa chừng ──")
-	frappe.db.sql("UPDATE `tabSales Invoice` SET docstatus = 2")
-	frappe.db.commit()
-	w.live = []
+	blank(w)
 	x, y, z = of(w, "npp")[1:4]
 	total = len(of(w, "npp"))
 	sold = lambda day, who, amount, item, name=None: {"day": day, "customer": who, "amount": amount * 1_000_000, "item": item, "uom": "Thùng",  # noqa: E731
@@ -270,26 +493,37 @@ def explore_(w):
 
 	keys = {"channel": lambda r: S.KENH_NHOM.get(r["customer_group"], "khac"), "customer": lambda r: r["customer"],
 		"item": lambda r: r["item_code"] or "", "item_group": lambda r: r["item_group"] or "", "month": lambda r: str(r["date"])[:7]}
-	with K.billed(w, bare), K.on(TODAY):
+	moved = {**keys, "month": lambda r: str(r["date"] + datetime.timedelta(days=54))[:7]}   # tháng của kỳ này mà ngày đó đem so
+	gone = {"day": "2026-10-20", "customer": next(k for k in of(w, "dulich") if any(x["customer"] == k and str(x["date"]) > pb for x in w.live)), "amount": 4_000_000}
+	K.quit_live(w, gone["customer"], pb)
+	with K.billed(w, bare, gone), K.on(TODAY):
 		bad = []
 		for dim in (*keys, "territory"):
 			d = explore.get_revenue_breakdown(dim, a, b, compare="prev")
-			now, was = ((naive(x, y, keys[dim]) if dim in keys else None) for x, y in ((a, b), (pa, pb)))
-			total = sum(naive(a, b, lambda r: 1).values())
-			if not near(sum(r["value"] for r in d["rows"]), total):
-				bad.append((dim, "cộng các dòng khác tổng", sum(r["value"] for r in d["rows"]), total))
-			if now is not None and ({r["key"] for r in d["rows"]} != set(now) or any(not near(r["value"], now[r["key"]])
-					or not near(r["prev_value"], was.get(r["key"], 0)) for r in d["rows"])):
-				bad.append((dim, d["rows"][:3], {k: now[k] for k in list(now)[:3]}))
-		c("mỗi chiều: từng dòng khớp hoá đơn, cộng lại đúng bằng tổng (kể cả hoá đơn ngoài các kênh, không ghi khu vực, không ghi mã)", not bad, bad[:3])
+			now, was = ((naive(x, y, by[dim]) if dim in keys else None) for x, y, by in ((a, b, keys), (pa, pb, moved)))
+			total, before = (sum(naive(x, y, lambda r: 1).values()) for x, y in ((a, b), (pa, pb)))
+			got = [sum(r[k] for r in d["rows"]) for k in ("value", "prev_value")]
+			if not (K.all_near(got, (total, before)) and K.all_near([d["meta"]["total"], d["meta"]["prev_total"]], (total, before))):
+				bad.append((dim, "cộng các dòng khác tổng", got, d["meta"], total, before))
+			if now is not None and ({r["key"] for r in d["rows"]} != {*now, *was} or d["meta"]["count"] != len({*now, *was})
+					or any(not near(r["value"], now.get(r["key"], 0)) or not near(r["prev_value"], was.get(r["key"], 0)) for r in d["rows"])):
+				bad.append((dim, d["rows"][:3], {k: (now.get(k), was.get(k)) for k in [*now, *was][:3]}))
+		c("mỗi chiều: từng dòng khớp hoá đơn, hai kỳ cộng lại đều đúng bằng tổng (kể cả hoá đơn ngoài các kênh, không ghi khu vực, không ghi mã)", not bad,
+			bad[:3])
+		row = next(r for r in explore.get_revenue_breakdown("customer", a, b, compare="prev")["rows"] if r["key"] == gone["customer"])
+		c("khách chỉ mua kỳ trước vẫn có dòng: 0, giảm hết", row["value"] == 0 and row["prev_value"] >= 4_000_000 and row["growth_pct"] == -100, row)
 		rows = {r["key"]: r["label"] for r in explore.get_revenue_breakdown("channel", a, b)["rows"]}
 		c("theo Kênh có đủ Showroom và Khác", rows == {"npp": "NPP", "mt": "MT", "dulich": "Du lịch", "showroom": "Showroom", "khac": "Khác"}, rows)
 		blank = [explore.get_revenue_breakdown(d, a, b)["rows"] for d in ("territory", "item")]
 		c("dòng không ghi khu vực, không ghi mã gọi là (trống), mỗi bảng một dòng", [[r["label"] for r in x if not r["key"]] for x in blank]
 			== [["(trống)"]] * 2, blank)
 		full = {r["key"]: r["prev_value"] for r in explore.get_revenue_breakdown("customer", a, b, compare="prev")["rows"]}
-		few = explore.get_revenue_breakdown("customer", a, b, compare="prev", limit=5)["rows"]
-		c("chỉ lấy 5 dòng: cột kỳ so sánh vẫn đủ số", len(few) == 5 and all(r["prev_value"] == full[r["key"]] for r in few), few)
+		few = explore.get_revenue_breakdown("customer", a, b, compare="prev", limit=5)
+		c("chỉ lấy 5 dòng: cột kỳ so sánh vẫn đủ số, nói đủ có bao nhiêu dòng và tổng", len(few["rows"]) == 5 and few["meta"]["count"] == len(full) > 5
+			and all(r["prev_value"] == full[r["key"]] for r in few["rows"]) and near(few["meta"]["total"], sum(naive(a, b, lambda r: 1).values()))
+			and near(few["meta"]["prev_total"], sum(full.values())), few)
+		got = list(csv.reader(io.StringIO(explore.get_revenue_breakdown("customer", a, b, compare="prev", limit=5, fmt="csv")["csv"])))
+		c("… tệp CSV thì đủ mọi dòng", [r[0] for r in got[1:]] == list(full), len(got))
 		bad = []
 		for dim, measure, compare, head in (("channel", "amount", "", ["Mã", "Kênh", "Doanh số chưa VAT (đồng)"]),
 				("item", "boxes", "prev", ["Mã", "Mặt hàng", "Số thùng", "Kỳ so sánh", "Tăng trưởng (%)"])):
@@ -301,6 +535,11 @@ def explore_(w):
 			if got != [head, *want]:
 				bad.append((dim, got[:3], want[:2]))
 		c("file CSV: tên cột tiếng Việt, đủ dòng như trên màn (cả dòng Khác), số tròn không kèm .0", not bad, bad)
+	who = of(w, "npp")[2]
+	with K.billed(w, {"day": "2025-11-20", "customer": who, "amount": 7_000_000}, {"day": "2025-12-20", "customer": who, "amount": 9_000_000},
+			{"day": "2025-12-28", "customer": who, "amount": 90_000_000}), K.on(TODAY):
+		got = {r["key"]: r["prev_value"] for r in explore.get_revenue_breakdown("month", a, b, compare="yoy")["rows"]}
+		c("theo Tháng, so cùng kỳ: tháng 11, 12 năm trước nằm cùng dòng với tháng 11, 12 năm nay", got == {"2026-11": 7e6, "2026-12": 9e6}, got)
 
 
 # ═══ Thứ tự khi bằng nhau ════════════════════════════════════════════════════
@@ -309,9 +548,7 @@ def order_(w):
 	day, who = "2026-12-20", of(w, "npp")[0]
 	codes = sorted(w.item_name)[:12]
 	assert len(codes) == 12
-	frappe.db.sql("UPDATE `tabSales Invoice` SET docstatus = 2")
-	frappe.db.commit()
-	w.live = []
+	blank(w)
 	for turn, bills in enumerate(([codes[::-1]], [codes[::2], codes[1::2]])):
 		same = [{"day": day, "customer": who, "amount": 5_000_000, "item": i} for part in bills for i in part]
 		with K.billed(w, *same), K.on(TODAY):
@@ -343,7 +580,8 @@ def order_(w):
 		c("Sản phẩm kênh: 12 mã tăng bằng nhau thì 10 mã đầu theo thứ tự mã", got == [codes[:10]] * 2, got)
 
 
-GROUPS = {"debt": debt_, "cycle": cycle_, "segment": segment_, "rename": rename_, "explore": explore_, "order": order_}
+GROUPS = {"debt": debt_, "dso": dso_, "small": small_, "cycle": cycle_, "segment": segment_, "moved": moved_, "rename": rename_, "explore": explore_,
+	"queue": queue_, "order": order_}
 
 
 def main():

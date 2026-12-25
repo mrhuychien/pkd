@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
 """Chỉ số per-customer dùng chung: segment vòng đời, nhịp tái đặt, SKU mix.
 
-Dùng bởi actions (hàng đợi), channel (dashboard kênh), customer (drill-down).
-Mọi doanh số ở đây LOẠI is_opening + docstatus=1 (luật #1). Attribution theo
-si.customer_group (snapshot). Không có margin/COGS ở bất kỳ đâu (QĐ #3).
+Dùng bởi actions (hàng đợi), channel (dashboard kênh), manager, customer (drill-down).
+Mọi doanh số ở đây LOẠI is_opening + docstatus=1 (luật #1). Không có margin/COGS ở bất kỳ đâu (QĐ #3).
+Chỉ số của TỪNG KHÁCH (phân khúc, nhịp đặt, SKU mix) nhận danh sách khách và đọc mọi hoá đơn của họ: khách chuyển kênh
+thì đi theo kênh mới, không bị kênh cũ coi là đã nghỉ mua. TIỀN của kênh (revenue_by_customer, active_customers) theo
+si.customer_group ghi trên hoá đơn (snapshot).
 """
 
 from __future__ import annotations
@@ -29,8 +31,8 @@ SEGMENT_RANK = {
 def life_segment(span, first, last, rev90, prev90, ref, settings) -> str:
 	"""Phân khúc vòng đời của một khách tại ngày `ref` — một luật cho mọi màn (thứ tự ưu tiên theo frappe-sales-analytics).
 
-	first, last: hoá đơn ERPNext đầu / cuối tới ref; span = History.spans().get(khách) → lần mua đầu / cuối tính cả hệ thống cũ, chưa
-	có lần nào → "Chưa mua". rev90 = doanh số 90 ngày tới ref, prev90 = 90 ngày liền trước đó: 0 mà nay có mua là tăng trưởng, None =
+	first, last: ngày mua đầu / cuối của order_stats(); span = History.spans().get(khách) → lần mua đầu / cuối tính cả hệ thống cũ,
+	chưa có lần nào → "Chưa mua". rev90 = doanh số 90 ngày tới ref, prev90 = 90 ngày liền trước đó: 0 mà nay có mua là tăng trưởng, None =
 	chưa so được nên không xét tăng / giảm. Khách quen có hoá đơn ERPNext đầu tiên trong 90 ngày qua cũng vậy: kỳ trước của họ
 	nằm ở hệ thống cũ."""
 	if first and (ref - getdate(first)).days <= 90:
@@ -72,103 +74,66 @@ def rev_90(customers, ref, so=None) -> dict:
 	return {k: got.get(k, (0.0, None if partial else 0.0)) for k in customers}
 
 
-def segment_map(groups: list[str], ref_date, so=None) -> dict:
-	"""{customer: segment} cho mọi khách CÓ ĐƠN thuộc `groups`, tính tại ref_date.
+def order_stats(customers, ref_date=None) -> dict:
+	"""{khách: {first, last, times, orders, avg_cycle, days_since, late}} — nhịp đặt hàng trên hoá đơn ERPNext tới `ref_date`, một cách
+	tính cho mọi màn. Khách chưa mua lần nào không có mặt.
 
-	(Khách "Chưa mua" không có trong map này — cần roster đầy đủ, xem
-	customers_in_groups.)
-
-	so (số hệ thống cũ, xem _history): lần mua đầu / cuối tính cả hệ thống cũ — khách quen có hoá đơn ERPNext đầu tiên gần đây
-	không phải khách "Mới", khách của kênh chỉ mua ở hệ thống cũ là "Ngủ đông" / "Mất" chứ không phải "Chưa mua". Còn chạm
-	tháng của hệ thống cũ thì không xét tăng / giảm (History.unsettled).
-	"""
-	if not groups:
-		return {}
-	settings = get_settings()
-	ref = getdate(ref_date)
-	w90 = add_days(ref, -90)
-	w180 = add_days(ref, -180)
-
-	def read(column, who) -> list:
-		# Gom per-customer trong 1 query (tránh N+1): last/first order + rev cửa sổ 90/90.
-		return list(frappe.db.sql(
-			f"""
-			SELECT si.customer AS cust,
-			       MAX(si.posting_date) AS last_order,
-			       MIN(si.posting_date) AS first_order,
-			       SUM(CASE WHEN si.posting_date > %(w90)s THEN si.net_total ELSE 0 END) AS rev90,
-			       SUM(CASE WHEN si.posting_date > %(w180)s AND si.posting_date <= %(w90)s
-			                THEN si.net_total ELSE 0 END) AS prev90
-			FROM `tabSales Invoice` si
-			WHERE si.docstatus = 1
-			  AND IFNULL(si.is_opening, 'No') != 'Yes'
-			  AND si.posting_date <= %(ref)s
-			  AND {column} IN %(who)s
-			GROUP BY si.customer
-			""",
-			{"w90": w90, "w180": w180, "ref": ref, "who": tuple(who)},
-			as_dict=True,
-		))
-
-	rows, spans, partial = read("si.customer_group", groups), {}, False
-	if so:
-		spans, partial = so.spans(), so.unsettled(ref)
-		seen = {r.cust for r in rows}
-		# Khách của kênh chưa có hoá đơn nào mang nhóm của kênh: chỉ mua ở hệ thống cũ, hoặc vừa được chuyển nhóm.
-		rest = [c.name for c in customers_in_groups(groups) if c.name not in seen and c.name in spans and spans[c.name][0] <= ref]
-		found = {r.cust: r for r in read("si.customer", rest)} if rest else {}
-		rows += [found.get(c) or frappe._dict(cust=c, first_order=None, last_order=None, rev90=0, prev90=0) for c in rest]
-	return {r.cust: life_segment(spans.get(r.cust), r.first_order, r.last_order, r.rev90, None if partial else r.prev90,
-		ref, settings) for r in rows}
-
-
-def order_stats(groups: list[str], ref_date=None) -> dict:
-	"""{customer: {orders, first_order, first_buy, last_order, avg_cycle, days_since}} — nhịp tái đặt.
-
-	avg_cycle = (last-first)/(orders-1) ngày; None nếu < 2 đơn. first_buy: hoá đơn đầu tiên không phải trả hàng (có thể None).
-	"""
-	if not groups:
+	Một lần mua = một NGÀY có hoá đơn bán: tách mấy hoá đơn trong ngày vẫn là một lần; phiếu trả hàng và hoá đơn đầu kỳ (công nợ chuyển
+	sang) không phải lần mua. times: số lần; orders: số hoá đơn bán; avg_cycle = (last − first) / (times − 1) ngày, None khi mới mua một
+	lần; late: đã nghỉ lâu hơn avg_cycle × he_so_qua_nhip."""
+	customers = tuple(customers)
+	if not customers:
 		return {}
 	ref = getdate(ref_date) if ref_date else getdate(frappe.utils.nowdate())
-	rows = frappe.db.sql(
-		"""
-		SELECT si.customer AS cust,
-		       COUNT(*) AS orders,
-		       MIN(si.posting_date) AS first_order,
-		       MIN(CASE WHEN IFNULL(si.is_return, 0) = 0 THEN si.posting_date END) AS first_buy,
-		       MAX(si.posting_date) AS last_order
-		FROM `tabSales Invoice` si
-		WHERE si.docstatus = 1
-		  AND IFNULL(si.is_opening, 'No') != 'Yes'
-		  AND si.posting_date <= %(ref)s
-		  AND si.customer_group IN %(groups)s
-		GROUP BY si.customer
-		""",
-		{"ref": ref, "groups": tuple(groups)},
-		as_dict=True,
-	)
+	slack = flt(get_settings().he_so_qua_nhip) or 1.5
 	out = {}
-	for r in rows:
-		first_o, last_o = getdate(r.first_order), getdate(r.last_order)
-		span = (last_o - first_o).days
-		avg_cycle = (span / (r.orders - 1)) if r.orders and r.orders > 1 else None
-		out[r.cust] = {
-			"orders": r.orders,
-			"first_order": first_o,
-			"first_buy": getdate(r.first_buy) if r.first_buy else None,
-			"last_order": last_o,
-			"avg_cycle": avg_cycle,
-			"days_since": (ref - last_o).days,
-		}
+	for r in frappe.db.sql(
+		"""
+		SELECT customer, MIN(posting_date) AS first, MAX(posting_date) AS last, COUNT(DISTINCT posting_date) AS times, COUNT(*) AS orders
+		FROM `tabSales Invoice`
+		WHERE docstatus = 1
+		  AND IFNULL(is_opening, 'No') != 'Yes'
+		  AND IFNULL(is_return, 0) = 0
+		  AND posting_date <= %(ref)s
+		  AND customer IN %(who)s
+		GROUP BY customer
+		""",
+		{"ref": ref, "who": customers},
+		as_dict=True,
+	):
+		first, last, times = getdate(r["first"]), getdate(r["last"]), int(r["times"])
+		cycle, quiet = (last - first).days / (times - 1) if times > 1 else None, (ref - last).days
+		out[r["customer"]] = {"first": first, "last": last, "times": times, "orders": int(r["orders"]), "avg_cycle": cycle,
+			"days_since": quiet, "late": bool(cycle) and quiet > cycle * slack}
 	return out
 
 
-def sku_group_count(groups: list[str], days: int, ref_date=None) -> dict:
-	"""{customer: số nhóm hàng phân biệt} trong `days` ngày gần nhất (SKU mix NPP)."""
-	if not groups:
+def segment_map(customers, ref_date, so=None, stats=None) -> dict:
+	"""{khách: phân khúc tại ref_date} của các khách đã từng mua (chưa mua lần nào: không có mặt). stats: order_stats() cùng ngày, đã có sẵn.
+
+	so (số hệ thống cũ, xem _history): lần mua đầu / cuối tính cả hệ thống cũ — khách quen có hoá đơn ERPNext đầu tiên gần đây
+	không phải khách "Mới", khách chỉ mua ở hệ thống cũ là "Ngủ đông" / "Mất" chứ không phải "Chưa mua"."""
+	customers = tuple(customers)
+	if not customers:
+		return {}
+	settings, ref = get_settings(), getdate(ref_date)
+	stats = order_stats(customers, ref) if stats is None else stats
+	revenue = rev_90(customers, ref, so)
+	spans = {k: v for k, v in so.spans().items() if v[0] <= ref} if so else {}
+	out = {}
+	for c in customers:
+		s = stats.get(c) or {}
+		if s or c in spans:
+			out[c] = life_segment(spans.get(c), s.get("first"), s.get("last"), *revenue[c], ref, settings)
+	return out
+
+
+def sku_group_count(customers, days: int, ref_date=None) -> dict:
+	"""{khách: số nhóm hàng đã mua} trong `days` ngày gần nhất (SKU mix NPP); khách không mua gì trong đó: không có mặt."""
+	customers = tuple(customers)
+	if not customers:
 		return {}
 	ref = getdate(ref_date) if ref_date else getdate(frappe.utils.nowdate())
-	start = add_days(ref, -int(days))
 	rows = frappe.db.sql(
 		"""
 		SELECT si.customer AS cust, COUNT(DISTINCT sii.item_group) AS n
@@ -176,11 +141,12 @@ def sku_group_count(groups: list[str], days: int, ref_date=None) -> dict:
 		JOIN `tabSales Invoice` si ON si.name = sii.parent
 		WHERE si.docstatus = 1
 		  AND IFNULL(si.is_opening, 'No') != 'Yes'
+		  AND IFNULL(si.is_return, 0) = 0
 		  AND si.posting_date BETWEEN %(start)s AND %(ref)s
-		  AND si.customer_group IN %(groups)s
+		  AND si.customer IN %(who)s
 		GROUP BY si.customer
 		""",
-		{"start": start, "ref": ref, "groups": tuple(groups)},
+		{"start": add_days(ref, -int(days)), "ref": ref, "who": customers},
 		as_dict=True,
 	)
 	return {r.cust: r.n for r in rows}
@@ -222,7 +188,7 @@ def revenue_by_customer(groups: list[str], start, end) -> dict:
 
 
 def active_customers(groups: list[str], start, end) -> set:
-	"""Tập customer có ít nhất 1 đơn (loại opening) trong [start,end]."""
+	"""Tập customer có ít nhất 1 đơn (loại opening, trả hàng) trong [start,end]."""
 	if not groups:
 		return set()
 	rows = frappe.db.sql(
@@ -231,6 +197,7 @@ def active_customers(groups: list[str], start, end) -> set:
 		FROM `tabSales Invoice` si
 		WHERE si.docstatus = 1
 		  AND IFNULL(si.is_opening, 'No') != 'Yes'
+		  AND IFNULL(si.is_return, 0) = 0
 		  AND si.posting_date BETWEEN %(s)s AND %(e)s
 		  AND si.customer_group IN %(g)s
 		""",

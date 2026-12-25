@@ -15,7 +15,7 @@ from frappe.utils import add_months, add_days, flt, get_first_day, getdate, nowd
 
 from pkd.api._debt_gl import aging, channel_debt
 from pkd.api._history import growth, month_label, plus_old, twelve_months, with_history
-from pkd.api._metrics import life_segment, rev_90
+from pkd.api._metrics import life_segment, order_stats, rev_90
 from pkd.api.report import _fiscal_years, with_old_years
 from pkd.api.utils import _guard, channel_of_group, get_settings, iso, pct
 
@@ -120,20 +120,6 @@ def _customer_detail(customer, so) -> dict:
 	)
 	channel = channel_of_group(cust.customer_group)
 
-	# Thống kê per-customer (1 query).
-	st = frappe.db.sql(
-		"""
-		SELECT COUNT(*) AS orders, MIN(si.posting_date) AS first_o, MAX(si.posting_date) AS last_o,
-		       SUM(CASE WHEN si.posting_date > %(y1)s THEN si.net_total ELSE 0 END) AS rev12
-		FROM `tabSales Invoice` si
-		WHERE si.docstatus = 1 AND IFNULL(si.is_opening, 'No') != 'Yes' AND si.customer = %(c)s
-		""",
-		{"c": customer, "y1": add_months(today, -12)},
-		as_dict=True,
-	)[0]
-
-	orders = st.orders or 0
-	avg_monthly = flt(st.rev12) / 12.0
 	mix_after = add_months(today, -12)   # SKU mix: sau ngày này
 	span = None
 	if so:
@@ -141,19 +127,16 @@ def _customer_detail(customer, so) -> dict:
 		avg_monthly = so.monthly_average(lambda start, end: _net(customer, start, end), today, customers=[customer])
 		mix_after = add_days(start12, -1)
 		span = so.spans().get(customer)
-	segment = life_segment(span, st.first_o, st.last_o, *rev_90([customer], today, so)[customer], today, settings)
-	cycle = {"avg_days": None, "last_order": None, "days_since": None, "qua_nhip": False}
-	if orders and st.last_o:
-		first_o, last_o = getdate(st.first_o), getdate(st.last_o)
-		days_since = (today - last_o).days
-		avg_cycle = ((last_o - first_o).days / (orders - 1)) if orders > 1 else None
-		hs = flt(settings.he_so_qua_nhip) or 1.5
-		cycle = {
-			"avg_days": round(avg_cycle, 1) if avg_cycle else None,
-			"last_order": iso(last_o),
-			"days_since": days_since,
-			"qua_nhip": bool(avg_cycle and days_since > avg_cycle * hs),
-		}
+	else:
+		avg_monthly = _net(customer, add_days(mix_after, 1), today) / 12.0
+	when = order_stats([customer], today).get(customer, {})
+	segment = life_segment(span, when.get("first"), when.get("last"), *rev_90([customer], today, so)[customer], today, settings)
+	cycle = {
+		"avg_days": round(when["avg_cycle"], 1) if when.get("avg_cycle") else None,
+		"last_order": iso(when["last"]) if when else None,
+		"days_since": when.get("days_since"),
+		"qua_nhip": when.get("late", False),
+	}
 
 	# Công nợ (sổ cái, cùng cách với Quản lý kênh).
 	owed = channel_debt([customer], today)
@@ -174,7 +157,7 @@ def _customer_detail(customer, so) -> dict:
 	mix = {r.ig: flt(r.amt) for r in sku_rows}
 	if so:
 		mix = plus_old(mix, so.rows(start12, today, by="group", customers=[customer]))
-		mix = dict(sorted(mix.items(), key=lambda x: (-x[1], x[0])))
+		mix = dict(sorted(mix.items(), key=lambda x: (-x[1], x[0] or "")))   # dòng hoá đơn có thể không ghi nhóm hàng
 	mix = dict(list(mix.items())[:12])
 	sku_total = sum(mix.values())
 	top_sku_mix = [{"item_group": g, "amount": v, "pct": pct(v, sku_total)} for g, v in mix.items()]
@@ -206,7 +189,7 @@ def _customer_detail(customer, so) -> dict:
 			"territory": cust.territory,
 			"hang": _rank(avg_monthly, settings),
 			"avg_monthly": avg_monthly,
-			"orders": orders,
+			"orders": when.get("orders", 0),
 		},
 		"series_12m": _series_12m_customer(customer, today, so),
 		"cycle": cycle,

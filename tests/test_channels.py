@@ -19,7 +19,7 @@ import frappe  # noqa: E402  (giả)
 import ls_fixture as F  # noqa: E402
 from kd_seed import S, Check, all_near, err, insert, month_end, months_of, near, seed, years_ago  # noqa: E402
 
-from pkd.api import _history, actions, channel, customer, manager, overview, targets, tet  # noqa: E402
+from pkd.api import _debt_gl, _history, actions, channel, customer, manager, overview, targets, tet  # noqa: E402
 
 D = datetime.date
 DAY = datetime.timedelta(days=1)
@@ -72,7 +72,8 @@ OFF: set = set()          # khách bị đánh dấu ngừng dùng
 
 
 def old_lines(w, a, b, ch=None, mode="current", who=None):
-	"""(khoá khách, tháng, dòng) số cũ của các tháng nằm TRỌN trong [a, b]. mode "roster": khách trong roster + khách cũ chưa nối."""
+	"""(khoá khách, tháng, dòng) số cũ của các tháng nằm TRỌN trong [a, b]. mode "roster": khách trong roster + khách cũ chưa nối;
+	"current": như "roster" và cả khách đã ngừng."""
 	for r in w.rows:
 		m, k = r["month"], w.keys["customers"][r["customer"]]
 		if not w.first <= m <= w.cutover or iso(m + "-01") < iso(a) or month_end(m + "-01") > iso(b) or (who and k not in who):
@@ -85,11 +86,14 @@ def old_lines(w, a, b, ch=None, mode="current", who=None):
 
 
 def live_lines(w, a, b, ch=None, mode="old", who=None):
-	"""Dòng hoá đơn ERPNext trong [a, b]: kênh theo nhóm ghi trên hoá đơn, mode "roster": theo danh sách khách."""
+	"""Dòng hoá đơn ERPNext trong [a, b]: kênh theo nhóm ghi trên hoá đơn; mode "roster": theo danh sách khách; "current": khách HIỆN thuộc
+	kênh, kể cả đã ngừng."""
 	for x in w.live:
-		if not iso(a) <= x["date"] <= iso(b) or (who and x["customer"] not in who):
+		k = x["customer"]
+		if not iso(a) <= x["date"] <= iso(b) or (who and k not in who):
 			continue
-		if ch and (x["customer"] not in roster(w, ch) if mode == "roster" else S.KENH_NHOM.get(x["customer_group"], "khac") != ch):
+		if ch and (k not in roster(w, ch) if mode == "roster" else
+				S.KENH_NHOM.get(w.customer_group[k] if mode == "current" else x["customer_group"], "khac") != ch):
 			continue
 		yield x
 
@@ -129,6 +133,14 @@ def spans(w) -> dict:
 	return {k: (iso(a + "-01"), month_end(b + "-01")) for k, (a, b) in out.items()}
 
 
+def dso_ok(got, owed, w, t, ch=None, who=None, old=True) -> bool:
+	"""Số ngày thu tiền = nợ ÷ doanh số bình quân một ngày của 12 tháng gần nhất, của ĐÚNG những khách bị tính nợ: khách hiện thuộc kênh kể cả
+	đã ngừng (ch), hay một khách (who)."""
+	a = back(t.replace(day=1), 11) if old else back(t, 12)
+	sold = float(money(w, a, t, ch, "current", who, old=old))
+	return got is None if sold <= 0 or owed < -0.5 else near(got, float(owed) / sold * ((t - a).days + 1 if old else 365), 0.051)
+
+
 def touches(a, b) -> bool:
 	"""[a, b] có ngày thuộc tháng của số cũ (thế giới thử không có tháng hở sau 01/2023)."""
 	return iso(a) <= CUT_END or iso(b) <= CUT_END
@@ -156,7 +168,7 @@ def said(p) -> dict | None:
 
 
 def life(w, k, own, ref, sp):
-	"""(mua đầu, mua cuối) của khách tính cả hệ thống cũ; own = ngày các hoá đơn của khách."""
+	"""(mua đầu, mua cuối) của khách tính cả hệ thống cũ; own = ngày các hoá đơn bán của khách."""
 	days = [d for d in own if d <= ref] + list(sp.get(k, ()))
 	return (min(days), max(days)) if days else (None, None)
 
@@ -185,18 +197,13 @@ def segment(w, k, own, ref, sp, r90, p90, partial):
 
 
 def segments(w, ch, ref) -> dict:
-	"""{khách: phân khúc} như màn kênh: khách có hoá đơn ghi nhóm của kênh + khách của kênh từng mua ở hệ thống cũ (xét mọi hoá
-	đơn của họ: có thể vừa được chuyển vào kênh)."""
-	ref, sp, own, amt = iso(ref), spans(w), {}, {}
-	partial = unsettled(ref)
-	tagged = {x["customer"] for x in live_lines(w, "2000-01-01", ref, ch)}
-	moved = {k for k in roster(w, ch) if k in sp and sp[k][0] <= ref} - tagged
-	for x in [*live_lines(w, "2000-01-01", ref, ch), *live_lines(w, "2000-01-01", ref, who=moved or {None})]:
-		own.setdefault(x["customer"], []).append(x["date"])
-		w90 = x["date"] > ref - 90 * DAY
-		if w90 or x["date"] > ref - 180 * DAY:
-			amt.setdefault(x["customer"], [0, 0])[0 if w90 else 1] += x["amount"]
-	return {k: segment(w, k, own.get(k, []), ref, sp, *amt.get(k, [0, 0]), partial) for k in tagged | moved}
+	"""{khách: phân khúc} của khách HIỆN thuộc kênh, xét mọi hoá đơn bán của họ (có thể vừa được chuyển vào kênh). Chưa mua lần nào: không có
+	mặt."""
+	ref, sp = iso(ref), spans(w)
+	own = dates(w, ref, sales=True, ch=ch, mode="roster")
+	late, early = (money(w, x, y, ch, "roster", by="customer", old=False) for x, y in ((ref - 89 * DAY, ref), (ref - 179 * DAY, ref - 90 * DAY)))
+	return {k: segment(w, k, own.get(k, []), ref, sp, late.get(k, 0), early.get(k, 0), unsettled(ref)) for k in roster(w, ch)
+		if k in own or k in sp and sp[k][0] <= ref}
 
 
 def series_ok(got, amounts, ly_amounts, t, month="month") -> bool:
@@ -290,7 +297,8 @@ def npp_(w, days=(*DAYS, "2026-06-10", "2026-10-31"), note=""):
 			bad("doanh số phân khúc", all(near(x["amount"], sum(mtd.get(k, 0) for k, s in seg.items() if s == x["segment"])) for x in d["segments"]))
 			bad("biến động", {(x["customer"], x["from"], x["to"]) for x in d["segment_changes"]} ==
 				{(k, before[k], s) for k, s in seg.items() if k in before and before[k] != s}, d["segment_changes"])
-			bad("DSO", near(d["debt"]["dso"], d["debt"]["buckets"]["total"] / float(sum(year.values())) * ((t - a).days + 1), 0.051), d["debt"]["dso"])
+			bad("DSO", dso_ok(d["debt"]["dso"], d["debt"]["buckets"]["total"], w, t, "npp") and dso_ok(b["debt"]["dso"], b["debt"]["buckets"]["total"],
+				w, t, "npp", old=False), (d["debt"]["dso"], b["debt"]["dso"]))
 			loose = {k for k, _, _ in old_lines(w, a, t, "npp", "old") if k.startswith("ls:")}
 			bad("mốc", d["history"] == {**META, "gap": [], "unlinked": len(loose), "partial": touches(t - 90 * DAY, t)}, (d["history"], loose))
 			bad("khoá khác giữ nguyên", all(d[k] == b[k] for k in ("coverage", "sku_mix", "overdue_reorder")) and "history" not in b
@@ -300,7 +308,7 @@ def npp_(w, days=(*DAYS, "2026-06-10", "2026-10-31"), note=""):
 		return
 	with at(w, "2026-05-20"):
 		b, d = ({x["segment"]: x["count"] for x in channel.get_npp_dashboard(h)["segments"]} for h in (None, 1))
-		c("tháng đầu dùng ERPNext: khách quen không thành khách mới", b["Mới"] >= 5 and d["Mới"] == 1 and "Chưa mua" not in d, (b, d))
+		c("tháng đầu dùng ERPNext: khách quen không thành khách mới", b["Mới"] >= 4 and d["Mới"] == 1 and "Chưa mua" not in d, (b, d))
 	with at(w, "2024-03-15"):
 		d = channel.get_npp_dashboard(1)
 		c("12 tháng có tháng không đủ số ở cả hai hệ thống: năm trước để trống, không đoán", [x["ly"] is None for x in d["series_12m"]]
@@ -367,15 +375,15 @@ def dulich_(w):
 			d, b = channel.get_tourism_dashboard(1), channel.get_tourism_dashboard()
 			amounts = two_years(w, t, ch="dulich")
 			bad("12 tháng", series_ok(twelve(d["series_12m"]), amounts, amounts, t), d["series_12m"])
-			own, sp = dates(w, t, ch="dulich"), spans(w)
-			first, buy = ({k: v[0] for k, v in d_.items()} for d_ in (own, dates(w, t, sales=True, ch="dulich")))
+			own, sp = dates(w, t, sales=True, ch="dulich", mode="roster"), spans(w)
+			first = {k: v[0] for k, v in own.items()}
 			new = {k for k, x in first.items() if x >= t.replace(day=1) and k not in sp}
-			again = {k for k, x in buy.items() if x >= t.replace(day=1) and k in sp and (x - sp[k][1]).days > 90}
+			again = {k for k, x in first.items() if x >= t.replace(day=1) and k in sp and (x - sp[k][1]).days > 90}
 			for key, want in (("new_customers", new), ("returning_customers", again)):
 				bad(key, {x["customer"] for x in d[key]["list"]} == want and d[key]["count"] == len(want), (d[key], want))
 			seen |= {("mới", k) for k in new} | {("quay lại", k) for k in again}
 			recent = [k for k, x in first.items() if (t - x).days <= 180 and k not in sp]
-			bad("đơn thứ hai", d["second_order_rate"] == (pc(sum(len(own[k]) >= 2 for k in recent), len(recent)) if recent else None),
+			bad("đơn thứ hai", d["second_order_rate"] == (pc(sum(len(set(own[k])) >= 2 for k in recent), len(recent)) if recent else None),
 				(d["second_order_rate"], recent))
 			bad("mốc", d["history"] == {**META, "territory_partial": touches(back(t, 12), t)}, d["history"])
 			bad("khoá khác giữ nguyên", all(d[k] == b[k] for k in ("by_territory", "territory_clean", "quiet_regulars")) and "history" not in b)
@@ -389,7 +397,7 @@ def customer_(w):
 	print("\n── Trang một khách ──")
 	for day in (*DAYS, "2026-10-31"):   # 31/10: 180 ngày qua không còn chạm số cũ, 180 ngày trước ngày 1 thì còn — cả tháng một luật
 		with at(w, day) as (t, bad):
-			sp, own = spans(w), dates(w, t)
+			sp, own = spans(w), dates(w, t, sales=True)
 			for k in w.customer_group:
 				d, b, me = customer.get_customer_detail(k, 1), customer.get_customer_detail(k), {k}
 				amounts = two_years(w, t, who=me)
@@ -470,34 +478,12 @@ def full_ok(got, w, start, t, revenue, ch=None, who=None) -> bool:
 	return got["label"] == span(a, b) and near(got["revenue"], whole) and ok_pct(got["reached_pct"], pc(revenue, whole) if whole >= 1_000_000 else None)
 
 
-def first_last(w, t) -> dict:
-	"""{khách: (hoá đơn đầu, hoá đơn cuối)} như Quản lý kênh: hoá đơn đầu kỳ chỉ tính với khách không có số ở hệ thống cũ (OPENING
-	có, nên không tính)."""
-	assert OPENING in spans(w)
-	return {k: [v[0], v[-1]] for k, v in dates(w, t).items()}
-
-
-OPENING = "NPP Thử Nghiệm A"      # khách của hoá đơn đầu kỳ trong ls_seed
-
-
-@contextlib.contextmanager
-def no_opening():
-	"""Như chưa từng có hoá đơn đầu kỳ (để lấy nhịp đặt hàng đúng của OPENING từ bản không có số cũ)."""
-	frappe.db.sql("UPDATE `tabSales Invoice` SET docstatus = 9 WHERE is_opening = 'Yes' AND docstatus = 1")
-	frappe.db.commit()
-	try:
-		yield
-	finally:
-		frappe.db.sql("UPDATE `tabSales Invoice` SET docstatus = 1 WHERE docstatus = 9")
-		frappe.db.commit()
-
-
 def ql_tongquan_(w):
 	print("\n── Quản lý kênh › Tổng quan ──")
 	seen = set()
 	for day in ("2026-05-20", "2026-07-31", "2026-10-20", "2026-12-24", "2027-02-20", "2027-06-15"):
 		with at(w, day) as (t, bad):
-			sp, fl, buy = spans(w), first_last(w, t), dates(w, t, sales=True)
+			sp, own = spans(w), dates(w, t, sales=True)
 			for ch in THREE:
 				for months in (1, 3, 12):
 					d, b, at_ = manager.overview(ch, months, 1), manager.overview(ch, months), f"{ch} {months}T"
@@ -534,29 +520,23 @@ def ql_tongquan_(w):
 						bad(f"{at_} nhóm hàng như tab Sản phẩm", tab == {x["item_group"]: x["revenue"] for x in d["by_group"]}, (tab, d["by_group"]))
 					else:
 						bad(f"{at_} nhóm hàng", d["by_group"] == b["by_group"], d["by_group"])
-					days = (t - start).days
-					bad(f"{at_} DSO", near(T["dso"], T["debt"] / float(total) * days if total and days else 0, 0.05)
-						and d["risk"]["dso"] == T["dso"], (T["dso"], T["debt"]))
-					new = {k for k in names if k in fl and k not in sp and fl[k][0] >= start}
-					again = {k for k in names if k in buy and k in sp and buy[k][0] >= start and (buy[k][0] - sp[k][1]).days > 90}
+					bad(f"{at_} DSO: 12 tháng, không theo kỳ đang xem", dso_ok(T["dso"], T["debt"], w, t, ch) and d["risk"]["dso"] == T["dso"]
+						and dso_ok(b["totals"]["dso"], b["totals"]["debt"], w, t, ch, old=False), (T["dso"], T["debt"], b["totals"]["dso"]))
+					new = {k for k in names if k in own and k not in sp and own[k][0] >= start}
+					again = {k for k in names if k in own and k in sp and own[k][0] >= start and (own[k][0] - sp[k][1]).days > 90}
 					seen |= {("mới", ch, k) for k in new} | {("quay lại", ch, k) for k in again}
 					bad(f"{at_} khách mới, mua lại", {r["customer"] for r in d["customers"] if r["is_new"]} == new
 						and {r["customer"] for r in d["customers"] if r["is_back"]} == again and (T["new"], T["back"]) == (len(new), len(again)),
 						(new, again))
-					late = money(w, t - 89 * DAY, t, ch, "roster", by="customer", old=False)
-					early = money(w, t - 179 * DAY, t - 90 * DAY, ch, "roster", by="customer", old=False)
-					seg = {k: segment(w, k, fl.get(k, []), t, sp, late.get(k, 0), early.get(k, 0), unsettled(t))
-						for k in names}
+					seg = {**dict.fromkeys(names, "Chưa mua"), **segments(w, ch, t)}
 					bad(f"{at_} phân khúc", {r["customer"]: r["segment"] for r in d["customers"]} == seg
 						and {k: v for k, v in d["segments"].items() if v} == dict(Counter(seg.values())), d["segments"])
-					idle = {k for k in names if k in sp and k not in fl}
+					idle = {k for k in names if k in sp and k not in own}
 					bad(f"{at_} khách chỉ có ở hệ thống cũ", {r["customer"]: r["last_old"] for r in d["customers"] if r["last_old"]} ==
 						{k: lab(ym(sp[k][1])) for k in idle} and all(r["status"] == "Ngủ đông" and r["last_order"] is None
 							for r in d["customers"] if r["customer"] in idle), idle)
-					with no_opening():
-						q = {r["customer"]: r for r in manager.overview(ch, months)["customers"]}
-					keep = [{"qty": r["qty"], **{k: r[k] for k in ("debt", "orders", "aov", "required_payment")},
-						**{k: q[r["customer"]][k] for k in ("last_order", "days_since", "avg_cycle", "overdue_reorder")}} for r in b["customers"]]
+					keep = [{k: r[k] for k in ("qty", "debt", "orders", "aov", "required_payment", "last_order", "days_since", "avg_cycle", "overdue_reorder")}
+						for r in b["customers"]]
 					bad(f"{at_} cột của hoá đơn", [{k: r[k] for k in keep[0]} for r in d["customers"]] == keep
 						and all(T[k] == b["totals"][k] for k in ("qty", "debt", "orders", "run_rate", "npp_count", "active", "aov")))
 		c(f"{day}: doanh số, so kỳ, 12 tháng, phân khúc, tập trung, DSO của 3 kênh × 1/3/12 tháng khớp dòng trần", not bad, bad[:6])
@@ -667,7 +647,7 @@ def ql_chitieu_(w):
 	seen = Counter()
 	for day in ("2026-05-20", "2026-12-24", "2027-02-20", "2027-06-15"):
 		with at(w, day) as (t, bad):
-			sp, fl = spans(w), first_last(w, t)
+			sp, own = spans(w), dates(w, t, sales=True)
 			for ch in THREE:
 				for months in (1, 3, 12):
 					d, b, at_ = manager.targets(ch, months, 1), manager.targets(ch, months), f"{ch} {months}T"
@@ -690,21 +670,23 @@ def ql_chitieu_(w):
 					bad(f"{at_} khoá khác", {r["customer"]: (r["suggested"], r["target"]) for r in d["rows"]} ==
 						{r["customer"]: (r["suggested"], r["target"]) for r in b["rows"]} and d["expected_pace_pct"] == b["expected_pace_pct"])
 				a, b = manager.action_center(ch, 1), manager.action_center(ch)
-				late = money(w, t - 89 * DAY, t, ch, "roster", by="customer", old=False)
-				early = money(w, t - 179 * DAY, t - 90 * DAY, ch, "roster", by="customer", old=False)
-				want = {k: segment(w, k, fl.get(k, []), t, sp, late.get(k, 0), early.get(k, 0), unsettled(t)) for k in roster(w, ch)}
-				got, was = ({r["customer"]: r for r in x["rows"]} for x in (a, b))
+				want = {**dict.fromkeys(roster(w, ch), "Chưa mua"), **segments(w, ch, t)}
+				shut = [[r for r in x["rows"] if r["closed"]] for x in (a, b)]    # khách đã ngừng: chỉ để thu nợ quá hạn, không xét phân khúc
+				owing = {k: v["overdue"] for k, v in _debt_gl.group_debt([g for g, x in S.KENH_NHOM.items() if x == ch], t).items() if k in OFF}
+				bad(f"{ch} cần xử lý: khách đã ngừng còn nợ quá hạn", shut[0] == shut[1] and {r["customer"]: r["overdue"] for r in shut[0]} ==
+					{k: v for k, v in owing.items() if v >= 1000} and all((r["segment"], r["avg_cycle"], r["action"]) == (None, None, "Gọi thu nợ")
+						for r in shut[0]), (shut, owing))
+				seen["đã ngừng"] += len(shut[0])
+				got, was = ({r["customer"]: r for r in x["rows"] if not r["closed"]} for x in (a, b))
 				# Chỉ mua ở hệ thống cũ, không nợ quá hạn: không nằm trong danh sách, đếm những người đã nghỉ
-				idle = {k for k in want if k in sp and k not in fl and not was.get(k, {}).get("overdue")}
+				idle = {k for k in want if k in sp and k not in own and not was.get(k, {}).get("overdue")}
 				rest = sum(want[k] in ("Ngủ đông", "Mất") for k in idle)
 				seen["nghỉ từ hệ thống cũ"] += rest
 				bad(f"{ch} cần xử lý: phân khúc", all(r["segment"] == want[k] for k, r in got.items()), {k: (r["segment"], want[k]) for k, r in got.items()})
 				bad(f"{ch} cần xử lý: đủ khách", {k for k, s in want.items() if s in ("Ngủ đông", "Mất")} - idle <= set(got) and not idle & set(got), (set(got), want))
 				bad(f"{ch} cần xử lý: số khách nghỉ từ hệ thống cũ", a["history"] == {**META, "stopped": rest} and "history" not in b, (a["history"], idle))
-				with no_opening():
-					quiet = {r["customer"]: r for r in manager.action_center(ch)["rows"]}
-				bad(f"{ch} cần xử lý: cột của hoá đơn", all(r[x] == s[k][x] for k, r in got.items() for s, keep in ((was, ("debt", "overdue", "over90")),
-					(quiet, ("days_since", "avg_cycle"))) if k in s for x in keep))
+				bad(f"{ch} cần xử lý: cột của hoá đơn", all(r[x] == was[k][x] for k, r in got.items() if k in was
+					for x in ("debt", "overdue", "over90", "days_since", "avg_cycle")))
 		c(f"{day}: doanh số kỳ, cùng tháng năm trước, phân khúc cần xử lý của 3 kênh khớp dòng trần", not bad, bad[:6])
 	who = "Lữ hành thử 05"                                      # mua lần cuối ở hệ thống cũ, chưa có hoá đơn ERPNext nào
 	with K.billed(w, {"day": "2026-05-01", "customer": who, "amount": 8_000_000, "opening": True}), at(w, "2026-12-24"):
@@ -716,7 +698,8 @@ def ql_chitieu_(w):
 		m = manager.action_center("dulich", 1)["history"]["stopped"]
 	c("khách nghỉ từ hệ thống cũ mà còn nợ quá hạn: vẫn phải thu nợ, ghi đúng phân khúc, không đếm vào số đã nghỉ", row and (row["segment"],
 		row["action"], n) == ("Mất", "Gọi thu nợ", m - 1), (row, n, m))
-	c("có gặp khách nghỉ từ hệ thống cũ, khách cũ chưa nối có mua trong kỳ này", seen["nghỉ từ hệ thống cũ"] and seen["khách cũ chưa nối, kỳ này"], seen)
+	c("có gặp khách nghỉ từ hệ thống cũ, khách cũ chưa nối có mua trong kỳ này, khách đã ngừng còn nợ quá hạn", seen["nghỉ từ hệ thống cũ"]
+		and seen["khách cũ chưa nối, kỳ này"] and seen["đã ngừng"], seen)
 
 
 def groups_of_year(w, ch, t) -> set:
@@ -736,7 +719,7 @@ def ql_khach_(w):
 	tips = set()
 	for day in ("2026-05-20", "2026-08-10", "2026-12-24", "2027-06-15"):
 		with at(w, day) as (t, bad):
-			sp, fl = spans(w), first_last(w, t)
+			sp, own = spans(w), dates(w, t, sales=True)
 			for ch in THREE:
 				for k in sorted(roster(w, ch)):
 					for months in (3, 12):
@@ -757,11 +740,12 @@ def ql_khach_(w):
 						days = (t - a).days + 1
 						bad(f"{at_} hạng", near(d["profile"]["avg_monthly"], year / days * 365 / 12) and d["profile"]["rank"] == rank(year / days * 365 / 12))
 						debt = d["finance"]["debt"]
-						bad(f"{at_} DSO", (d["finance"]["dso"] is None and not year) or near(d["finance"]["dso"], debt / year * days, 0.01), d["finance"]["dso"])
-						seg = segment(w, k, fl.get(k, []), t, sp, money(w, t - 89 * DAY, t, who=me, old=False),
+						bad(f"{at_} DSO", dso_ok(d["finance"]["dso"], debt, w, t, who=me) and dso_ok(b["finance"]["dso"], debt, w, t, who=me, old=False),
+							(d["finance"]["dso"], b["finance"]["dso"], debt))
+						seg = segment(w, k, own.get(k, []), t, sp, money(w, t - 89 * DAY, t, who=me, old=False),
 							money(w, t - 179 * DAY, t - 90 * DAY, who=me, old=False), unsettled(t))
 						bad(f"{at_} phân khúc", d["profile"]["segment"] == seg, (d["profile"]["segment"], seg))
-						bad(f"{at_} khách chỉ có ở hệ thống cũ", d["profile"]["last_old"] == (lab(ym(sp[k][1])) if k in sp and k not in fl else None))
+						bad(f"{at_} khách chỉ có ở hệ thống cũ", d["profile"]["last_old"] == (lab(ym(sp[k][1])) if k in sp and k not in own else None))
 						partial, merged = touches(start, t), touches(start, t) or touches(ps, pe)
 						p = pair(start, t, ps, pe) if merged else None
 						bad(f"{at_} cặp kỳ mã hàng", d["products_compare"] == said(p), (d["products_compare"], said(p)))
@@ -802,12 +786,11 @@ def ql_khach_(w):
 						bad(f"{at_} mốc", d["history"] == {**META, "linked": k in w.keys["customers"].values(), "gap": [], "partial": partial,
 							"first": lab(ym(sp[k][0])) if k in sp else None, "last": lab(ym(sp[k][1])) if k in sp else None}, d["history"])
 						bad(f"{at_} từng năm", years_ok(w, d["years"], t, k), d["years"])
-						with no_opening() if k == OPENING else contextlib.nullcontext():
-							q = manager.customer_detail(ch, k, months)["profile"] if k == OPENING else b["profile"]
 						bad(f"{at_} cột của hoá đơn", all(S_[x] == b["sales"][x] for x in ("qty", "orders", "aov")) and
 							{x: v for x, v in d["finance"].items() if x != "dso"} == {x: v for x, v in b["finance"].items() if x != "dso"} and
-							all(d["profile"][x] == q[x] for x in ("first_order", "last_order", "days_since", "orders_all", "avg_cycle", "next_expected")))
-						if k in sp and k not in fl:
+							all(d["profile"][x] == b["profile"][x] for x in ("first_order", "last_order", "days_since", "orders_all", "avg_cycle", "next_expected",
+								"closed")) and not b["profile"]["closed"])
+						if k in sp and k not in own:
 							tips |= {x["detail"] for x in d["recommendations"] if "hệ thống cũ" in x["detail"]}
 		c(f"{day}: trang phân tích của mọi khách 3 kênh × 3/12 tháng khớp dòng trần", not bad, bad[:6])
 	with at(w, "2026-12-24") as (t, _):   # 3 tháng không đụng số cũ, 365 ngày qua thì có: hai vế của độ phủ cùng đếm mọi đơn vị tính
@@ -1117,9 +1100,9 @@ def ca_(w):
 	for name, bills, want in (
 			("chưa có hoá đơn ERPNext nào", [], quiet),
 			("chỉ có hoá đơn đầu kỳ: công nợ chuyển sang, không phải lần mua", [begin], quiet),
-			("chỉ trả hàng cũ: không phải mua lại", [back], {**quiet, "phân khúc": {"Ngủ đông"}, "tháng cũ": (None, None), "ngày": ("2026-11-10",) * 2 + (1,)}),
+			("chỉ trả hàng cũ: không phải lần mua", [back], quiet),
 			("trả hàng tháng trước, mua tháng này: mua lại; chưa có kỳ trước nên chưa gọi là tăng trưởng", [back, begin, buy],
-				{**quiet, "mua lại": (True, True), "phân khúc": {"Ổn định"}, "tháng cũ": (None, None), "ngày": ("2026-12-20",) * 2 + (2,)})):
+				{**quiet, "mua lại": (True, True), "phân khúc": {"Ổn định"}, "tháng cũ": (None, None), "ngày": ("2026-12-20",) * 2 + (1,)})):
 		with K.billed(w, *bills), at(w, day):
 			got = screens()
 			c(f"khách cũ {name}", got == want, got)
@@ -1131,9 +1114,10 @@ def ca_(w):
 	frappe.db.commit()
 	new = "Khách mới thử 2026"
 	with K.billed(w, {"day": "2026-05-01", "customer": new, "amount": 8_000_000, "opening": True}), at(w, day):
-		x = [manager.customer_detail("npp", new, 12, h)["profile"] for h in (1, None)]
-		c("khách không có số ở hệ thống cũ: hoá đơn đầu kỳ vẫn là dấu vết lần mua đầu, như trước", x[0]["first_order"] == x[1]["first_order"] == "2026-05-01"
-			and x[0]["orders_all"] == x[1]["orders_all"], x)
+		x = [[manager.customer_detail("npp", new, 12, h)["profile"][k] for k in ("first_order", "orders_all")] for h in (1, None)]
+		own = dates(w, D(2026, 12, 24), sales=True)[new]
+	c("hoá đơn đầu kỳ là nợ chuyển sang, không phải lần mua đầu — cả khi khách không có số ở hệ thống cũ", x == [[str(own[0]), len(own)]] * 2
+		and str(own[0]) > "2026-05-01", (x, own))
 
 	shop = "Siêu thị thử 03"                                    # chuỗi mua lần cuối 28/09/2026
 	with K.billed(w, {"day": "2026-12-20", "customer": shop, "amount": -2_000_000}):

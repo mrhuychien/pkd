@@ -1,9 +1,10 @@
 // Số trên các màn của cổng /kd: một khách một số nợ ở mọi màn, phần nào không nằm trong các ô thì nói ra; số tính theo khoảng ngày nào thì ghi
 // khoảng ngày đó; tháng chưa tới để trống; chữ ai đọc cũng hiểu. Trang + view thật, API thật trên MariaDB. Số của máy chủ: test_figures.py.
 //
-//	node tests/ui_figures.mjs [nhóm …]     nhóm = no phu luyke chitieu tet khampha chu; không ghi = tất cả
+//	node tests/ui_figures.mjs [nhóm …]     nhóm = no ngung phu luyke chitieu tet khampha chu; không ghi = tất cả
 //
 // DB = BC_TEST_DB (mặc định pkd_test_ui_figures) + "_<cổng>", bị XOÁ và dựng lại; cổng = UI_PORTS (hai cổng), mặc định 8230,8231.
+import fs from 'node:fs';
 import { bieuDo, chay, chu, chuCua, coSieuThi, dongBang, haiSieuThi, J, khoi, oSo, so, sq, tien } from './ui_lib.mjs';
 
 const CONG = (process.env.UI_PORTS || '8230,8231').split(','), CHON = process.argv.slice(2);
@@ -58,6 +59,36 @@ const NHOM = {
                 [['-9,0 tr', 'Khách đang trả trước'], 0, ['-9,0 tr', 'Khách đang trả trước · theo sổ cái'], 0]);
             T.same(`${o}: khách nợ bút toán: nói không biết tuổi nợ, được tính quá hạn`, [await chuCua(khoi(qb, 'Tuổi nợ').locator('p')), (await oSo(qb, 'Nợ quá hạn'))[0]], [[`${CAU[0]}, được tính vào nợ quá hạn.`], '7,0 tr']);
             for (const [p, ten] of [[a, 'trang Khách A'], [qa, 'Chi tiết A'], [c, 'trang Khách C'], [qc, 'Chi tiết C'], [qb, 'Chi tiết B']]) { await T.sach(p, `${ten} ${o}`); await p.context().close(); }
+        }
+    },
+
+    /** Khách đã ngừng (F) mà còn nợ: màn nào có họ cũng ghi nhãn, mở được, đổi kỳ không mất. DSO một con số ở mọi màn. */
+    async ngung() {
+        const dso = (await w.api('pkd.api.channel.get_npp_dashboard')).debt.dso, goi = `~${Math.round(dso)} ngày`;
+        const npp = await w.mo('#/npp'), ov = await w.mo('#/ql-ov?k=npp'), gs = () => ov.locator('#kd-view .kd-stat-tile', { hasText: 'DSO' }).locator('.kd-stat-value').innerText();
+        const ky = async (n) => { await T.chonO(ov, '#kd-ql-period', n); return [(await oSo(ov, 'Tổng công nợ')).find((x) => x.startsWith('DSO')), /DSO: (~\d+ ngày)/.exec(await chu(ov, '#kd-ql-risk'))?.[1], await gs()]; };
+        const mot = [`DSO ${goi} (12 tháng) · theo sổ cái`, goi, so(dso)];
+        T.same('số ngày thu tiền: Kênh NPP = Tổng quan kênh, xem kỳ nào cũng vậy = Giám sát', [(await oSo(npp, 'Tổng nợ NPP')).at(-1), await ky('1'), await ky('3'), await ky('12')], [`DSO ${goi}`, mot, mot, mot]);
+        T.check('Giám sát: nợ quá hạn trên nợ của các khách đang nợ, nói phần khách trả trước', /Tổng nợ đã trừ 9,0 tr khách trả trước\./.test(await chu(ov, '#kd-view')), await chu(ov, '#kd-view'));
+        await npp.context().close(); await ov.context().close();
+        const am = await w.mo('#/ql-ov?k=npp', sua('overview', (d) => { d.totals.dso = d.risk.dso = null; }));
+        T.same('không tính được thì ghi "—", không phải "~0 ngày"', [(await oSo(am, 'Tổng công nợ')).find((x) => x.startsWith('DSO')), /DSO: (—|~)/.exec(await chu(am, '#kd-ql-risk'))?.[1]], ['DSO — (12 tháng) · theo sổ cái', '—']);
+        await am.context().close();
+
+        for (const dt of [false, true]) {
+            const o = dt ? 390 : 1280, p = await w.mo('#/ql-debt?k=npp', { dt, ...sua('receivables', (d) => { d.credit = [{ customer: F, customer_name: F, credit_limit: 1e7, outstanding: 7_711_200, usage_pct: 77, closed: true }]; }) });
+            T.same(`${o}: bảng hạn mức tín dụng: khách đã ngừng có nhãn`, (await dongBang(khoi(p, 'ạn mức tín dụng'))).map((r) => r.NPP), [`${F} đã ngừng`]);
+            await T.bam(p, `#kd-view a[href$="${E(F)}"]`);
+            const chon = () => p.$eval('#kd-d-pick', (e) => [e.value, e.selectedOptions[0]?.text]), nhan = async () => [await chon(), await p.locator('#kd-d-body .kd-badge', { hasText: 'Đã ngừng' }).count(), (await chu(p, '#kd-d-body')).includes('Không còn trong danh sách khách của kênh, chỉ còn việc thu nợ.')];
+            const co = await nhan();
+            await T.chonO(p, '#kd-d-period', '3');
+            T.same(`${o}: bấm khách đã ngừng ở Công nợ: mở chi tiết, ô chọn có tên họ; đổi kỳ vẫn là họ`, [co, await nhan(), await p.$eval('#kd-d-period', (e) => e.value)], [...Array(2).fill([[F, `${F} · đã ngừng`], 1, true]), '3']);
+            await T.sach(p, `Chi tiết khách đã ngừng ${o}`);
+            await p.context().close();
+            const a = await w.mo('#/ql-alert?k=npp', { dt });
+            T.same(`${o}: Cần xử lý: khách đã ngừng chỉ có việc thu nợ`, (await dongBang(a.locator('#kd-ac-body'))).filter((r) => r.NPP.startsWith(F)).map((r) => [r['Phân khúc'], r['Hành động']]), [['đã ngừng', 'Gọi thu nợ']]);
+            await T.sach(a, `Cần xử lý ${o}`);
+            await a.context().close();
         }
     },
 
@@ -140,6 +171,29 @@ const NHOM = {
         T.same('theo Kênh có dòng "Khác"; mọi chiều cộng lại bằng nhau', [dong.channel.includes('Khác'), doi > 1000, lech], [true, true, []]);
         await T.sach(p, 'Khám phá theo tỉnh');
         await p.context().close();
+
+        // Bảng bị cắt, có khách chỉ mua kỳ trước. Máy chủ chỉ đưa về 5 dòng.
+        const du = { dimension: 'customer', date_from: '2026-11-01', date_to: '2026-12-24', compare: 'prev' }, d = await w.api('pkd.api.explore.get_revenue_breakdown', du);
+        const mat = d.rows.filter((r) => !r.value && r.prev_value > 0), tong2 = [d.meta.total, d.meta.prev_total].map(tien);
+        for (const dt of [false, true]) {
+            const o = dt ? 390 : 1280, q = await w.mo('#/khampha', { dt, chan: (ten, a) => (ten === 'get_revenue_breakdown' && a.fmt === 'json' ? w.api(a.cmd, { ...a, limit: 5 }) : undefined) });
+            await q.selectOption('#kd-ex-preset', 'custom');
+            await q.fill('#kd-ex-from', du.date_from); await q.fill('#kd-ex-to', du.date_to);
+            await q.selectOption('#kd-ex-dim', 'customer'); await q.selectOption('#kd-ex-compare', 'prev');
+            await T.bam(q, '#kd-ex-run');
+            T.same(`${o}: bảng bị cắt thì nói còn bao nhiêu dòng, ghi tổng của mọi dòng`, [await q.locator('#kd-ex-result h3').innerText(), await chuCua(q.locator('#kd-ex-result p')), (await dongBang(q.locator('#kd-ex-result'))).length],
+                [`Kết quả (5 dòng đầu trong ${d.meta.count}, tải CSV để có đủ)`, [`Tổng: ${tong2[0]} · kỳ so sánh: ${tong2[1]}`], 5]);
+            const [tep] = await Promise.all([q.waitForEvent('download'), q.click('#kd-ex-csv')]), chuTep = fs.readFileSync(await tep.path(), 'utf8');
+            T.same(`${o}: tệp CSV có đủ mọi dòng`, chuTep.trim().split('\n').length, d.meta.count + 1);
+            await T.sach(q, `Khám phá, bảng bị cắt ${o}`);
+            await q.context().close();
+        }
+        const q = await w.mo('#/khampha', sua('get_revenue_breakdown', (x) => { if (x.meta?.compare) { x.rows = mat; x.meta.count = mat.length; } else { delete x.meta?.count; delete x.meta?.total; } }));
+        T.same('máy chủ bản cũ, chưa có tổng: vẫn ghi số dòng, không có câu tổng', [/^Kết quả \(\d+\)$/.test(await q.locator('#kd-ex-result h3').innerText()), await q.locator('#kd-ex-result p').count()], [true, 0]);
+        await q.selectOption('#kd-ex-compare', 'prev');
+        await T.bam(q, '#kd-ex-run');
+        T.same('khách chỉ mua kỳ trước: có trong bảng, không vẽ cột 0 trên biểu đồ', [mat.length > 0, (await dongBang(q.locator('#kd-ex-result'))).length, await q.locator('#kd-ex-chart-card').isVisible()], [true, mat.length, false]);
+        await q.context().close();
     },
 
     /** Mọi màn: tiền viết một kiểu, ngày viết một kiểu, không lộ tên cột, chữ lập trình. */

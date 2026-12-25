@@ -120,7 +120,7 @@ async function loadData(months) {
         _rows = data.customers || [];
         _old = !!data.history;
         renderKpis(data);
-        renderRisk(data.risk || {}, data.history);
+        renderRisk(data.risk || {});
         renderSeg(data.segments || {});
         renderConc(data.concentration || {});
         applyFilters();
@@ -140,7 +140,7 @@ function pct(v) {
     return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;">${up ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%</span>`;
 }
 
-function renderRisk(r, h) {
+function renderRisk(r) {
     const root = document.getElementById('kd-ql-risk');
     if (!root) return;
     if (!(r.overdue > 0)) { root.innerHTML = ''; return; }
@@ -149,7 +149,7 @@ function renderRisk(r, h) {
             <span>🚨 <strong>Cảnh báo dòng tiền</strong></span>
             <span>Nợ quá hạn: <strong>${formatVNDShort(r.overdue || 0)}</strong></span>
             <span>Quá 90 ngày: <strong>${formatVNDShort(r.over_90 || 0)}</strong></span>
-            <span>DSO: <strong>${dsoText(r.dso, h)}</strong></span>
+            <span>DSO: <strong>${dsoText(r.dso)}</strong></span>
         </div>`;
 }
 
@@ -184,7 +184,7 @@ function renderKpis(d) {
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">Tổng công nợ</div>
             <div class="kd-kpi-value danger">${formatVNDShort(t.debt || 0)}</div>
-            <div class="kd-kpi-sub">DSO ${dsoText(t.dso, h)} · theo sổ cái</div>${Math.round(t.closed_debt?.debt || 0) ? `
+            <div class="kd-kpi-sub">DSO ${dsoText(t.dso)} (12 tháng) · theo sổ cái</div>${Math.round(t.closed_debt?.debt || 0) ? `
             <div class="kd-kpi-sub">Gồm ${formatVNDShort(t.closed_debt.debt)} của ${formatNumber(t.closed_debt.count)} ${noun} đã ngừng</div>` : ''}
         </div>
         <div class="kd-kpi-card">

@@ -7,6 +7,7 @@ import { html } from '../lib/dom.js';
 import { formatDate, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import { pagedTable } from './data-table.js';
 import { loadChartLib } from './chart.js';
+import { agingNote } from './aging.js';
 import { oldMonthFooter, sourceNote } from './old-figures.js';
 
 // Màu theo NGỮ NGHĨA cố định (palette đã validate): mua = xanh dương, mới =
@@ -101,7 +102,7 @@ export function governanceHtml(d, { source = true } = {}) {
                 <div class="kd-stat-sub">ngày thu tiền bình quân (nợ ÷ DS/ngày 12T)</div></div>
             <div class="kd-stat-tile ${(debt.overdue_pct || 0) >= 50 ? 'kd-stat-danger' : 'kd-stat-warning'}"><div class="kd-stat-label">Nợ quá hạn</div>
                 <div class="kd-stat-value">${pctTxt(debt.overdue_pct, 0)}</div>
-                <div class="kd-stat-sub">${formatVNDShort(debt.overdue)} / ${formatVNDShort(debt.balance)}</div></div>
+                <div class="kd-stat-sub">${formatVNDShort(debt.overdue)} / ${formatVNDShort(debt.owed ?? debt.balance)}</div></div>
         </div>
 
         ${(pace.channels || []).length ? `
@@ -142,7 +143,7 @@ export function governanceHtml(d, { source = true } = {}) {
                 <div class="kd-gov-row"><span>Quá hạn &gt;90 ngày</span><b style="color:var(--kd-danger);">${formatVNDShort(debt.over_90)}</b></div>
                 <div class="kd-gov-row"><span>Còn nợ nhưng đã ngừng mua</span>
                     <b style="color:var(--kd-danger);">${formatNumber(debt.no_buy_count)} khách · ${formatVNDShort(debt.no_buy_amount)}</b></div>
-                <div class="kd-text-sm kd-text-muted kd-mt-2">"Ngừng mua" = quá ${meta.dormant_days || 30} ngày không có hoá đơn — nợ của nhóm này khó đòi dần theo thời gian.</div>
+                <div class="kd-text-sm kd-text-muted kd-mt-2">"Ngừng mua" = quá ${meta.dormant_days || 30} ngày không có hoá đơn — nợ của nhóm này khó đòi dần theo thời gian.</div>${agingNote({ advance: debt.owed - debt.balance })}
             </div>
         </div>${source ? sourceNote(d.history, own) : own && `<div class="kd-old-note">${own}</div>`}
     `;

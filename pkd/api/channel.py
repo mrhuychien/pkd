@@ -2,7 +2,8 @@
 """channel — dashboard 3 kênh NPP / MT / Du lịch (blueprint Mục 8).
 
 Doanh số loại opening, so kỳ period-aligned. MT ưu tiên trailing (sell-in nhiễu PO).
-Attribution theo si.customer_group. Không margin. Hygiene flags bật/tắt bảng.
+Tiền theo si.customer_group ghi trên hoá đơn; khách nào còn mua, phân khúc, nhịp đặt, nhóm hàng, công nợ theo khách HIỆN thuộc
+kênh. Không margin. Hygiene flags bật/tắt bảng.
 hist=1 (xem _history): các tháng trước khi dùng ERPNext lấy số của hệ thống cũ — đường 12 tháng, mức độ tập trung, phân khúc
 khách, chuỗi so cùng kỳ năm trước, khách mới thật hay khách cũ mua lại. Payload thêm `history` + các khoá ghi ở từng hàm.
 """
@@ -12,7 +13,7 @@ from __future__ import annotations
 import frappe
 from frappe.utils import add_months, add_days, flt, get_first_day, get_last_day, getdate, nowdate
 
-from pkd.api._debt_gl import aging, channel_debt, debtors, gl_balances
+from pkd.api._debt_gl import aging, gl_balances, group_balances, group_debt
 from pkd.api._history import (
 	came_back,
 	growth,
@@ -26,7 +27,6 @@ from pkd.api._history import (
 )
 from pkd.api._metrics import (
 	SEGMENT_RANK,
-	active_customers,
 	customer_names,
 	customers_in_groups,
 	order_stats,
@@ -34,7 +34,7 @@ from pkd.api._metrics import (
 	segment_map,
 	sku_group_count,
 )
-from pkd.api.debt import channel_dso, top_debtors
+from pkd.api.debt import dso, top_debtors
 from pkd.api.utils import (
 	CHANNEL_LABELS,
 	_guard,
@@ -121,13 +121,13 @@ def _npp(so) -> dict:
 	roster_names = [r.name for r in roster]
 	total = len(roster_names)
 	win = int(settings.cua_so_hoat_dong or 90)
-	active = active_customers(npp, add_days(today, -win), today)
-	bought_mtd = active_customers(npp, period["start"], today)
+	stats = order_stats(roster_names, today)
+	active = sum(s["days_since"] <= win for s in stats.values())
 	coverage = {
-		"active": len(active),
-		"bought_mtd": len(bought_mtd),
+		"active": active,
+		"bought_mtd": sum(s["last"] >= period["start"] for s in stats.values()),
 		"total": total,
-		"pct": pct(len(active), total),
+		"pct": pct(active, total),
 		"days": win,
 	}
 
@@ -140,7 +140,7 @@ def _npp(so) -> dict:
 		rev_12m_cust = revenue_by_customer(npp, add_months(today, -12), today)
 
 	# Segments (count + amount MTD); "Chưa mua" = roster chưa có đơn.
-	seg_now = segment_map(npp, today, so)
+	seg_now = segment_map(roster_names, today, so, stats)
 	seg_count, seg_amount = {}, {}
 	for cust, s in seg_now.items():
 		seg_count[s] = seg_count.get(s, 0) + 1
@@ -155,7 +155,7 @@ def _npp(so) -> dict:
 	]
 
 	# Biến động segment (hôm nay vs đầu tháng).
-	seg_anchor = segment_map(npp, get_first_day(today), so)
+	seg_anchor = segment_map(roster_names, get_first_day(today), so)
 	changes = []
 	for cust, ns in seg_now.items():
 		os_ = seg_anchor.get(cust)
@@ -164,45 +164,34 @@ def _npp(so) -> dict:
 				{"customer": cust, "from": os_, "to": ns, "drop": SEGMENT_RANK[ns] - SEGMENT_RANK[os_]}
 			)
 	changes.sort(key=lambda x: (-x["drop"], x["customer"]))
-	changes = changes[:50]
 	cnames = customer_names([c["customer"] for c in changes])
 	for c in changes:
 		c["customer_name"] = cnames.get(c["customer"]) or c["customer"]
 
 	# SKU mix (khách active 90d).
 	min_sku = int(settings.sku_toi_thieu or 3)
-	sku_counts = sku_group_count(npp, 90, today)
+	sku_counts = sku_group_count(roster_names, 90, today)
 	sku_ok = sum(1 for n in sku_counts.values() if n >= min_sku)
 	thieu = [{"customer": c, "groups_bought": n} for c, n in sku_counts.items() if n < min_sku]
 	thieu.sort(key=lambda x: (x["groups_bought"], x["customer"]))
-	short = len(thieu)
-	thieu = thieu[:50]
 	tnames = customer_names([t["customer"] for t in thieu])
 	for t in thieu:
 		t["customer_name"] = tnames.get(t["customer"]) or t["customer"]
 		t["route"] = f"/khach/{t['customer']}"
 	sku_mix = {"du_nhom_pct": (round(sku_ok / len(sku_counts) * 100, 1) if sku_counts else None), "thieu": thieu,
-		"short": short, "min_groups": min_sku, "days": 90}
+		"short": len(thieu), "min_groups": min_sku, "days": 90}
 
 	# Quá nhịp tái đặt.
-	hs = flt(settings.he_so_qua_nhip) or 1.5
-	stats = order_stats(npp, today)
-	overdue = []
-	for cust, s in stats.items():
-		cyc = s["avg_cycle"]
-		if cyc and cyc > 0 and s["days_since"] > cyc * hs:
-			overdue.append(
-				{"customer": cust, "avg_cycle": round(cyc, 1), "days_since": s["days_since"], "route": f"/khach/{cust}"}
-			)
+	overdue = [{"customer": c, "avg_cycle": round(s["avg_cycle"], 1), "days_since": s["days_since"], "route": f"/khach/{c}"}
+		for c, s in stats.items() if s["late"]]
 	overdue.sort(key=lambda x: (-x["days_since"], x["customer"]))
-	overdue = overdue[:50]
 	onames = customer_names([o["customer"] for o in overdue])
 	for o in overdue:
 		o["customer_name"] = onames.get(o["customer"]) or o["customer"]
 
-	debts = channel_debt(debtors(npp), today)
+	debts = group_debt(npp, today)
 	debt_buckets = aging(debts)
-	debt = {"buckets": debt_buckets, "dso": channel_dso(debt_buckets["total"], "npp", today, so), "top": top_debtors(debts, 15)}
+	debt = {"buckets": debt_buckets, "dso": dso(debt_buckets["total"], today, so, channel="npp"), "top": top_debtors(debts, 15)}
 
 	out = {
 		"coverage": coverage,
@@ -329,11 +318,15 @@ def _mt(chain, so) -> dict:
 	trail_map = revenue_by_customer(mt, trail_start, today)
 	prev_map = revenue_by_customer(mt, add_months(today, -2 * n), add_months(today, -n))
 	yoy_map = revenue_by_customer(mt, add_months(today, -12 - n), add_months(today, -12))
-	stats = order_stats(mt, today)
 	silence = int(settings.mt_ngay_im_lang or 30)
 
-	custs = set(mtd_map) | set(trail_map) | set(stats) | {c for c, v in gl_balances(debtors(mt)).items() if v > 0}
-	balances = gl_balances(custs)   # cả chuỗi nay đã sang kênh khác mà còn hoá đơn ghi kênh MT
+	# Trong bảng: chuỗi đang dùng đã từng mua, chuỗi còn nợ (kể cả đã ngừng), chuỗi có hoá đơn ghi kênh MT trong kỳ (kể cả nay đã sang kênh khác).
+	roster = {r.name for r in customers_in_groups(mt)}
+	balances = {c: v for c, (v, _) in group_balances(mt).items()}
+	custs = set(mtd_map) | set(trail_map) | {c for c, v in balances.items() if v > 0}
+	stats = order_stats(custs | roster, today)
+	custs |= roster & set(stats)
+	balances.update(gl_balances(custs - roster - set(balances)))
 	names = customer_names(list(custs))
 	yoy = _mt_year_ago(today, n, so) if so else None
 	if yoy and yoy["ok"]:
@@ -351,7 +344,7 @@ def _mt(chain, so) -> dict:
 				"prev_3m_aligned": flt(prev_map.get(c, 0.0)),
 				"growth_pct": growth_pct(trail_map.get(c, 0.0), prev_map.get(c, 0.0)),
 				"yoy_pct": growth_pct(trail_map.get(c, 0.0), yoy_map.get(c, 0.0)),
-				"last_invoice": iso(s.get("last_order")) if s.get("last_order") else None,
+				"last_invoice": iso(s["last"]) if s else None,
 				"days_silent": s.get("days_since"),
 				"outstanding": balances.get(c, 0.0),
 				"route": f"/khach/{c}",
@@ -434,43 +427,32 @@ def _tourism(so) -> dict:
 	# By territory (trailing 12 tháng).
 	by_territory, territory_clean = _tourism_territory(dl, today)
 
-	stats = order_stats(dl, today)  # first_order/last_order/orders/avg_cycle/days_since
+	stats = order_stats([r.name for r in customers_in_groups(dl)], today)
 	known = so.spans() if so else {}  # khách từng mua ở hệ thống cũ
 
 	# Khách mới: đơn ĐẦU rơi vào kỳ MTD.
-	first_mtd = []
-	for c, s in stats.items():
-		if s["first_order"] and period["start"] <= s["first_order"] <= today:
-			first_mtd.append(c)
+	first_mtd = [c for c, s in stats.items() if s["first"] >= period["start"]]
 	lost = int(settings.ngay_mat or 90)
-	back = [c for c, s in stats.items() if s["first_buy"] and s["first_buy"] >= period["start"] and came_back(known.get(c), s["first_buy"], lost)]
-	nnames = customer_names({*first_mtd, *back})
+	back = [c for c in first_mtd if came_back(known.get(c), stats[c]["first"], lost)]
+	nnames = customer_names(first_mtd)
 
 	def listed(custs):
 		return {
 			"count": len(custs),
-			"list": [{"customer": c, "customer_name": nnames.get(c) or c, "route": f"/khach/{c}"} for c in custs],
+			"list": sorted(({"customer": c, "customer_name": nnames.get(c) or c, "route": f"/khach/{c}"} for c in custs),
+				key=lambda x: (x["customer_name"], x["customer"])),
 		}
 
 	new_customers = listed([c for c in first_mtd if c not in known])
 
 	# Tỷ lệ đơn thứ 2: trong số khách có đơn đầu ≤180 ngày, bao nhiêu % đã có ≥2 đơn.
-	recent_first = [s for c, s in stats.items() if s["first_order"] and (today - s["first_order"]).days <= 180 and c not in known]
-	if recent_first:
-		second = sum(1 for s in recent_first if s["orders"] >= 2)
-		second_order_rate = round(second / len(recent_first) * 100, 1)
-	else:
-		second_order_rate = None
+	recent_first = [s for c, s in stats.items() if (today - s["first"]).days <= 180 and c not in known]
+	second_order_rate = round(sum(s["times"] >= 2 for s in recent_first) / len(recent_first) * 100, 1) if recent_first else None
 
 	# Khách quen im ắng: ≥3 đơn & quá nhịp.
-	hs = flt(settings.he_so_qua_nhip) or 1.5
-	quiet = []
-	for c, s in stats.items():
-		cyc = s["avg_cycle"]
-		if s["orders"] >= 3 and cyc and cyc > 0 and s["days_since"] > cyc * hs:
-			quiet.append({"customer": c, "avg_cycle": round(cyc, 1), "days_since": s["days_since"], "route": f"/khach/{c}"})
+	quiet = [{"customer": c, "avg_cycle": round(s["avg_cycle"], 1), "days_since": s["days_since"], "route": f"/khach/{c}"}
+		for c, s in stats.items() if s["times"] >= 3 and s["late"]]
 	quiet.sort(key=lambda x: (-x["days_since"], x["customer"]))
-	quiet = quiet[:50]
 	qnames = customer_names([q["customer"] for q in quiet])
 	for q in quiet:
 		q["customer_name"] = qnames.get(q["customer"]) or q["customer"]

@@ -172,7 +172,7 @@ const KIEM = {
             bo(...cauSo(g, 'ql-ov'), u?.count && `Doanh số gồm cả ${u.count} khách của hệ thống cũ chưa nối với khách trên ERPNext: ${tien(u.revenue)}, không có ở “Danh sách ${DON_VI[k]}”.`).join(' ')]);
         T.same(`${nhan}: sản lượng, khách hoạt động, DSO`, [await oSo(p, 'Sản lượng'), (await oSo(p, `${DON_VI[k]} hoạt động`))[1], (await oSo(p, 'Tổng công nợ'))[1], /DSO: .*$/.exec(await chu(p, '#kd-ql-risk'))?.[0]],
             [bo(`${so(t.qty)} thùng`, `${so(t.orders)} đơn · TB/đơn ${tien(t.aov)}`, h.partial && 'Chỉ tính hoá đơn trên ERPNext'),
-            `😴 ${t.dormant} ngủ đông · 🆕 ${t.new} mới${t.back ? ` · 🔁 ${t.back} quay lại` : ''}`, `DSO ${dso(t.dso)} · theo sổ cái`, `DSO: ${dso(d.risk.dso)}`]);
+            `😴 ${t.dormant} ngủ đông · 🆕 ${t.new} mới${t.back ? ` · 🔁 ${t.back} quay lại` : ''}`, `DSO ${dso(t.dso)} (12 tháng) · theo sổ cái`, `DSO: ${dso(d.risk.dso)}`]);
         await xuHuong(p, 'kd-ql-trend', d.monthly, h, nhan, ` Doanh số ở đây tính theo khách đang thuộc kênh; màn Kênh ${{ npp: 'NPP', mt: 'MT', dulich: 'Du lịch' }[k]} tính theo kênh lúc bán, nên hai tổng có thể lệch nhau.`);
         T.check(`${nhan}: câu nguồn số chỉ ở biểu đồ xu hướng`, (await chu(p, '#kd-view')).split('🕰').length === 2, await chuCua(p.locator('#kd-view .kd-old-note')));
         T.same(`${nhan}: danh sách khách, nhãn Quay lại, lần mua ở hệ thống cũ`, chiCot(await dongBang(p.locator('#kd-ql-table')), [DON_VI[k], 'Doanh số', 'Chu kỳ']), d.customers.slice().sort((a, b) => b.revenue - a.revenue)
@@ -239,11 +239,11 @@ const KIEM = {
     },
     async 'ql-alert'(p, d, h, { k }, nhan) {
         const dv = DON_VI[k], n = d.rows.length, cau = h.stopped ? [`Chưa gồm ${h.stopped} ${dv} ngừng mua từ trước khi dùng ERPNext: xem ở Tổng quan, “Danh sách ${dv}”.`] : [], B = '#kd-ac-body';
-        ca('ql-alert: có khách nghỉ từ hệ thống cũ', h.stopped && n); ca('ql-alert: không có khách nghỉ từ hệ thống cũ', !h.stopped); ca('ql-alert: không còn ai cần xử lý', !n);
+        ca('ql-alert: có khách nghỉ từ hệ thống cũ', h.stopped && n); ca('ql-alert: không có khách nghỉ từ hệ thống cũ', !h.stopped); ca('ql-alert: không còn ai cần xử lý', !n); ca('ql-alert: khách đã ngừng còn nợ', d.rows.some((r) => r.closed));
         T.same(`${nhan}: số khách cần xử lý, câu khách nghỉ từ hệ thống cũ, link sang danh sách`, [(await oSo(p, `${dv} cần xử lý`))[0], await chuCua(p.locator(`${B} .kd-old-note`)), await p.locator(`${B} .kd-old-note a`).evaluateAll((l) => l.map((a) => a.getAttribute('href')))],
             [n ? String(n) : undefined, cau, cau.map(() => `#/ql-ov?k=${k}`)]);
         if (n) T.same(`${nhan}: từng khách`, chiCot(await dongBang(p.locator(B)), [dv, 'Phân khúc', 'Giá trị rủi ro', 'Hành động', '$']), d.rows.map((r) => [
-            sq(r.customer_name) + (r.overdue > 0 ? ` (nợ quá hạn ${tien(r.overdue)})` : ''), r.segment, tien(r.risk_value), r.action, `#/ql-khach?k=${k}&c=${E(r.customer)}`]));
+            sq(r.customer_name) + (r.overdue > 0 ? ` (nợ quá hạn ${tien(r.overdue)})` : ''), r.closed ? 'đã ngừng' : r.segment, tien(r.risk_value), r.action, `#/ql-khach?k=${k}&c=${E(r.customer)}`]));
         else T.same(`${nhan}: bảng trống`, sq((await chuCua(p.locator(`${B} > .kd-empty`)))[0]), sq(`✅ Không có ${dv} cần xử lý ${cau[0] || 'Kênh đang khỏe.'}`));
     },
     async 'ql-ds'(p, d, h, { k }, nhan) {
@@ -351,7 +351,7 @@ const RIENG = {
     async 'ql-ov'(w) {
         const p = await w.mo('#/ql-ov?k=npp', sua('overview', (d) => { d.history.gap = ['2026-11', '2026-12']; Object.assign(d.growth, { prev: null, ly: null }); d.totals.dso = d.risk.dso = null; }));
         T.same('ql-ov thiếu tháng trong kỳ: không phần trăm nào, nói thiếu tháng nào, DSO trống', [(await oSo(p, 'Doanh số (')).slice(1), await chuCua(p.locator('#kd-ql-kpis > .kd-old-note')), (await oSo(p, 'Tổng công nợ'))[1], (await chu(p, '#kd-ql-risk')).slice(-6)],
-            [['— vs kỳ trước', '— vs năm trước'], ['Kỳ này thiếu số T11–T12/2026 nên thấp hơn thực tế, chưa so được với kỳ trước và năm trước.'], 'DSO — · theo sổ cái', 'DSO: —']);
+            [['— vs kỳ trước', '— vs năm trước'], ['Kỳ này thiếu số T11–T12/2026 nên thấp hơn thực tế, chưa so được với kỳ trước và năm trước.'], 'DSO — (12 tháng) · theo sổ cái', 'DSO: —']);
         await p.fill('#kd-ql-search', 'nghiệm c');
         T.same('ql-ov: ô tìm vẫn lọc danh sách', chiCot(await dongBang(p.locator('#kd-ql-table')), ['NPP', 'Chu kỳ']), [[`${C} ${C}`, 'mua T4/2026 (hệ thống cũ)']]);
         await T.bam(p, '.kd-ql-view');

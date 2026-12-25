@@ -88,7 +88,7 @@ def overview_(w):
 		c("các khoá khác giữ nguyên", all(base["total"][k] == d["total"][k] for k in ("today", "mtd", "returns_mtd", "net_mtd",
 			"run_rate", "target", "invoices", "buyers", "growth_pct")) and base["mix_item_group"] == d["mix_item_group"]
 			and d["history"] == {"cutover": CUT, "label": "T4/2026"} and "ly_month" not in base["total"] and "history" not in base)
-	# Công nợ: cùng cách tính DSO, theo kênh cấu hình (không gồm Khác); nợ theo kênh HIỆN TẠI của khách, doanh số theo hoá đơn.
+	# Công nợ: cùng cách tính DSO, theo kênh cấu hình (không gồm Khác); nợ và doanh số đều theo kênh HIỆN TẠI của khách.
 	four = CH[:4]
 	groups = {k: [g for g, x in S.KENH_NHOM.items() if x == k] for k in four}
 	for day in ("2026-12-24", "2027-06-15"):
@@ -103,8 +103,9 @@ def overview_(w):
 					gs = tuple(g for k in keys for g in groups[k])
 					owed = float(frappe.db.sql("SELECT IFNULL(SUM(si.outstanding_amount), 0) FROM `tabSales Invoice` si "
 						"JOIN `tabCustomer` c ON c.name = si.customer WHERE si.docstatus = 1 AND c.customer_group IN %(g)s", {"g": gs})[0][0])
-					by = K.expect(w, a, t, by="channel")
-					rev = sum(float(by.get(k, K.ZERO)["net"]) for k in keys)
+					old = K.expect(w, a, t, by="channel", mode="current", live=False)
+					rev = float(sum(old.get(k, K.ZERO)["net"] for k in keys)) + sum(x["amount"] for x in w.live if a <= x["date"] <= t
+						and w.customer_group[x["customer"]] in gs)
 					if not near(got, owed / rev * days, 0.051):
 						bad.append((ch, keys, got))
 			c(f"{day}: DSO công nợ theo kênh", not bad and d["history"]["cutover"] == CUT, bad)
@@ -213,16 +214,12 @@ def want_governance(w, day, ch) -> dict:
 	for k, ms in sold.items():
 		spans[k] = (D.fromisoformat(min(ms) + "-01"), month_end(max(ms) + "-01"))
 	inv = [x for x in w.live if x["date"] <= t and x["customer"] in roster]
-	first, last, own_first = {}, {}, {}
+	first, last = {}, {}         # hoá đơn BÁN đầu, cuối: trả hàng không phải mua
 	for x in inv:
 		k = x["customer"]
-		first[k], last[k] = min(first.get(k, x["date"]), x["date"]), max(last.get(k, x["date"]), x["date"])
-	own_first.update({k: d for k, d in first.items() if d > w90})
-	bought = {}                  # hoá đơn BÁN đầu tiên: trả hàng cũ không phải mua lại
-	for x in inv:
 		if not x["is_return"]:
-			bought[x["customer"]] = min(bought.get(x["customer"], x["date"]), x["date"])
-	back = {k for k, d in bought.items() if d > w90 and k in spans and (d - spans[k][1]).days > 90}   # nghỉ quá 90 ngày rồi mua lại
+			first[k], last[k] = min(first.get(k, x["date"]), x["date"]), max(last.get(k, x["date"]), x["date"])
+	back = {k for k, d in first.items() if d > w90 and k in spans and (d - spans[k][1]).days > 90}   # nghỉ quá 90 ngày rồi mua lại
 	for k, (a, b) in spans.items():
 		first[k], last[k] = min(first.get(k, a), a), max(last.get(k, b), b)
 	flow, rev12 = [], {}
@@ -239,6 +236,7 @@ def want_governance(w, day, ch) -> dict:
 			"new": sum(1 for k, d in first.items() if ym(d) == m),
 			"lost": sum(1 for k, d in last.items() if ym(d) == m and (t - d).days > 90)})
 	c90, p90 = {}, {}
+	buy90, was90 = ({x["customer"] for x in inv if not x["is_return"] and a < x["date"] <= b} for a, b in ((w90, t), (w180, w90)))
 	for x in inv:
 		if x["date"] > w90:
 			c90[x["customer"]] = c90.get(x["customer"], 0) + x["amount"]
@@ -251,11 +249,11 @@ def want_governance(w, day, ch) -> dict:
 		s, n80 = s + v, n80 + 1
 		if s >= sum(pos) * 0.8:
 			break
-	return {"flow": flow, "health": {"active_90": len(c90), "new_90": sum(1 for d in first.values() if d > w90),
+	return {"flow": flow, "health": {"active_90": len(buy90), "new_90": sum(1 for d in first.values() if d > w90),
 			"lost_90": sum(1 for d in last.values() if t - 180 * DAY < d <= w90),
 			"back_90": len(back), "rev90": sum(c90.values()),
 			"prev90": None if partial else sum(p90.values()),
-			"retention_pct": None if partial else pc(sum(1 for k in p90 if k in c90), len(p90))},
+			"retention_pct": None if partial else pc(len(was90 & buy90), len(was90))},
 		"new": {k for k, d in first.items() if d > w90}, "back": back,
 		"cc": {"top5_pct": pc(sum(pos[:5]), sum(pos)), "top10_pct": pc(sum(pos[:10]), sum(pos)), "n_for_80": n80, "buyers_12m": len(pos)},
 		"rev12": sum(rev12.values()), "days": (t - D.fromisoformat(axis[0] + "-01")).days + 1, "roster": roster, "partial": partial,
@@ -284,7 +282,7 @@ def governance_(w):
 				if any(not ok_pct(d["concentration"][k], v) for k, v in e["cc"].items()):
 					bad.append(("tập trung", d["concentration"], e["cc"]))
 				balance = sum(9_000_000 + 1_000_000 * i for i, k in enumerate(sorted(w.customer_group)) if k in e["roster"])
-				if not near(d["debt"]["dso"], balance / e["rev12"] * e["days"], 0.51):
+				if not near(d["debt"]["dso"], balance / e["rev12"] * e["days"], 0.051):
 					bad.append(("dso", d["debt"]["dso"], balance / e["rev12"] * e["days"]))
 				if d["history"] != {"cutover": CUT, "label": "T4/2026", "gap": [], "partial_90": e["partial"], "unlinked": e["unlinked"]}:
 					bad.append(("history", d["history"], e["unlinked"]))
@@ -311,6 +309,17 @@ def governance_(w):
 			d, e = governance.get_governance(None, 1)["health"], want_governance(w, "2026-12-24", None)["health"]
 			c(f"khách cũ trên ERPNext {'trả hàng rồi mua: là mua lại' if n else 'chỉ trả hàng: chưa phải mua lại'}", d["back_90"] == e["back_90"] == n
 				and d["new_90"] == e["new_90"], (d, e))
+	who = "Showroom thử 02"
+	assert who not in w.keys["customers"].values()
+	K.quit_live(w, who, "2026-04-30")                       # chưa mua ở đâu bao giờ
+	alone = {"day": "2026-12-10", "customer": who, "amount": -3_000_000}
+	for bills, n in ([alone], 0), ([alone, {**alone, "day": "2026-12-20", "amount": 9_000_000}], 1):
+		with K.on("2026-12-24"):
+			was = governance.get_governance(None, 1)["health"]
+		with K.billed(w, *bills), K.on("2026-12-24"):
+			d, e = governance.get_governance(None, 1)["health"], want_governance(w, "2026-12-24", None)["health"]
+			c(f"khách chưa mua ở đâu {'trả hàng rồi mua: là khách mới' if n else 'chỉ có phiếu trả hàng: không phải khách mới, không phải khách đang mua'}",
+				all(d[k] == e[k] == was[k] + n for k in ("new_90", "active_90")), (was, d, e))
 	with K.on("2026-12-24"):
 		b, d = governance.get_governance(), governance.get_governance(None, 1)
 		may = {x["key"]: x["new"] for x in b["flow"]}["2026-05"], {x["key"]: x["new"] for x in d["flow"]}["2026-05"]

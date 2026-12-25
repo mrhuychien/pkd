@@ -57,6 +57,8 @@ export async function render({ container, query }) {
         if (pick.isConnected) showError(document.getElementById('kd-d-body'), err);
         return;
     }
+    // Khách đã ngừng không có trong danh sách, mở từ màn Công nợ: vẫn phải có trong ô chọn, không thì đổi kỳ là mất màn.
+    if (sel && !(_list || []).some((r) => r.customer === sel)) pick.add(new Option(sel, sel));
     pick.value = sel;
     period.value = String(_months);
     pick.addEventListener('change', () => { syncHash(pick.value); loadDetail(pick.value); });
@@ -82,6 +84,8 @@ async function loadDetail(customer) {
         const d = await api.mgr.customerDetail(_k, customer, _months);
         if (!fresh()) return;
         charts.destroy();
+        const pick = document.getElementById('kd-d-pick');
+        if (d.profile.closed && pick.value === customer) pick.selectedOptions[0].text = `${d.profile.customer_name} · đã ngừng`;
         renderAll(d);
         _out = outletLimits(d);
         if (_k === 'mt') loadChainOutlets(customer);   // MT: chi tiết từng siêu thị của chuỗi
@@ -267,7 +271,8 @@ function renderAll(d) {
                 </div>
                 <div class="kd-flex" style="gap:6px;">
                     <span class="kd-badge kd-badge-${RANK_BADGE[p.rank] || 'muted'}">Hạng ${p.rank || '—'}</span>
-                    <span class="kd-badge kd-badge-${SEG_BADGE[p.segment] || 'muted'}">${escapeHtml(p.segment)}</span>
+                    <span class="kd-badge kd-badge-${SEG_BADGE[p.segment] || 'muted'}">${escapeHtml(p.segment)}</span>${p.closed ? `
+                    <span class="kd-badge kd-badge-muted">Đã ngừng</span>` : ''}
                 </div>
             </div>
             <div class="kd-flex kd-flex-wrap kd-text-sm kd-mt-2" style="gap:14px;color:var(--kd-text-muted);">
@@ -311,7 +316,7 @@ function renderAll(d) {
         <h3 class="kd-font-bold kd-mt-3">Tài chính</h3>
         <div class="kd-kpi-grid">
             <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng công nợ</div><div class="kd-kpi-value ${f.debt > 0 ? 'danger' : ''}">${formatVNDShort(f.debt || 0)}</div>
-                <div class="kd-kpi-sub">${some(-f.debt) ? 'Khách đang trả trước' : `DSO ${h ? dsoText(f.dso, h) : `~${f.dso == null ? '—' : Math.round(f.dso)} ngày`}`} · theo sổ cái</div></div>
+                <div class="kd-kpi-sub">${some(-f.debt) ? 'Khách đang trả trước' : `DSO ${dsoText(f.dso)}`} · theo sổ cái</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Nợ quá hạn</div><div class="kd-kpi-value ${f.overdue > 0 ? 'danger' : ''}">${formatVNDShort(f.overdue || 0)}</div>
                 <div class="kd-kpi-sub">>90 ngày: ${formatVNDShort((f.buckets || {}).over_90 || 0)}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Hạn mức tín dụng</div>
