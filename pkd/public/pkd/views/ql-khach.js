@@ -188,12 +188,10 @@ function renderOutlets(host, customer, d) {
     // Ma trận siêu thị × tháng (tái dùng sales-matrix, hàng không phải link).
     document.getElementById('kd-ot-matrix').innerHTML = salesMatrixHtml({
         meta: { noun: 'Siêu thị' },
-        fiscal_year: `${d.months} tháng gần nhất`,
-        fy_start: null,
         months: d.month_list || [],
         rows: outlets.map((o) => ({ customer: o.outlet, customer_name: o.title, monthly: o.monthly || {}, total: o.revenue })),
         totals: { monthly: t.monthly || {}, grand_total: t.revenue || 0 },
-    }, { showKpis: false, title: 'Doanh số từng siêu thị theo tháng', showMeta: true, detailHref: null });
+    }, { showKpis: false, title: 'Doanh số từng siêu thị theo tháng', showMeta: true, detailHref: null, period: `${d.months} tháng gần nhất` });
 
     // .kd-ot-drill đã bind trong onDraw của paged() (re-bind mỗi lần chuyển trang).
     document.getElementById('kd-ot-noaddr')?.addEventListener('click', () => drillOutlet(customer, d.no_addr?.outlet || '(không ghi địa chỉ)'));
@@ -280,7 +278,7 @@ function renderAll(d) {
                 <span>🛒 ${p.orders_all} đơn ${h ? 'trên ERPNext' : '(toàn thời gian)'}</span>
                 <span>🕒 ${p.last_old ? `Mua gần nhất ${escapeHtml(p.last_old)}, ở hệ thống cũ` : `Đặt gần nhất: ${p.last_order ? formatDate(p.last_order) : '—'}${p.days_since != null ? ` (${formatNumber(p.days_since)} ngày trước)` : ''}`}</span>
                 <span>🔁 Chu kỳ TB: ${p.avg_cycle ? daysText(p.avg_cycle) : '—'}</span>
-                <span>📅 Dự kiến đặt tới: ${p.next_expected ? formatDate(p.next_expected) : '—'}${p.overdue_reorder ? ' ⏰ đã trễ nhịp' : ''}</span>
+                <span>📅 Dự kiến đặt tới: ${p.next_expected ? formatDate(p.next_expected) : '—'}${p.overdue_reorder ? ' ⏰ quá nhịp' : ''}</span>
             </div>
         </div>
 
@@ -367,9 +365,9 @@ function renderAll(d) {
                 <div class="kd-chart-wrap"><canvas id="kd-d-group"></canvas></div></div>
             <div class="kd-card">
                 <h3 class="kd-font-bold">Độ phủ danh mục</h3>
-                <div class="kd-kpi-value kd-mt-2">${percent(g.coverage_pct || 0, 0)} <span style="font-size:.85rem;font-weight:600;color:var(--kd-text-muted);">(${g.bought || 0}/${g.total_groups || 0} nhóm)</span></div>
+                <div class="kd-kpi-value kd-mt-2">${percent(g.total_groups ? g.coverage_pct : null, 0)} <span style="font-size:.85rem;font-weight:600;color:var(--kd-text-muted);">(${g.bought || 0}/${g.total_groups || 0} nhóm)</span></div>
                 <p class="kd-text-sm kd-text-muted kd-mt-2">Nhóm hàng đã mua trong ${monthsLbl}, trên số nhóm hàng kênh bán 12 tháng qua${g.stopped?.length ? `. Không tính nhóm kênh đã ngừng bán: ${g.stopped.map(escapeHtml).join(', ')}` : ''}.</p>
-                <p class="kd-text-sm kd-text-muted kd-mt-3">${g.not_bought && g.not_bought.length ? 'Nhóm hàng CHƯA nhập (cơ hội bán thêm):' : '🎉 Đã nhập đủ các nhóm hàng đang bán.'}</p>
+                <p class="kd-text-sm kd-text-muted kd-mt-3">${g.not_bought && g.not_bought.length ? 'Nhóm hàng CHƯA nhập (cơ hội bán thêm):' : g.total_groups ? '🎉 Đã nhập đủ các nhóm hàng đang bán.' : '12 tháng qua kênh chưa bán nhóm hàng nào.'}</p>
                 <div class="kd-flex kd-flex-wrap kd-mt-2" style="gap:6px;">
                     ${(g.not_bought || []).map((x) => `<span class="kd-badge kd-badge-warning">${escapeHtml(x)}</span>`).join('')}
                 </div>
@@ -389,7 +387,7 @@ function renderAll(d) {
                     <td data-label="Đang bán ở" class="kd-text-end">${r.buyers}/${r.total_npp} ${escapeHtml(noun)}</td>
                     <td data-label="DS kênh" class="kd-text-end">${formatCurrency(r.channel_revenue)}</td>
                 </tr>`).join('')}</tbody></table></div>${since && `<p class="kd-text-sm kd-text-muted kd-mt-2">Bảng này chỉ tính hoá đơn ${since}.</p>`}`
-                : `<p class="kd-text-muted kd-mt-2">${since ? `${escapeHtml(noun)} đã nhập mọi mã hàng kênh có hoá đơn ${since}.` : `🎉 ${escapeHtml(noun)} đã nhập mọi mã hàng kênh đang bán.`}</p>`}
+                : `<p class="kd-text-muted kd-mt-2">${!g.total_groups ? '12 tháng qua kênh chưa bán mã nào.' : since ? `${escapeHtml(noun)} đã nhập mọi mã hàng kênh có hoá đơn ${since}.` : `🎉 ${escapeHtml(noun)} đã nhập mọi mã hàng kênh đang bán.`}</p>`}
         </div>
 
         <!-- Sản phẩm -->

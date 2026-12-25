@@ -151,6 +151,24 @@ def boxes_(w):
 		c("Siêu thị của chuỗi MT", got == [(OLD_STYLE, 50, 1)], got)
 
 
+def plan_(w):
+	print("\n── Câu đọc hàng bán đi từ hoá đơn của khách, không từ danh mục mặt hàng ──")
+	x, real, first = of(w, "npp")[0], frappe.db.sql, []
+
+	def sql(query, *a, **k):
+		if "JOIN `tabItem` i" in str(query):
+			first.append(real("EXPLAIN " + query, *a)[0][2])
+		return real(query, *a, **k)
+
+	with K.on(TODAY):
+		frappe.db.sql = sql
+		try:
+			manager.products("npp", 12), manager.overview("npp", 12), manager.customer_detail("npp", x, 12), manager.slow_skus("npp")
+		finally:
+			del frappe.db.sql
+	c("bảng đọc đầu tiên là hoá đơn ở mọi câu", len(first) >= 8 and set(first) == {"si"}, first)
+
+
 # ═══ Trả hàng ════════════════════════════════════════════════════════════════
 def returns_(w):
 	print("\n── Trả hàng không phải một đơn, không phải đã mua ──")
@@ -266,6 +284,10 @@ def suggest_(w):
 				if got != one:
 					bad.append((day, got, one))
 	c("mua đều 30 tr một tháng: ngày nào cũng gợi ý 33 tr; khách mới chia cho số tháng đã mua, chưa có tháng trọn nào thì không gợi ý", not bad, bad)
+	frappe.db.sql("UPDATE `tabCustomer` SET custom_monthly_target = IF(name = %s, 120000000, 0)", steady)
+	with K.billed(w, *bills), K.on(TODAY):
+		t = manager.targets("npp")["totals"]
+	c("chỉ một khách có mục tiêu 120 tr, bán 30 tr; khách kia bán 40 tr: kênh đạt 25%, không phải 58%", [t[k] for k in ("target", "revenue", "attainment_pct")] == [120 * TR, 70 * TR, 25], t)
 
 
 # ═══ Hai kỳ liền nhau của chuỗi MT ═══════════════════════════════════════════
@@ -273,6 +295,11 @@ def mt_(w):
 	print("\n── Chuỗi MT: hai kỳ ba tháng không chung ngày nào ──")
 	blank(w)
 	x = of(w, "mt")[0]
+	with K.on(TODAY):
+		none = channel.get_mt_dashboard()["hygiene"]
+	with K.billed(w, bill("2026-12-05", x, 100)), K.on(TODAY):
+		bare = channel.get_mt_dashboard()["hygiene"]
+	c("chưa có hoá đơn nào thì không chê thiếu địa chỉ giao; có hoá đơn không ghi địa chỉ thì có", (none, bare) == ({"addr_pct": None, "addr_ok": True}, {"addr_pct": 0, "addr_ok": False}), (none, bare))
 	bad = []
 	for day, today, want in (("2026-09-24", TODAY, (0, 100)), ("2026-09-25", TODAY, (100, 0)), ("2026-11-28", "2027-02-28", (0, 100)),
 			("2026-11-29", "2027-02-28", (100, 0)), ("2026-08-30", "2026-11-30", (0, 100)), ("2026-08-31", "2026-11-30", (100, 0))):
@@ -347,7 +374,7 @@ def params_(w):
 		c(f"{len(ignored)} lời gọi có số viết bằng chữ: vẫn trả lời, không vỡ 500", not bad, bad)
 
 
-GROUPS = {"target": target_, "compare": compare_, "rank": rank_, "risk": risk_, "boxes": boxes_, "returns": returns_, "future": future_,
+GROUPS = {"target": target_, "compare": compare_, "rank": rank_, "risk": risk_, "boxes": boxes_, "plan": plan_, "returns": returns_, "future": future_,
 	"suggest": suggest_, "mt": mt_, "mix": mix_, "params": params_}
 
 

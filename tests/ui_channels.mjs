@@ -86,7 +86,7 @@ async function xuHuong(p, id, rows, h, nhan, them = '') {
 /** Bảng doanh số từng khách theo tháng: ql-ds, và ql-ov (nguonSo = false: màn đã có câu nguồn số ở biểu đồ, không nhắc lại). */
 const demKhach = (d, k) => { const cu = d.rows.filter((r) => r.old_only).length; return `${d.rows.length - cu} ${DON_VI[k]}${cu ? ` + ${cu} của hệ thống cũ` : ''}`; };
 async function bangThang(khung, d, k, nhan, nguonSo = true) {
-    const dangChay = d.fiscal_year === d.fiscal_years[0], tong = dangChay ? 'Tổng YTD' : 'Cả năm', c = d.compare, cot = c && `Tăng trưởng (${c.label})`, h = d.history;
+    const dangChay = d.fiscal_year === d.fiscal_years[0], tong = dangChay ? 'Từ đầu năm' : 'Cả năm', c = d.compare, cot = c && `Tăng trưởng (${c.label})`, h = d.history;
     const hut = h.gap?.cur || [], thieu = hut.length || h.gap?.prev?.length;
     const chuaRo = (r) => r.old_only && !r.total && d.months.at(-1).key > h.cutover;   // năm đã sang ERPNext: khách cũ chưa nối thì chưa biết, không phải 0
     if (thu('ql-ds')) {   // ql-ov cũng vẽ bảng này nhưng chỉ có năm đang chạy
@@ -98,7 +98,7 @@ async function bangThang(khung, d, k, nhan, nguonSo = true) {
     T.same(`${nhan}: từng khách từng tháng, tổng, tăng trưởng; khách cũ có nhãn, không link`, await dongBang(khung), d.rows.map((r, i) => ({
         [DON_VI[k]]: `${i + 1}. ${r.customer_name}${r.old_only ? ' hệ thống cũ' : ''}`, ...Object.fromEntries(d.months.map((m) => [m.label, r.monthly[m.key] ? tien(r.monthly[m.key]) : '—'])),
         ...cuoi(r, r.total), $: r.old_only ? '' : `#/ql-khach?k=${k}&c=${E(r.customer)}` })));
-    if (!nguonSo) T.same(`${nhan}: dòng dưới tên bảng`, await chuCua(khung.locator('.kd-card > div.kd-text-muted')), [`Năm tài chính ${d.fiscal_year} · từ ${ngay(d.fy_start)} đến nay · Tổng YTD ${tien(d.totals.grand_total)} · ${demKhach(d, k)}`]);
+    if (!nguonSo) T.same(`${nhan}: dòng dưới tên bảng`, await chuCua(khung.locator('.kd-card > div.kd-text-muted')), [`Năm tài chính ${d.fiscal_year} · từ ${ngay(d.fy_start)} đến nay · Tổng ${tien(d.totals.grand_total)} · ${demKhach(d, k)}`]);
     T.same(`${nhan}: đủ tên cột`, await thieuCot(khung, ...d.months.map((m) => m.label), tong, cot), []);
     T.same(`${nhan}: dòng tổng`, await dongBang(khung, 'tfoot'), [{ '': 'Tổng cộng (toàn bộ)',
         ...Object.fromEntries(d.months.map((m) => [m.label, !d.totals.monthly[m.key] && hut.includes(m.key) ? '—' : tien(d.totals.monthly[m.key])])), ...cuoi(d.totals, d.totals.grand_total), $: '' }]);
@@ -131,10 +131,10 @@ const KIEM = {
             await chuCua(khoi(p, `Mua chưa đủ ${du} trong 90 ngày`).locator('.kd-old-note'))], [erp, erp, erp]);
     },
     async mt(p, d, h, q, nhan) {
-        const y = d.yoy, g = d.gone, u = g?.unlinked || { count: 0 }, n = (g?.count || 0) + u.count, cot = y ? `So năm trước (${y.label})` : 'So năm trước', bangC = khoi(p, 'Chuỗi siêu thị'), the = khoi(p, 'tới nay chưa');
+        const y = d.yoy, g = d.gone, u = g?.unlinked || { count: 0 }, n = (g?.count || 0) + u.count, cot = y ? `So năm trước (${y.label})` : `So ${d.trailing_months} tháng này năm trước`, bangC = khoi(p, 'Chuỗi siêu thị'), the = khoi(p, 'tới nay chưa');
         const erp = y && y.start.slice(0, 7) <= h.cutover, truoc = d.chains.some((r) => r.growth_pct != null);
         ca('mt: so được cả với kỳ trước', y?.ok && truoc && !erp); ca('mt: 3 tháng gần nhất chạm hệ thống cũ', erp); ca('mt: chuỗi chưa mua lại', g?.count); ca('mt: chuỗi cũ chưa nối', u.count); ca('mt: mọi chuỗi chưa mua lại đều đã nối', g?.count && !u.count); ca('mt: năm trước đã ở ERPNext', !y);
-        T.same(`${nhan}: bảng chuỗi`, chiCot(await dongBang(bangC), ['3 tháng gần nhất', 'So kỳ trước', cot]), d.chains.map((r) => [tien(r.trailing_3m), phan(r.growth_pct, 1, ' '), y ? oTang(r.yoy) : phan(r.yoy_pct, 1, ' ')]));
+        T.same(`${nhan}: bảng chuỗi`, chiCot(await dongBang(bangC), ['3 tháng gần nhất', `So ${d.trailing_months} tháng liền trước`, cot]), d.chains.map((r) => [tien(r.trailing_3m), phan(r.growth_pct, 1, ' '), y ? oTang(r.yoy) : phan(r.yoy_pct, 1, ' ')]));
         T.same(`${nhan}: câu dưới bảng chuỗi`, await chuCua(bangC.locator('.kd-old-note')), y ? [bo(
             y.ok ? `“So năm trước” chỉ so các tháng đã trọn: ${y.label} với ${y.prev_label}; dưới phần trăm là hai số đó.` : `Chưa so được với năm trước: ${y.label} hoặc ${y.prev_label} có tháng chưa đủ số.`,
             erp ? `Cột 3 tháng gần nhất chỉ tính hoá đơn trên ERPNext, sau ${h.label}, nên chưa so được với kỳ trước.` : !truoc && 'Chưa so được với kỳ trước: 3 tháng trước đó chưa có đủ hoá đơn trên ERPNext.').join(' ')] : []);
@@ -148,6 +148,9 @@ const KIEM = {
     async dulich(p, d, h, q, nhan) {
         await haiDuong(p, 'kd-dl-12m', d.series_12m, nhan);
         const b = d.returning_customers, the = khoi(p, 'Khách cũ mua lại trong tháng');
+        T.same(`${nhan}: đếm lần mua, không đếm đơn`, [await oSo(p, 'Tỷ lệ mua lần thứ 2'), await oSo(p, 'Khách quen im ắng'), await khoi(p, 'Khách quen im ắng').locator('.kd-text-muted').first().innerText()],
+            [d.second_order_rate == null ? ['—', 'Chưa có khách mới nào trong 180 ngày qua'] : [phanTram(d.second_order_rate, 0), 'trong số khách mua lần đầu 180 ngày qua'], [so(d.quiet_regulars.length), 'Đã mua từ 3 lần, nay quá nhịp mua'],
+                'Mấy hoá đơn cùng một ngày tính là một lần mua.']);
         ca('dulich: khách cũ mua lại', b.count); ca('dulich: bảng khu vực', d.territory_clean && h.territory_partial);
         T.same(`${nhan}: khách cũ mua lại, khu vực, nguồn số`, [b.count ? [await chuCua(the.locator('h3')), await dongBang(the)] : await the.count(), await chuCua(p.locator('#kd-view .kd-old-note'))],
             [b.count ? [[`Khách cũ mua lại trong tháng (${b.count})`], b.list.map((r) => ({ Khách: r.customer_name, $: `#/khach/${E(r.customer)}` }))] : 0, bo(d.territory_clean && h.territory_partial && 'Chỉ gồm hoá đơn trên ERPNext: hệ thống cũ không ghi khu vực.',
@@ -176,11 +179,11 @@ const KIEM = {
             `😴 ${t.dormant} chưa đặt lại · 🆕 ${t.new} mới${t.back ? ` · 🔁 ${t.back} quay lại` : ''}`, `DSO ${dso(t.dso)} (12 tháng) · theo sổ cái`, `DSO: ${dso(d.risk.dso)}`]);
         const tet = d.policy === 'tet';
         ca('ql-ov: có khách trả trước', t.advance >= 1); ca('ql-ov: không ai trả trước', !(t.advance >= 1)); ca('ql-ov: mùa Tết', tet); ca('ql-ov: ngoài mùa Tết', !tet); ca('ql-ov: khách vừa đặt hôm nay', d.customers.some((r) => r.days_since === 0));
-        T.same(`${nhan}: nợ đã trừ khách trả trước, số cần thanh toán tính thế nào: nói rõ`, [(await oSo(p, 'Tổng công nợ')).filter((x) => /^Đã trừ/.test(x)), (await oSo(p, 'Cần thanh toán'))[1]],
+        T.same(`${nhan}: nợ đã trừ khách trả trước, số cần thanh toán tính thế nào: nói rõ`, [(await oSo(p, 'Tổng công nợ')).filter((x) => /^Đã trừ/.test(x)), (await oSo(p, 'Cần trả'))[1]],
             [bo(t.advance >= 1 && `Đã trừ ${tien(t.advance)} khách trả trước`), tet ? 'Mùa Tết: nợ trừ 50% tiền hàng lấy từ 01/11' : 'Bằng số nợ quá hạn']);
         await xuHuong(p, 'kd-ql-trend', d.monthly, h, nhan, ` Doanh số ở đây tính theo khách đang thuộc kênh; màn Kênh ${{ npp: 'NPP', mt: 'MT', dulich: 'Du lịch' }[k]} tính theo kênh lúc bán, nên hai tổng có thể lệch nhau.`);
         const ky = d.months === 1 ? 'tháng này' : `${d.months} tháng`;
-        T.same(`${nhan}: doanh số theo kỳ đang chọn, hạng theo 12 tháng: nói rõ`, [await khoi(p, `Mức độ tập trung (Pareto, ${ky})`).count(), await chuCua(khoi(p, `Danh sách ${DON_VI[k]}`).locator('p').first())],
+        T.same(`${nhan}: doanh số theo kỳ đang chọn, hạng theo 12 tháng: nói rõ`, [await khoi(p, `Mức độ tập trung, ${ky}`).count(), await chuCua(khoi(p, `Danh sách ${DON_VI[k]}`).locator('p').first())],
             [1, [`Doanh số là của kỳ đang chọn, ${ky}. Hạng xếp theo doanh số bình quân một tháng của 12 tháng gần nhất, chọn kỳ nào cũng vậy.`]]);
         T.check(`${nhan}: câu nguồn số chỉ ở biểu đồ xu hướng`, (await chu(p, '#kd-view')).split('🕰').length === 2, await chuCua(p.locator('#kd-view .kd-old-note')));
         T.same(`${nhan}: danh sách khách, nhãn Quay lại, lần mua ở hệ thống cũ`, chiCot(await dongBang(p.locator('#kd-ql-table')), [DON_VI[k], 'Doanh số', 'Chu kỳ']), d.customers.slice().sort((a, b) => b.revenue - a.revenue)
@@ -258,7 +261,7 @@ const KIEM = {
     },
     async 'ql-ds'(p, d, h, { k }, nhan) {
         const dangChay = d.fiscal_year === d.fiscal_years[0], m = d.months;
-        T.same(`${nhan}: ô chọn năm, hai ô số`, [await p.locator('#kd-ds-year option').allInnerTexts(), await p.locator('#kd-ds-year').inputValue(), await oSo(p, 'Năm tài chính'), await oSo(p, `Tổng doanh số kênh (${dangChay ? 'YTD' : 'cả năm'})`)],
+        T.same(`${nhan}: ô chọn năm, hai ô số`, [await p.locator('#kd-ds-year option').allInnerTexts(), await p.locator('#kd-ds-year').inputValue(), await oSo(p, 'Năm tài chính'), await oSo(p, `Tổng doanh số kênh (${dangChay ? 'từ đầu năm' : 'cả năm'})`)],
             [d.fiscal_years, d.fiscal_year, [d.fiscal_year, dangChay ? `Từ ${ngay(d.fy_start)} đến nay` : doan(m[0].key, m.at(-1).key)], [tien(d.totals.grand_total), demKhach(d, k)]]);
         await bangThang(p.locator('#kd-ds-body'), d, k, nhan);
     },
@@ -405,6 +408,7 @@ const RIENG = {
         T.same('ql-khach MT 12 tháng: siêu thị không so với kỳ của hệ thống cũ', await o(), [['—', '—'], cau('kỳ trước, năm trước')]);
         await T.chonO(p, '#kd-d-period', '3');
         T.same('ql-khach MT 3 tháng: kỳ trước đã ở ERPNext thì so', await o(), [['▲14%', '—'], cau('năm trước')]);
+        T.same('ql-khach MT: bảng siêu thị theo tháng nói đúng khoảng của nó', [(await chuCua(p.locator('#kd-ot-matrix .kd-card > div.kd-text-muted')))[0].replace(/[\d.,]+ (tr|tỷ|₫)/, 'X'), (await p.locator('#kd-ot-matrix thead th').allTextContents()).at(-1)], ['3 tháng gần nhất · Tổng X · 1 Siêu thị', 'Tổng']);
         await T.sach(p, 'ql-khach MT có siêu thị');
         await T.chonO(p, '#kd-d-pick', 'NPP Thử Nghiệm D');
         T.check('ql-khach: đổi khách ở ô chọn', await chu(p, '#kd-d-body h2') === 'NPP Thử Nghiệm D', await chu(p, '#kd-d-body h2'));
@@ -423,7 +427,13 @@ const RIENG = {
         T.same('ql-target năm trước không có số: "—" và vì sao', [[...new Set(chiCot(await dongBang(p.locator('#kd-tg2-table')), ['Doanh số']).flat().map((x) => x.replace(/^.*₫ /, '')))], (await oSo(p, 'Doanh số thực'))[1],
             /Chưa có số của T12\/2025: không hệ thống nào có đủ số\.$/.test(await chu(p, '#kd-tg2-table'))],
             [['Cả T12/2025: —'], 'Cả T12/2025: —', true]);
+        const trong_ = (await w.api('pkd.api.manager.targets', { channel: 'npp', months: 1 })).rows.filter((r) => !r.monthly_target), co = trong_.filter((r) => r.suggested > 0).length, con = trong_.length - co;
+        const bao = () => p.evaluate(() => [...document.querySelectorAll('.kd-toast')].at(-1)?.innerText.replace(/^[✓✕⚠ℹ\s]+/, '').trim());
+        ca('ql-target: có khách trống mà không có gợi ý', co && con);
         await T.bam(p, '#kd-tg2-fill');
+        const lan1 = await bao(), CON = `Còn ${con} khách chưa có mục tiêu mà cũng không có gợi ý, nhập tay.`;
+        await T.bam(p, '#kd-tg2-fill');
+        T.same('ql-target: điền gợi ý xong còn khách trống thì nói còn, không nói "đã có đủ"', [lan1, await bao()], [`Đã điền gợi ý cho ${co} khách (mọi trang) — kiểm tra rồi "Lưu tất cả". ${CON}`, CON]);
         T.check('ql-target: nút Điền gợi ý vẫn chạy', (await chuCua(p.locator('#kd-tg2-table .kd-badge-warning'))).includes('nháp') && await p.locator('#kd-tg2-table .kd-old-note').count() === 1);
         await T.sach(p, 'ql-target năm trước không có số');
     },

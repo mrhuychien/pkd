@@ -646,7 +646,7 @@ them('Lỗi tải', async (d, tag, errors) => {
     }) }), bao = () => txt(page, '#kd-ls-body .kd-empty-title');
     same(`${tag} máy chủ đọc hỏng (reason "loi") → báo trong màn, tab còn đó`,
         [await bao(), await txt(page, '#kd-ls-body .kd-text-sm'), await page.isVisible('.kd-ls-bar')],
-        ['Không tải được dữ liệu', 'Không đọc được số của hệ thống cũ. Quản trị xem Error Log.', true]);
+        ['Không tải được dữ liệu', 'Không đọc được số của hệ thống cũ. Báo quản trị xem giúp.', true]);
     hong = 'get_matrix';
     await sangTab(page, 'tong-quan');
     same(`${tag} bấm lại tab → tải lại được`, await docThe(page), choThe(d.o['']));
@@ -737,19 +737,19 @@ async function luotTat() {
         await page.context().close();
     }
 }
-const LY_DO = {   // mã lý do → [câu báo, câu của người không phải quản trị, quản trị có nút "Nạp số hệ thống cũ" không]
+const LY_DO = {   // mã lý do → [câu báo, câu của người không phải quản trị, quản trị có nút "Nạp số hệ thống cũ" không, việc quản trị phải làm]
     chua_nap: ['Chưa nạp số bán hàng của hệ thống cũ. Nạp một lần ở cổng Báo cáo, xong là tab này và các báo cáo của Phòng Kinh doanh có số ngay.',
         'Nhờ quản trị nạp giúp.', true],
-    chua_cai_bc: ['Site này chưa cài app Báo cáo (bc). Số của hệ thống cũ nạp ở app đó.', 'Nhờ quản trị cài giúp.', false],
-    bc_cu: ['App Báo cáo (bc) trên máy chủ là bản cũ, chưa có cổng cho Phòng Kinh doanh. Cập nhật bc rồi khởi động lại máy chủ.',
-        'Nhờ quản trị cập nhật giúp.', false],
-    chua_migrate: ['App Báo cáo (bc) chưa sẵn sàng trên site này: cần chạy bench migrate.', 'Nhờ quản trị chạy giúp.', false],
+    chua_cai_bc: ['Hệ thống này chưa cài phần mềm Báo cáo (bc). Số của hệ thống cũ nạp ở đó.', 'Nhờ quản trị cài giúp.', false],
+    bc_cu: ['Phần mềm Báo cáo (bc) trên máy chủ là bản cũ, chưa có cổng cho Phòng Kinh doanh.', 'Nhờ quản trị cập nhật giúp.', false,
+        'Cập nhật bc rồi khởi động lại máy chủ.'],
+    chua_migrate: ['Phần mềm Báo cáo (bc) chưa cập nhật xong.', 'Nhờ quản trị cập nhật giúp.', false, 'Chạy bench migrate rồi khởi động lại máy chủ.'],
     chua_co_moc: ['Đã nạp số nhưng chưa đặt tháng mốc (tháng cuối cùng lấy số hệ thống cũ).', 'Nhờ quản trị đặt giúp.', true],
     '0 năm': ['Đã nạp số nhưng tháng mốc đang đặt trước mọi tháng có số.', 'Nhờ quản trị đặt lại giúp.', true],   // available mà years rỗng
 };
 async function luotTrong() {
     for (const [vai, goc] of [['kd', kd], ['admin', admin]]) {
-        for (const [ma, [cau, nho, nut]] of Object.entries(LY_DO)) {   // chua_nap: máy chủ thật trả; các lý do khác: phản hồi giả
+        for (const [ma, [cau, nho, nut, viec]] of Object.entries(LY_DO)) {   // chua_nap: máy chủ thật trả; các lý do khác: phản hồi giả
             const gia = ma === 'chua_nap' ? undefined : ma !== '0 năm' ? { meta: { available: false, reason: ma } }
                 : { meta: { available: true, cutover: '2020-01', gap: [] }, years: [], rows: [] };
             const errors = [], page = await mo(goc, 'khach', 'npp', { errors, mobile: vai === 'kd', truoc: (p) => chan(p, () => gia) });
@@ -758,7 +758,7 @@ async function luotTrong() {
                 (l) => l.map((a) => [a.textContent, a.getAttribute('href'), a.target, getComputedStyle(a).color]));
             same(`[${vai}] chưa có số (${ma}): một khung gọn, ${vai === 'kd' ? 'nhờ quản trị' : nut ? 'nút nạp số' : 'không nút'}`,
                 [chu, link, await page.isVisible('.kd-ls-bar'), await txt(page, '#kd-ls-foot'), await boCuc(page), errors],
-                [['Chưa có số liệu của hệ thống cũ', cau, ...(vai === 'kd' ? [nho] : [])],
+                [['Chưa có số liệu của hệ thống cũ', cau, ...(vai === 'kd' ? [nho] : viec ? [viec] : [])],
                     vai === 'admin' && nut ? [['Nạp số hệ thống cũ', '/bc#/nap-lich-su', '_blank', 'rgb(255, 255, 255)']] : [], false, '', [], []]);
             await page.context().close();
         }

@@ -57,7 +57,7 @@ export async function render({ container, query }) {
         </div>
         <div class="kd-card kd-mt-3">
             <div class="kd-flex kd-justify-between kd-items-center kd-flex-wrap" style="gap:10px;">
-                <p class="kd-text-sm kd-text-muted" style="margin:0;flex:1;min-width:220px;">Nhập <strong>mục tiêu doanh số/tháng</strong> cho từng ${noun}. % đạt = doanh số kỳ ÷ (mục tiêu tháng × số tháng), tô màu theo <strong>nhịp kỳ vọng</strong>. Gợi ý = doanh số bình quân 3 tháng đã hết gần nhất, cộng 10%. Chỉ tiêu tổng theo kênh nhập ở <a href="#/chitieu" class="kd-link">Chỉ tiêu</a>.</p>
+                <p class="kd-text-sm kd-text-muted" style="margin:0;flex:1;min-width:220px;">Nhập <strong>mục tiêu doanh số/tháng</strong> cho từng ${noun}. % đạt = doanh số kỳ ÷ (mục tiêu tháng × số tháng), tô màu theo <strong>nhịp kỳ vọng</strong>. Gợi ý = doanh số bình quân 3 tháng đã hết gần nhất, cộng 10%; khách mới thì tính từ tháng mua đầu tiên. Chỉ tiêu tổng theo kênh nhập ở <a href="#/chitieu" class="kd-link">Chỉ tiêu</a>.</p>
                 <div class="kd-flex" style="gap:8px;">
                     <button id="kd-tg2-fill" type="button" style="${BTN}background:var(--kd-surface-2);color:var(--kd-text);border:1px solid var(--kd-border);">✨ Điền gợi ý</button>
                     <button id="kd-tg2-saveall" type="button" style="${BTN}background:var(--kd-season-grad);color:#fff;">💾 Lưu tất cả</button>
@@ -118,11 +118,13 @@ async function load(months) {
 }
 
 function drawTotals() {
-    const t = _totals, target = _rows.reduce((n, r) => n + (r.target || 0), 0), done = target ? (t.revenue || 0) / target * 100 : null;
+    // % hoàn thành chỉ tính khách ĐÃ đặt mục tiêu: chia doanh số cả kênh cho mục tiêu của vài khách thì ra số cao giả.
+    const t = _totals, set = _rows.filter((r) => r.target > 0), sum = (k) => set.reduce((n, r) => n + (r[k] || 0), 0), target = sum('target');
     byId('kd-tg2-totals').innerHTML = html`
         <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng mục tiêu</div><div class="kd-kpi-value">${formatVNDShort(target)}</div></div>
         <div class="kd-kpi-card"><div class="kd-kpi-label">Doanh số thực</div><div class="kd-kpi-value">${formatVNDShort(t.revenue || 0)}</div>${_ly ? `<div class="kd-kpi-sub">${_ly.label}: <span class="kd-old-nb">${t.ly == null ? '—' : formatVNDShort(t.ly)}</span></div>` : ''}</div>
-        <div class="kd-kpi-card"><div class="kd-kpi-label">% hoàn thành</div><div class="kd-kpi-value">${percent(done, 0)}</div><div class="kd-kpi-sub">Nhịp kỳ vọng ~${percent(_pace, 0)}</div></div>
+        <div class="kd-kpi-card"><div class="kd-kpi-label">% hoàn thành</div><div class="kd-kpi-value">${percent(target ? sum('revenue') / target * 100 : null, 0)}</div><div class="kd-kpi-sub">Nhịp kỳ vọng ~${percent(_pace, 0)}</div>${
+            set.length && set.length < _rows.length ? `<div class="kd-kpi-sub">Chỉ tính ${set.length} khách có mục tiêu</div>` : ''}</div>
     `;
 }
 
@@ -228,13 +230,16 @@ function paint(r) {
 
 /** Điền gợi ý của máy chủ vào MỌI dòng chưa có mục tiêu — TẤT CẢ các trang. Dòng không có gợi ý (chưa mua trọn tháng nào) thì để nguyên. */
 function fillSuggestions() {
-    let n = 0;
+    let n = 0, left = 0;
     _rows.forEach((r) => {
         const cur = _pending.has(r.customer) ? _pending.get(r.customer).value : (r.monthly_target || 0);
-        if (cur === 0 && (r.suggested || 0) > 0) { _pending.set(r.customer, amountDraft(r.suggested)); n++; }
+        if (cur !== 0) return;
+        if ((r.suggested || 0) > 0) { _pending.set(r.customer, amountDraft(r.suggested)); n++; } else left++;
     });
     if (n) drawTable();   // vẽ lại để thấy giá trị + badge nháp
-    showToast(n ? `Đã điền gợi ý cho ${n} khách (mọi trang) — kiểm tra rồi "Lưu tất cả"` : 'Tất cả đã có mục tiêu', n ? 'info' : 'success');
+    const rest = left ? `Còn ${left} khách chưa có mục tiêu mà cũng không có gợi ý, nhập tay.` : '';
+    if (n) showToast(`Đã điền gợi ý cho ${n} khách (mọi trang) — kiểm tra rồi "Lưu tất cả". ${rest}`.trim(), 'info', rest ? 6000 : undefined);
+    else showToast(rest || 'Tất cả đã có mục tiêu', rest ? 'info' : 'success');
 }
 
 /** Lưu mọi bản nháp khác giá trị server (gom từ TẤT CẢ các trang). Còn ô chưa đọc được số thì chưa lưu gì cả. */

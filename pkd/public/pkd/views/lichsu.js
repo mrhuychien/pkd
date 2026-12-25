@@ -47,18 +47,18 @@ const FONT = 'Inter, sans-serif';
 // Nơi nạp số, đặt mốc và công tắc "Dùng trong báo cáo": cổng Báo cáo của app bc, chỉ quản trị vào được.
 const IMPORT_URL = '/bc#/nap-lich-su';
 const importLink = (cls, text) => `<a class="${cls}" href="${IMPORT_URL}" target="_blank" rel="noopener">${text}</a>`;
-// Vì sao chưa có số (meta.reason): [câu báo, câu thêm cho người không phải quản trị].
+// Vì sao chưa có số (meta.reason): [câu báo, câu thêm cho người không phải quản trị, câu thêm cho quản trị].
 const REASONS = {
-    chua_cai_bc: ['Site này chưa cài app Báo cáo (bc). Số của hệ thống cũ nạp ở app đó.', 'Nhờ quản trị cài giúp.'],
-    bc_cu: ['App Báo cáo (bc) trên máy chủ là bản cũ, chưa có cổng cho Phòng Kinh doanh. Cập nhật bc rồi khởi động lại máy chủ.',
-        'Nhờ quản trị cập nhật giúp.'],
-    chua_migrate: ['App Báo cáo (bc) chưa sẵn sàng trên site này: cần chạy bench migrate.', 'Nhờ quản trị chạy giúp.'],
+    chua_cai_bc: ['Hệ thống này chưa cài phần mềm Báo cáo (bc). Số của hệ thống cũ nạp ở đó.', 'Nhờ quản trị cài giúp.'],
+    bc_cu: ['Phần mềm Báo cáo (bc) trên máy chủ là bản cũ, chưa có cổng cho Phòng Kinh doanh.', 'Nhờ quản trị cập nhật giúp.',
+        'Cập nhật bc rồi khởi động lại máy chủ.'],
+    chua_migrate: ['Phần mềm Báo cáo (bc) chưa cập nhật xong.', 'Nhờ quản trị cập nhật giúp.', 'Chạy bench migrate rồi khởi động lại máy chủ.'],
     chua_nap: ['Chưa nạp số bán hàng của hệ thống cũ. Nạp một lần ở cổng Báo cáo, xong là tab này và các báo cáo của Phòng Kinh doanh '
         + 'có số ngay.', 'Nhờ quản trị nạp giúp.'],
     chua_co_moc: ['Đã nạp số nhưng chưa đặt tháng mốc (tháng cuối cùng lấy số hệ thống cũ).', 'Nhờ quản trị đặt giúp.'],
     moc_som: ['Đã nạp số nhưng tháng mốc đang đặt trước mọi tháng có số.', 'Nhờ quản trị đặt lại giúp.'],   // chỉ có ở đây: 0 năm
 };
-const READ_ERROR = 'Không đọc được số của hệ thống cũ. Quản trị xem Error Log.';   // reason "loi"
+const READ_ERROR = `Không đọc được số của hệ thống cũ. ${window.PKD_CONTEXT?.isAdmin ? 'Xem Error Log.' : 'Báo quản trị xem giúp.'}`;   // reason "loi"
 
 const charts = chartRegistry();
 let redraw = null;   // vẽ lại lượt mở màn hiện tại (từ phản hồi đã tải) khi bề rộng qua ngưỡng: xoay máy, kéo cửa sổ
@@ -738,11 +738,11 @@ export async function render({ container, query }) {
 
     /** Chưa có số: một khung theo lý do. Nạp file và đặt tháng mốc làm ở cổng Báo cáo → quản trị có nút mở thẳng. */
     function paintEmpty(reason) {
-        const [message, ask] = REASONS[reason] || [READ_ERROR, ''];
+        const [message, ask, todo] = REASONS[reason] || [READ_ERROR, ''];
         const admin = !!window.PKD_CONTEXT?.isAdmin, button = admin && ['chua_nap', 'chua_co_moc', 'moc_som'].includes(reason);
         bar.hidden = true;
         body.innerHTML = `<div class="kd-card kd-ls-empty">${emptyState({ icon: '🗂️', title: 'Chưa có số liệu của hệ thống cũ', message })}
-            ${admin ? '' : `<div class="kd-text-sm">${ask}</div>`}${button ? importLink('kd-btn-primary kd-ls-go', 'Nạp số hệ thống cũ') : ''}</div>`;
+            ${admin ? todo ? `<div class="kd-text-sm">${todo}</div>` : '' : `<div class="kd-text-sm">${ask}</div>`}${button ? importLink('kd-btn-primary kd-ls-go', 'Nạp số hệ thống cũ') : ''}</div>`;
     }
 
     function paintOverview(ov, k, live) {

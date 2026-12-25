@@ -221,7 +221,7 @@ function renderDaily(body, d) {
             })}</div>
         </div>
 
-        <div class="kd-card kd-mt-2"><h3 class="kd-font-bold">Luỹ kế thực bán${noLine ? ' trong tháng' : ` — tháng này và ${escapeHtml(p.prev_label)}`}</h3>
+        <div class="kd-card kd-mt-2"><h3 class="kd-font-bold">Luỹ kế thực bán${noLine ? ' trong tháng' : ` — ${p.is_current ? 'tháng này' : `T${p.thang}/${p.nam}`} và ${escapeHtml(p.prev_label)}`}</h3>
             <div class="kd-chart-wrap"><canvas id="kd-dd-cum"></canvas></div></div>
 
         <div class="kd-card kd-mt-2">

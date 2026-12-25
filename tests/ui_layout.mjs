@@ -84,7 +84,7 @@ await chay({ ten: 'ui_layout', db: process.env.BC_TEST_DB || 'pkd_test_ui_layout
 
     console.log('\n── Quản lý kênh: bảng nhiều cột không giấu cột cuối ──');
     {
-        const sai = [], doc = () => {   // khung cuộn ngang được, nhưng phần khuất là nút Xem, cột % đạt, Tổng YTD thì không ai biết mà cuộn
+        const sai = [], doc = () => {   // khung cuộn ngang được, nhưng phần khuất là nút Xem, cột % đạt, cột tổng thì không ai biết mà cuộn
             const t = [...document.querySelectorAll('#kd-ql-table table, #kd-tg2-table table, #kd-ql-matrix table')], ra = {};
             for (const b of t) { const k = b.closest('[id]').id, khung = b.parentElement; ra[k] = Math.max(0, Math.round(b.getBoundingClientRect().left + b.scrollWidth - khung.getBoundingClientRect().right)); }
             return ra;

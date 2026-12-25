@@ -153,7 +153,8 @@ const NHOM = {
         await p.keyboard.type('00.000'); await p.keyboard.press('Tab');
         T.same('lưu xong khách này trong lúc đang gõ khách khác: số đang gõ không cụt, vẫn ở trang 2, không tải lại', [await triCua(p, oTien(ma(13))), await trang(), tai, gui, await toast(p)],
             ['30.000.000', 'Trang 2/3 · 23 dòng', ['npp 1'], [[[ma(12), 2e7]]], `Đã lưu mục tiêu của ${ten(12)}`]);
-        T.same('… hết nháp, % đạt và ô tổng tính theo số mới', [/nháp/.test(await dong(12)), /25%$/.test(await dong(12)), await tong()], [false, true, [tien(23e7), '50%']]);
+        T.same('… hết nháp, % đạt và ô tổng tính theo số mới', [/nháp/.test(await dong(12)), /25%$/.test(await dong(12)), await tong()], [false, true, [tien(23e7), '48%']]);
+        T.same('… % hoàn thành không lấy doanh số của khách chưa đặt mục tiêu, và nói vậy', (await oSo(p, '% hoàn thành')).at(-1), 'Chỉ tính 22 khách có mục tiêu');
 
         await p.click(nutLuu(ma(13))); await cho(100);
         await go(p, oTien(ma(13)), '40 tr');
@@ -168,7 +169,7 @@ const NHOM = {
         await go(p, oTien(ma(15)), '');
         await go(p, oTien(ma(16)), '7 tr');
         await T.bam(p, '#kd-tg2-saveall');
-        T.same('Lưu tất cả: đếm riêng số khách đặt và số khách bỏ', [gui.at(-1), await toast(p), await trang(), await tong()], [[[ma(13), 4e7], [ma(15), 0], [ma(16), 7e6]], `Đã lưu mục tiêu 2 khách, bỏ mục tiêu của ${ten(15)}`, 'Trang 2/3 · 23 dòng', [tien(22e7 + 1e7 + 3e7 - 1e7 - 1e7 - 3e6), '49%']]);
+        T.same('Lưu tất cả: đếm riêng số khách đặt và số khách bỏ', [gui.at(-1), await toast(p), await trang(), await tong()], [[[ma(13), 4e7], [ma(15), 0], [ma(16), 7e6]], `Đã lưu mục tiêu 2 khách, bỏ mục tiêu của ${ten(15)}`, 'Trang 2/3 · 23 dòng', [tien(22e7 + 1e7 + 3e7 - 1e7 - 1e7 - 3e6), '42%']]);
         await T.bam(p, '#kd-tg2-table [data-pt-prev]');
         await p.locator(oTien(ma(5))).press('End'); await p.keyboard.type('150.000.000'); await p.keyboard.press('Tab');
         T.same('ô đang là 0 mà gõ nối vào: đọc đúng số', [await triCua(p, oTien(ma(5))), await p.$eval(oTien(ma(5)), (e) => e.parentElement.querySelector('.kd-tg2-why').textContent)], ['150.000.000', '']);
@@ -359,6 +360,12 @@ const NHOM = {
         }
         T.same('mỗi kiểu lỗi một câu, một nút; Frappe không bật thêm hộp thoại', ra, CAU.map(([ma, cau]) => [ma, cau, [400, 401, 403].includes(ma) ? 'Tải lại trang' : 'Thử lại', [], []]));
 
+        const x = await w.mo('#/them');
+        await fetch(`${w.goc}/bc`);
+        await x.evaluate(() => { location.hash = '#/npp'; }); await cho(50); await T.yen(x);
+        T.same('mở /kd trước, mở cổng khác của cùng phiên sau: thẻ /kd vẫn gọi được', [await x.$$eval('.kd-error', (l) => l.map((e) => e.innerText)), await x.$$eval('.kd-kpi-card', (l) => l.length > 0), x.loi], [[], true, []]);
+        await x.context().close();
+
         let hu = true;
         const p = await w.mo('#/ql-debt?k=npp', { dt: true, chan: async () => (hu ? hong(401) : undefined) }), khung = await p.$('.kd-error');
         await T.sach(Object.assign(p, { loi: p.loi.filter((x) => !x.startsWith('401 ')) }), 'khối báo lỗi trên điện thoại');
@@ -540,6 +547,7 @@ const NHOM = {
         const thay = () => p.evaluate(() => ['#kd-adm-pw', '#kd-adm-url'].map((s) => document.querySelector(s)?.innerText ?? null));
         T.same('màn Quản trị: không chữ của người viết phần mềm', (await chu(p, '#kd-view')).match(/\b(portal|user|server|site|toggle)\b/gi), null);
         await tao(); await xongRoi();
+        T.same('… nút chép ghi tiếng Việt', await p.locator('#kd-adm-copy-pw, #kd-adm-copy').allInnerTexts(), ['📋 Chép', '📋 Chép đường dẫn']);
         T.same('tạo tài khoản, ở nguyên màn: hiện mật khẩu và đường dẫn, ô nhập trống lại', [await thay(), await triCua(p, '#kd-adm-name'), await toast(p)], [[KQ.password, KQ.quick_url], '', 'Đã tạo tài khoản cho 0900000001']);
         await tao(); await sang('#/them'); await xongRoi();
         const bao = await toast(p);

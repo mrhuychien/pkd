@@ -23,6 +23,7 @@ function cell(v, dl) {
  * @param opts.title      tiêu đề h3 trong thẻ bảng
  * @param opts.showMeta   dòng meta gọn trong thẻ — mặc định false
  * @param opts.detailHref (customer) => href mở chi tiết
+ * @param opts.period     bảng không theo năm tài chính: tên khoảng thời gian, vd "12 tháng gần nhất"
  * @param opts.source     false: màn đã có câu nguồn số ở khối khác, dưới bảng chỉ ghi phần riêng của bảng
  */
 export function salesMatrixHtml(d, opts = {}) {
@@ -39,7 +40,7 @@ export function salesMatrixHtml(d, opts = {}) {
         return '<div class="kd-empty"><div class="kd-empty-icon">📭</div><div class="kd-empty-title">Chưa có dữ liệu doanh số</div></div>';
     }
     const h = d.history, cmp = h && d.compare, done = !!h && d.fiscal_year !== d.fiscal_years[0];   // done: năm đã xong
-    const sumLabel = done ? 'Cả năm' : 'Tổng YTD', growLabel = growthLabel(cmp);
+    const sumLabel = opts.period ? 'Tổng' : done ? 'Cả năm' : 'Từ đầu năm', growLabel = growthLabel(cmp);
     const dl = (label) => (h ? ` data-label="${escapeHtml(label)}"` : '');   // điện thoại đổi bảng thành thẻ: số nào cũng cần nhãn
     const gap = h ? gapMonths(h).length : 0, brief = opts.source === false;
     const note = cmp || !gap || brief ? compareNote(cmp, h) : '';   // thiếu số: sourceNote đã nói
@@ -56,12 +57,12 @@ export function salesMatrixHtml(d, opts = {}) {
             <div class="kd-kpi-card"><div class="kd-kpi-label">Năm tài chính</div>
                 <div class="kd-kpi-value" style="font-size:1.15rem;">${escapeHtml(String(d.fiscal_year || ''))}</div>
                 <div class="kd-kpi-sub">${done ? monthSpan(months[0].key, months[months.length - 1].key) : `Từ ${d.fy_start ? formatDate(d.fy_start) : ''} đến nay`}</div></div>
-            <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng doanh số kênh (${done ? 'cả năm' : 'YTD'})</div>
+            <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng doanh số kênh (${done ? 'cả năm' : 'từ đầu năm'})</div>
                 <div class="kd-kpi-value">${formatVNDShort(t.grand_total || 0)}</div>
                 <div class="kd-kpi-sub">${people}</div></div>
         </div>` : '';
     const title = opts.title ? `<h3 class="kd-font-bold">${escapeHtml(opts.title)}</h3>` : '';
-    const meta = opts.showMeta ? `<div class="kd-text-sm kd-text-muted" style="margin:.25rem 0 .5rem;">Năm tài chính ${escapeHtml(String(d.fiscal_year || ''))}${d.fy_start ? ' · từ ' + formatDate(d.fy_start) + ' đến nay' : ''} · Tổng YTD ${formatVNDShort(t.grand_total || 0)} · ${people}</div>` : '';
+    const meta = opts.showMeta ? `<div class="kd-text-sm kd-text-muted" style="margin:.25rem 0 .5rem;">${opts.period ? escapeHtml(opts.period) : `Năm tài chính ${escapeHtml(String(d.fiscal_year || ''))}${d.fy_start ? ' · từ ' + formatDate(d.fy_start) + ' đến nay' : ''}`} · Tổng ${formatVNDShort(t.grand_total || 0)} · ${people}</div>` : '';
 
     // Bảng phân trang 10 dòng/trang; dòng "Tổng cộng" luôn là tổng TOÀN BỘ.
     const tableHtml = paged({

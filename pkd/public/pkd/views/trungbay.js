@@ -31,7 +31,7 @@ export async function render({ container }) {
     }
     if (!body.isConnected) return;   // đã sang màn khác
     if (!d.available) {
-        body.innerHTML = emptyState({ icon: '🧩', title: 'Chưa có dữ liệu trưng bày', message: 'Chưa có chương trình trưng bày nào. Đã tạo chương trình mà vẫn thấy câu này thì báo quản trị kiểm tra ứng dụng Salep.' });
+        body.innerHTML = emptyState({ icon: '🧩', title: 'Chưa có dữ liệu trưng bày', message: 'Hệ thống này chưa cài phần mềm trưng bày (Salep). Nhờ quản trị cài giúp.' });
         return;
     }
     if (d.authorized_salep === false) {

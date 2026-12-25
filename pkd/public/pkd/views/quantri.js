@@ -39,7 +39,7 @@ export async function render({ container }) {
                 <label>Email (tuỳ chọn) <input id="kd-adm-email" type="email" placeholder="không bắt buộc" autocomplete="off"></label>
             </div>
             <div class="kd-text-sm kd-text-muted kd-mt-2">
-                • Người dùng đăng nhập bằng <b>SỐ ĐIỆN THOẠI + mật khẩu</b> tại trang /login (email không cần).<br>
+                • Người dùng đăng nhập bằng <b>SỐ ĐIỆN THOẠI + mật khẩu</b> tại trang đăng nhập, địa chỉ /login (email không cần).<br>
                 • Tài khoản này chỉ vào được <b>trang /kd</b>, không vào được ERPNext.<br>
                 • <b>Trưởng phòng</b>: toàn quyền trên trang này, kể cả sửa chỉ tiêu. <b>Quản lý kênh</b>: xem toàn bộ, <u>không sửa chỉ tiêu</u>.<br>
                 • Sau khi tạo sẽ hiện <b>mật khẩu (1 lần)</b> + <b>mã QR vào ngay</b> (1 lần, hạn 7 ngày).
@@ -146,10 +146,10 @@ async function showQrPanel(r, title) {
     }
     const creds = r.password ? `
         <div class="kd-mt-2" style="background:var(--kd-bg);border:1px dashed var(--kd-border);border-radius:10px;padding:10px 12px;">
-            <div class="kd-font-bold kd-text-sm">🔑 Đăng nhập thủ công (trang /login):</div>
+            <div class="kd-font-bold kd-text-sm">🔑 Đăng nhập bằng mật khẩu, ở địa chỉ /login:</div>
             <div class="kd-text-sm kd-mt-2">Số điện thoại: <b>${escapeHtml(r.mobile || '')}</b> · Mật khẩu:
                 <code id="kd-adm-pw" style="font-weight:800;">${escapeHtml(r.password)}</code>
-                <button class="kd-btn-sm" id="kd-adm-copy-pw" style="margin-left:6px;">📋 Copy</button></div>
+                <button class="kd-btn-sm" id="kd-adm-copy-pw" style="margin-left:6px;">📋 Chép</button></div>
             <div class="kd-text-sm kd-text-muted kd-mt-2">Mật khẩu chỉ hiện <b>1 lần này</b> — lưu lại trước khi rời trang. Người dùng có thể đổi qua "Quên mật khẩu".</div>
         </div>` : '';
     root.innerHTML = html`
@@ -164,21 +164,21 @@ async function showQrPanel(r, title) {
                     <div class="kd-text-sm kd-text-muted">Mã dùng <b>1 lần</b>, hạn <b>${formatNumber(r.expires_days || 7)} ngày</b>. Hết hạn/đã dùng → bấm "QR mới" ở danh sách dưới.
                         Sau lần đầu, người dùng đặt mật khẩu qua "Quên mật khẩu" trên trang đăng nhập nếu muốn tự đăng nhập lại.</div>
                     <div class="kd-mt-2" style="display:flex;gap:8px;flex-wrap:wrap;">
-                        <button class="kd-btn kd-btn-sm" id="kd-adm-copy">📋 Copy link</button>
+                        <button class="kd-btn kd-btn-sm" id="kd-adm-copy">📋 Chép đường dẫn</button>
                     </div>
                     <div class="kd-text-sm kd-mt-2" style="word-break:break-all;"><code id="kd-adm-url">${escapeHtml(r.quick_url)}</code></div>
                 </div>
             </div>
         </div>`;
     document.getElementById('kd-adm-copy').addEventListener('click', async () => {
-        try { await navigator.clipboard.writeText(r.quick_url); showToast('Đã copy link đăng nhập', 'success'); }
-        catch { showToast('Không copy được — chọn tay đoạn link bên dưới', 'error'); }
+        try { await navigator.clipboard.writeText(r.quick_url); showToast('Đã chép đường dẫn đăng nhập', 'success'); }
+        catch { showToast('Không chép được — chọn tay đường dẫn bên dưới', 'error'); }
     });
     document.getElementById('kd-adm-copy-pw')?.addEventListener('click', async () => {
         try {
             await navigator.clipboard.writeText(`SĐT: ${r.mobile} · Mật khẩu: ${r.password}`);
-            showToast('Đã copy SĐT + mật khẩu', 'success');
-        } catch { showToast('Không copy được — ghi tay lại', 'error'); }
+            showToast('Đã chép số điện thoại và mật khẩu', 'success');
+        } catch { showToast('Không chép được — ghi tay lại', 'error'); }
     });
     root.scrollIntoView({ behavior: 'smooth', block: 'start' });
     await drawQr(document.getElementById('kd-adm-qr'), r.quick_url);
@@ -206,6 +206,6 @@ async function drawQr(el, text) {
         el.innerHTML = '';
         new QRCode(el, { text, width: 220, height: 220, correctLevel: QRCode.CorrectLevel ? QRCode.CorrectLevel.M : undefined });
     } catch {
-        el.innerHTML = '<div class="kd-text-sm kd-text-muted" style="max-width:220px;">Không vẽ được mã QR vì mạng chặn. Dùng nút Copy link để gửi cho người dùng.</div>';
+        el.innerHTML = '<div class="kd-text-sm kd-text-muted" style="max-width:220px;">Không vẽ được mã QR vì mạng chặn. Bấm “Chép đường dẫn” rồi gửi cho người dùng.</div>';
     }
 }

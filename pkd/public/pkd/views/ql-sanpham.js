@@ -8,6 +8,7 @@ import { showError } from '../components/error-state.js';
 import { paged } from '../components/data-table.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
+import { nameAxis } from '../components/name-axis.js';
 import { growthCell, oldItemTag, sourceNote } from '../components/old-figures.js';
 import { moverLine, oldItemHint, prevLabel, prevNote } from '../components/ql-growth.js';
 
@@ -150,7 +151,7 @@ function renderTop(Chart, top) {
     charts.add(new Chart(document.getElementById('kd-sp-top'), {
         type: 'bar',
         data: { labels: t.map((x) => x.item_name), datasets: [{ label: 'Doanh số', data: t.map((x) => x.revenue), backgroundColor: '#3b82f6' }] },
-        options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => formatCurrency(c.parsed.x) } } }, scales: { x: { ticks: { callback: (v) => formatVNDShort(v) } } } },
+        options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => formatCurrency(c.parsed.x) } } }, scales: { x: { ticks: { callback: (v) => formatVNDShort(v) } }, y: nameAxis(document.getElementById('kd-sp-top'), t.length) } },
     }));
 }
 

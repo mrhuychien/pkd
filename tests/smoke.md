@@ -13,7 +13,7 @@ Sau `migrate → build --app pkd → restart → refresh`, đăng nhập user c�
 |---|---|---|
 | 1 | `#/` Tổng quan | KPI×4, 3 thẻ kênh, 5 hàng đợi (badge count), donut mix; thẻ Tết nếu trong cửa sổ |
 | 2 | `#/npp` | NPP còn mua hàng, mua đủ nhóm hàng, cột 12 tháng, nhóm khách + biến động, Pareto, NPP mua chưa đủ 3 nhóm, quá nhịp, công nợ theo tuổi nợ |
-| 3 | `#/mt` | bảng chuỗi (3 tháng gần nhất / MTD), bấm chuỗi → từng siêu thị (ẩn nếu hoá đơn thiếu địa chỉ giao), im lặng |
+| 3 | `#/mt` | bảng chuỗi (3 tháng gần nhất / tháng này), bấm chuỗi → từng siêu thị (ẩn nếu hoá đơn thiếu địa chỉ giao), im lặng |
 | 4 | `#/dulich` | theo khu vực (hoặc cảnh báo khách chưa ghi khu vực), khách mới, đơn thứ hai, khách quen im lặng, 12 tháng |
 | 5 | `#/them` | menu 4 mục |
 | 6 | `#/trungbay` | chương trình + rank NPP/NVBH; empty nếu chưa cài salep / thiếu Channel Manager |
@@ -45,4 +45,5 @@ Sau `migrate → build --app pkd → restart → refresh`, đăng nhập user c�
 ## Chặn quyền
 - [ ] User KHÔNG có `Sales Dashboard` mở `/kd` → trang 403 (server chặn, không chỉ ẩn nút).
 - [ ] Cấp Quản lý kênh: xem được Mục tiêu, Chỉ tiêu nhưng không lưu được.
+- [ ] Mở `/kd` trước, mở `/bc` (hoặc Desk) ở thẻ khác, quay lại thẻ `/kd` bấm sang màn khác: vẫn có số, không báo "Tải lại trang".
 - [ ] Tài khoản tạo từ `/kd` › Quản trị người dùng mở được Chỉ tiêu, Khám phá, Tết (danh sách nhóm hàng không báo lỗi quyền).

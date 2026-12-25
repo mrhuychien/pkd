@@ -7,6 +7,7 @@ import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry, CH_COLORS, TOP10 } from '../components/chart.js';
+import { nameAxis } from '../components/name-axis.js';
 import { renderGovernance } from '../components/governance.js';
 import { renderVnMap } from '../components/vn-map.js';
 import { compareNote, customerName, gapMonths, growthBadge, growthCell, growthLabel, growthOf, insideOld, monthList, oldItemTag, oldTagNote, sourceNote } from '../components/old-figures.js';
@@ -430,6 +431,8 @@ function renderBusinessReport(body, d) {
     const lostFirst = thieu.includes((d.months || [])[0]?.key) && !d.months[0].gross && !d.months[0].returns;   // thiếu ngay từ tháng đầu năm
     const thieuTruoc = gapMonths(d.history, 'prev'), pm0 = ((d.prev || {}).months || [])[0];
     const noPrevLine = thieuTruoc.includes(pm0?.key) && !pm0.gross && !pm0.returns;   // năm trước thiếu từ tháng đầu: không có đường luỹ kế
+    const [y, m, day] = (d.asof || '').split('-').map(Number), running = day < new Date(y, m, 0).getDate() && !thieu.length
+        && (d.months || []).find((x) => x.key === d.asof.slice(0, 7));   // tháng đang chạy: đường năm nay mới có vài ngày, đường năm trước là cả tháng
 
     const monthTiles = (key, cls0) => (d.months || []).map((m) => {
         const v = m[key] || 0;
@@ -483,7 +486,8 @@ function renderBusinessReport(body, d) {
             ${lostFirst ? `<div class="kd-text-sm kd-text-muted">Chưa tính được luỹ kế của năm này: thiếu số ${monthList(thieu)}.</div>` : `
             <div class="kd-chart-wrap"><canvas id="kd-bc-cum"></canvas></div>
             <div class="kd-text-sm kd-text-muted kd-mt-2">${noPrevLine ? `Không vẽ năm trước: thiếu số ${monthList(thieuTruoc)}.`
-                : `So cùng tháng của hai năm tài chính, cộng dồn từ ${escapeHtml((d.months || [])[0]?.label || 'tháng đầu năm')}. Khoảng cách hai đường là mức tăng/giảm tích luỹ.${
+                : `So cùng tháng của hai năm tài chính, cộng dồn từ ${escapeHtml((d.months || [])[0]?.label || 'tháng đầu năm')}. Khoảng cách hai đường là mức tăng/giảm tích luỹ${
+                    running ? `, trừ ${escapeHtml(running.label)}: tháng này mới có ${day} ngày, đường năm trước là cả tháng` : ''}.${
                     gapMonths(d.history).length ? ' Năm có tháng thiếu số thì đường luỹ kế dừng trước tháng đó.' : ''}`}</div>`}</div>
 
         <div class="kd-grid-2 kd-mt-2">
@@ -703,22 +707,22 @@ async function renderBusinessCharts(d) {
     }));
 
     // 8+9) Bar ngang top SP: số lượng + doanh thu (1 series → không cần legend).
-    const hbar = (fmt) => ({
+    const hbar = (el, rows, fmt) => ({
         indexAxis: 'y', responsive: true, maintainAspectRatio: false,
         plugins: { legend: { display: false }, tooltip: { callbacks: { label: fmt } } },
-        scales: { x: { ticks: { callback: (v) => formatNumber(v) } } },
+        scales: { x: { ticks: { callback: (v) => formatNumber(v) } }, y: nameAxis(el, rows.length) },
     });
     const q = d.top_products_qty || [];
     const el8 = document.getElementById('kd-bc-spqty');
     if (el8) bcCharts.add(new Chart(el8, {
         type: 'bar',
         data: { labels: q.map(spTen), datasets: [{ data: q.map((r) => r.qty || 0), backgroundColor: '#10b981', borderRadius: 4 }] },
-        options: hbar((c) => `${q[c.dataIndex]?.item_name || ''}: ${formatNumber(c.parsed.x)}`),
+        options: hbar(el8, q, (c) => `${q[c.dataIndex]?.item_name || ''}: ${formatNumber(c.parsed.x)}`),
     }));
     const el9 = document.getElementById('kd-bc-sprev');
     if (el9) bcCharts.add(new Chart(el9, {
         type: 'bar',
         data: { labels: sp.map((r) => r.item_name), datasets: [{ data: sp.map((r) => M(r.net)), backgroundColor: '#10b981', borderRadius: 4 }] },
-        options: hbar((c) => formatVNDShort(c.parsed.x * 1e6)),
+        options: hbar(el9, sp, (c) => formatVNDShort(c.parsed.x * 1e6)),
     }));
 }

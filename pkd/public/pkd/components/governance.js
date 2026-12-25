@@ -88,7 +88,7 @@ export function governanceHtml(d, { source = true } = {}) {
                 <div class="kd-stat-sub">đơn đầu tiên trong 90 ngày qua${h.back_90 ? ` · ${formatNumber(h.back_90)} khách cũ quay lại` : ''}</div></div>
             <div class="kd-stat-tile ${h.lost_90 > 0 ? 'kd-stat-danger' : ''}"><div class="kd-stat-label">Khách rời bỏ 90 ngày</div>
                 <div class="kd-stat-value">${formatNumber(h.lost_90)}</div>
-                <div class="kd-stat-sub">${h.net_90 ? `mới trừ rời bỏ: ${h.net_90 > 0 ? '+' : ''}${formatNumber(h.net_90)} khách` : 'số khách không đổi'}</div></div>
+                <div class="kd-stat-sub">mới trừ rời bỏ: ${h.net_90 > 0 ? '+' : ''}${formatNumber(h.net_90)} khách</div></div>
             <div class="kd-stat-tile"><div class="kd-stat-label">Giữ chân 90 ngày</div>
                 <div class="kd-stat-value">${percent(h.retention_pct)}</div>
                 <div class="kd-stat-sub">khách của 90 ngày trước còn mua 90 ngày này</div></div>

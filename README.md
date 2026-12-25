@@ -93,6 +93,7 @@ phần số cũ tự tắt và tab báo cần cập nhật.
 - **Bán ra, thực bán**: bán ra = hoá đơn bán; thực bán = bán ra trừ trả về. Doanh số và "đã mua" tính hàng bán theo mọi đơn vị; số thùng chỉ cộng dòng ghi theo Thùng, mặt
   hàng chỉ bán theo hộp thì số thùng là "—". Số đơn, số hoá đơn, số khách mua không đếm hoá đơn trả; chỉ có hàng trả thì không phải đã mua.
 - **% đạt chỉ tiêu** = thực bán ÷ chỉ tiêu, chỉ của các kênh có chỉ tiêu tháng đó. Kênh có hàng bán mà chưa giao chỉ tiêu thì không cộng vào.
+  Màn Mục tiêu cũng vậy: % hoàn thành của kênh chỉ lấy doanh số của khách đã đặt mục tiêu.
 - **TB tháng, hạng A / B / C** (`_metrics.monthly_average`): thực bán 12 tháng gần nhất chia số ngày đã qua, không đổi theo kỳ đang chọn. Ngưỡng hạng ở PKD Settings.
   *Giá trị rủi ro* = nợ quá hạn, cộng một tháng đó của khách Suy giảm, Ngủ đông, Mất. *Mục tiêu gợi ý* = bình quân 3 tháng đã hết gần nhất (khách mới thì từ tháng mua
   đầu tiên) cộng 10%; chưa qua trọn tháng nào thì không gợi ý.

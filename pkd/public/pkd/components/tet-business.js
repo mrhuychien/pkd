@@ -8,6 +8,7 @@ import { percent } from '../lib/percent.js';
 import { emptyState } from './empty-state.js';
 import { pagedTable } from './data-table.js';
 import { loadChartLib, CH_COLORS, TOP10, barValueLabels } from './chart.js';
+import { nameAxis } from './name-axis.js';
 import { customerName, gapMonths, insideOld, monthList, oldItemTag, oldTagNote, sourceNote } from './old-figures.js';
 
 const REST_COLOR = '#cbd5e1';
@@ -250,6 +251,6 @@ export async function renderTetBusiness(body, d, registry) {
         data: { labels: q.map(code), datasets: [{ data: q.map((r) => r.qty), backgroundColor: '#7c3aed', borderRadius: 4, maxBarThickness: 26 }] },
         options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false,
             plugins: { legend: { display: false }, tooltip: { callbacks: { title: (i) => q[i[0].dataIndex].item_name, label: (c) => `${formatNumber(c.parsed.x)} ${q[c.dataIndex].uom}` } } },
-            scales: { x: { ticks: { callback: (v) => formatNumber(v) } }, y: { grid: { display: false } } } },
+            scales: { x: { ticks: { callback: (v) => formatNumber(v) } }, y: { ...nameAxis(elq, q.length), grid: { display: false } } } },
     }));
 }

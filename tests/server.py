@@ -9,6 +9,7 @@ KD_UI_ROLE = kd (mặc định: chỉ vai Sales Dashboard) | admin (thêm System
 KD_UI_CSS  = file CSS thay cho GOC bên dưới, vd website.bundle.css dựng từ mã Frappe — để chụp ảnh đúng như trang thật.
 
 GET  /kd                      www/kd.html, biến jinja lấy từ get_context() thật của www/kd.py, trong đúng các thẻ bọc của Frappe
+GET  /bc                      một trang khác của cùng phiên: chỉ xin mã CSRF
 GET  /kd-assets/<ver>/<file>  PKDAssetRenderer thật: phiên bản theo nội dung, chỉ .js .css .json, chặn ".."
 POST / (cmd=pkd.api.…)        như frappe.call của trang web (tests/frappe_call.js); POST /api/method/pkd.api.… cũng được
 Mỗi lời gọi là một request như site thật — giao dịch, mã lỗi 403 / 417 / 500 — theo docs/verified/harness/server.py của repo bc.
@@ -22,6 +23,7 @@ import inspect
 import json
 import os
 import re
+import secrets
 import sys
 import traceback
 import types
@@ -77,7 +79,7 @@ input[type=checkbox]:checked { background: #171717 linear-gradient(#fff, #fff) c
 # templates/base.html + templates/web.html (trang không đặt full_width)
 KHUNG = """<!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8"><title>{title}</title><style>{css}</style>
-<script>window.frappe = {{}}; frappe.csrf_token = "x";</script>{head}</head>
+<script>window.frappe = {{}}; frappe.csrf_token = "{ma}";</script>{head}</head>
 <body data-path="kd"><div id="page-kd" data-path="kd"><div class="page-content-wrapper"><div class="page-breadcrumbs"></div>
 <main class="container"><div class="page-header-wrapper"><div class="page-header"></div></div>
 <div class="page_content">{body}</div><div class="page-footer"></div></main></div></div>
@@ -114,12 +116,23 @@ frappe.get_app_path = lambda app, *phan: os.path.join(K.PKD_ROOT, app, *phan)
 from pkd.asset_renderer import PKDAssetRenderer  # noqa: E402
 
 
+_PHIEN = {"ma": None}   # mã CSRF của phiên (frappe.session.data.csrf_token): chưa trang nào xin thì chưa có, Frappe cũng chưa kiểm
+
+
+def _xin_ma() -> str:
+	_PHIEN["ma"] = _PHIEN["ma"] or secrets.token_hex(16)
+	return _PHIEN["ma"]
+
+
+frappe.sessions = types.SimpleNamespace(get_csrf_token=_xin_ma)
+
+
 def page_html() -> str:
 	from pkd.www import kd
 	with open(os.path.join(K.PKD_ROOT, "pkd", "www", "kd.html"), encoding="utf-8") as f:
 		src = f.read()
 	ctx = kd.get_context(frappe._dict())
-	ten = {**ctx, "frappe": types.SimpleNamespace(utils=frappe.utils, session=types.SimpleNamespace(csrf_token="x"))}
+	ten = {**ctx, "frappe": types.SimpleNamespace(utils=frappe.utils)}
 
 	def bien(m):
 		"""{{ biểu thức | tojson }}: mọi biểu thức trong kd.html cũng là biểu thức Python."""
@@ -142,7 +155,7 @@ def page_html() -> str:
 	if os.environ.get("KD_UI_CSS"):
 		with open(os.environ["KD_UI_CSS"], encoding="utf-8") as f:
 			css = f.read()
-	return KHUNG.format(title=khoi("title"), css=css, head=khoi("head_include"), body=khoi("page_content"), frappe_call=frappe_call)
+	return KHUNG.format(title=khoi("title"), css=css, ma=_PHIEN["ma"], head=khoi("head_include"), body=khoi("page_content"), frappe_call=frappe_call)
 
 
 def _ham(cmd: str):
@@ -191,6 +204,8 @@ class H(bc.H):
 		if asset.can_render():
 			r = asset.render()
 			return self._tra(r.status, r.body, r.headers)
+		if path == "/bc":
+			return self._send(200, _xin_ma(), "text/plain")
 		if path != "/kd":
 			return self._send(404, "not found", "text/plain")
 		_request_moi(Request("GET", self.path, self.headers.items()))
@@ -210,6 +225,8 @@ class H(bc.H):
 		req = Request("POST", self.path, self.headers.items(), self.rfile.read(n))
 		path, args = urllib.parse.urlparse(self.path).path, req.form.to_dict()
 		cmd = args.pop("cmd", "") if path == "/" else path.removeprefix(API)
+		if _PHIEN["ma"] and self.headers.get("X-Frappe-CSRF-Token", _PHIEN["ma"]) != _PHIEN["ma"]:   # không gửi mã = bộ thử gọi thẳng
+			return self._send(400, json.dumps({"exc_type": "CSRFTokenError", "_server_messages": json.dumps([json.dumps({"message": "Invalid Request"})])}))
 		_request_moi(req, cmd)
 		try:
 			out = 200, json.dumps({"message": _goi(_ham(cmd), args)}, default=str)

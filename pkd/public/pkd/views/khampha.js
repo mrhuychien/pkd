@@ -9,6 +9,7 @@ import { fillItemGroups } from '../components/item-groups.js';
 import { showToast } from '../components/toast.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
+import { nameAxis } from '../components/name-axis.js';
 
 const charts = chartRegistry();
 
@@ -203,7 +204,7 @@ async function renderChart(data, fresh) {
         options: {
             indexAxis: 'y', responsive: true, maintainAspectRatio: false,
             plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => fmtValue(measure, c.parsed.x) } } },
-            scales: { x: { ticks: { callback: (v) => formatVNDShort(v) } } },
+            scales: { x: { ticks: { callback: (v) => formatVNDShort(v) } }, y: nameAxis(document.getElementById('kd-ex-chart'), rows.length) },
         },
     }));
 }

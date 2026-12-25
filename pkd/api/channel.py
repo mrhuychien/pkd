@@ -210,10 +210,10 @@ def _npp(so) -> dict:
 
 
 # ─── MT ──────────────────────────────────────────────────────────────────────
-def _mt_addr_pct(groups, start, end) -> float:
-	"""% hoá đơn MT có shipping_address_name (hygiene)."""
+def _mt_addr_pct(groups, start, end) -> float | None:
+	"""% hoá đơn MT có shipping_address_name (hygiene); None = kỳ này kênh chưa có hoá đơn nào."""
 	if not groups:
-		return 0.0
+		return None
 	row = frappe.db.sql(
 		"""
 		SELECT COUNT(*) AS total,
@@ -228,9 +228,7 @@ def _mt_addr_pct(groups, start, end) -> float:
 		{"s": start, "e": end, "g": tuple(groups)},
 		as_dict=True,
 	)[0]
-	if not row.total:
-		return 0.0
-	return round((row.with_addr or 0) / row.total * 100, 1)
+	return pct(row.with_addr, row.total)
 
 
 def _net_of(customers, start, end, so) -> dict:
@@ -318,7 +316,7 @@ def _mt(chain, so) -> dict:
 	# Hygiene (theo trailing N tháng).
 	trail, before = _trailing(today, n), _trailing(today, n, n)
 	addr_pct = _mt_addr_pct(mt, *trail)
-	addr_ok = addr_pct >= flt(settings.mt_addr_nguong_pct or 80)
+	addr_ok = addr_pct is None or addr_pct >= flt(settings.mt_addr_nguong_pct or 80)
 
 	mtd_map = revenue_by_customer(mt, period["start"], today)
 	trail_map = revenue_by_customer(mt, *trail)

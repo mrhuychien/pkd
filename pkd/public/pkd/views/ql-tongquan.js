@@ -11,6 +11,7 @@ import { paged } from '../components/data-table.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
 import { salesMatrixHtml } from '../components/sales-matrix.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
+import { nameAxis } from '../components/name-axis.js';
 import { renderGovernance } from '../components/governance.js';
 import { oldMonthFooter, sourceNote } from '../components/old-figures.js';
 import { dsoText, gridNote, growthNote, growthSubs } from '../components/ql-growth.js';
@@ -56,7 +57,7 @@ export async function render({ container, query }) {
 
         <div class="kd-grid-2 kd-mt-3 kd-ql-dep">
             <div class="kd-card"><h3 class="kd-font-bold">Phân khúc vòng đời ${noun}</h3><div id="kd-ql-seg" class="kd-mt-2"></div></div>
-            <div class="kd-card"><h3 class="kd-font-bold">Mức độ tập trung (Pareto<span class="kd-ql-ky"></span>)</h3><div id="kd-ql-conc" class="kd-mt-2"></div></div>
+            <div class="kd-card"><h3 class="kd-font-bold">Mức độ tập trung<span class="kd-ql-ky"></span></h3><div id="kd-ql-conc" class="kd-mt-2"></div></div>
         </div>
 
         <h3 class="kd-font-bold kd-mt-3">🩺 Giám sát &amp; sức khoẻ kênh</h3>
@@ -194,7 +195,7 @@ function renderKpis(d) {
             <div class="kd-kpi-sub">Gồm ${formatVNDShort(t.closed_debt.debt)} của ${formatNumber(t.closed_debt.count)} ${noun} đã ngừng</div>` : ''}
         </div>
         <div class="kd-kpi-card">
-            <div class="kd-kpi-label">Cần thanh toán</div>
+            <div class="kd-kpi-label">Cần trả</div>
             <div class="kd-kpi-value ${some(t.required_payment) ? 'warning' : ''}">${formatVNDShort(t.required_payment || 0)}</div>
             <div class="kd-kpi-sub">${d.policy === 'tet' ? 'Mùa Tết: nợ trừ 50% tiền hàng lấy từ 01/11' : 'Bằng số nợ quá hạn'}</div>
         </div>${gridNote(note)}
@@ -233,7 +234,7 @@ function renderCharts(Chart, d) {
     charts.add(new Chart(document.getElementById('kd-ql-top'), {
         type: 'bar',
         data: { labels: top.map((x) => x.customer_name), datasets: [{ label: 'Doanh số', data: top.map((x) => x.revenue), backgroundColor: '#3b82f6' }] },
-        options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => formatCurrency(c.parsed.x) } } }, scales: { x: { ticks: { callback: (v) => formatVNDShort(v) } } } },
+        options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => formatCurrency(c.parsed.x) } } }, scales: { x: { ticks: { callback: (v) => formatVNDShort(v) } }, y: nameAxis(document.getElementById('kd-ql-top'), top.length) } },
     }));
 }
 

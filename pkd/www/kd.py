@@ -46,6 +46,8 @@ def get_context(context: dict) -> dict:
 			"authorized": 1 if authorized else 0,
 			"is_admin": 1 if is_admin else 0,
 			"shell_build": SHELL_BUILD,
+			# Xin mã ngay khi mở trang. Không thì trang khác của phiên (/bc, Desk) xin sau, và mọi lời gọi của thẻ /kd này bị từ chối (400).
+			"csrf_token": frappe.sessions.get_csrf_token(),
 			# Asset theo đường dẫn có phiên bản (băm nội dung) — xem pkd/asset_renderer.py.
 			"asset_version": ver,
 			"asset_base": f"/kd-assets/{ver}",

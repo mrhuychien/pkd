@@ -114,7 +114,7 @@ const NHOM = {
         const hai = (d, ten, v) => ten.forEach((t) => { d[t] = v; });
         for (const [h, fn, f, o] of [
             ['#/npp', 'get_npp_dashboard', (d, v) => { d.debt.buckets.total = v; }, { 'Tổng nợ NPP': 'danger' }],
-            ['#/ql-ov?k=npp', 'overview', (d, v) => hai(d.totals, ['debt', 'required_payment'], v), { 'Tổng công nợ': 'danger', 'Cần thanh toán': 'warning' }],
+            ['#/ql-ov?k=npp', 'overview', (d, v) => hai(d.totals, ['debt', 'required_payment'], v), { 'Tổng công nợ': 'danger', 'Cần trả': 'warning' }],
             ['#/ql-debt?k=npp', 'receivables', (d, v) => { d.totals.overdue = v; hai(d.buckets, Object.keys(d.buckets), v); }, { 'Nợ quá hạn': 'danger', 'Trong hạn': '', '1–30 ngày': '', '31–60 ngày': 'warning', '61–90 ngày': 'warning', '> 90 ngày': 'danger' }],
             ['#/npp-tt', 'get_npp_payment', (d, v) => { hai(d.summary, ['n_cut', 'n_penalty'], v && 2); d.summary.total_thuong_mat = v; }, { 'Cắt thưởng': 'danger', 'Phạt 50%': 'warning', 'Thưởng bị cắt/giảm': 'danger' }],
             ['#/', 'get_governance', (d, v) => { hai(d.health, ['new_90', 'lost_90'], v && 2); d.debt.overdue_pct = v && 20; }, { 'Khách mới 90 ngày': 'success', 'Khách rời bỏ 90 ngày': 'danger', 'Nợ quá hạn': 'warning' }],
@@ -126,7 +126,7 @@ const NHOM = {
         }
         const doi = [];
         for (const n of [2, -3, 0]) { const p = await w.mo('#/', sua('get_governance', (d) => { d.health.net_90 = n; })); doi.push(await chu(p, '#kd-gov-body .kd-stat-tile:nth-child(3) .kd-stat-sub')); await p.context().close(); }
-        T.same('Giám sát: khách mới trừ khách rời bỏ, nói thành câu', doi, ['mới trừ rời bỏ: +2 khách', 'mới trừ rời bỏ: -3 khách', 'số khách không đổi']);
+        T.same('Giám sát: khách mới trừ khách rời bỏ, nói thành câu', doi, ['mới trừ rời bỏ: +2 khách', 'mới trừ rời bỏ: -3 khách', 'mới trừ rời bỏ: 0 khách']);
 
         // Kênh bán vài thùng một tháng: trục số thùng không lặp "0 0 1 1"
         const le = (l) => l.forEach((m, i) => { m.qty = i % 2; }), truc = {};
@@ -356,6 +356,45 @@ const NHOM = {
             await p.context().close();
         }
         T.same('Phân tích sản phẩm, bảng độ phủ trống: nói đúng vì sao', cau, ['Kỳ này kênh chưa bán mã nào.', 'Kỳ này kênh chưa có hoá đơn trên ERPNext nên chưa tính được độ phủ.', 'Mọi SKU đã phủ toàn bộ NPP 🎉', 'Mọi SKU đã phủ toàn bộ NPP 🎉']);
+        // Kênh cả năm chưa bán gì: khách chưa mua không được khen là đã mua đủ
+        const p = await w.mo(`#/ql-khach?k=npp&c=${E(A)}`, sua('customer_detail', (d) => { Object.assign(d.item_groups, { by_group: [], coverage_pct: 0, bought: 0, total_groups: 0, not_bought: [], stopped: [] }); d.products_not_bought = []; }));
+        T.same('Chi tiết khách, kênh 12 tháng qua chưa bán gì', [await chu(p, '#kd-d-body .kd-kpi-value.kd-mt-2'), (await chuCua(khoi(p, 'Độ phủ danh mục').locator('p'))).at(-1), await chuCua(khoi(p, 'Mã hàng CHƯA nhập').locator('p'))],
+            ['— (0/0 nhóm)', '12 tháng qua kênh chưa bán nhóm hàng nào.', ['12 tháng qua kênh chưa bán mã nào.']]);
+        await p.context().close();
+        const tb = await w.mo('#/trungbay', sua('get_display_summary', (d) => { d.available = false; }));
+        T.same('Trưng bày, máy chủ chưa cài Salep: nói đúng lý do', await chu(tb, '#kd-tb-body .kd-empty'), '🧩 Chưa có dữ liệu trưng bày Hệ thống này chưa cài phần mềm trưng bày (Salep). Nhờ quản trị cài giúp.');
+        await tb.context().close();
+    },
+
+    /** Biểu đồ thanh ngang trên điện thoại: tên dài xuống dòng, thanh nào cũng có tên, không tên nào mất phần đầu. */
+    async tenthanh() {
+        const DAI = (i) => (i === 3 ? 'MA-THU-RAT-DAI-KHONG-CO-DAU-CACH-NAO-CA-2026' : `${i + 1}. Bánh thử truyền thống hộp giấy 400g mẫu mới, loại đặc biệt dành làm quà biếu`), dat = (l, k) => l.forEach((r, i) => { r[k] = DAI(i); });
+        const nhieu = (l, n, k) => { l.splice(0, l.length, ...Array.from({ length: n }, (_, i) => ({ ...l[0], [k]: DAI(i) }))); };
+        const sai = [], dem = [];
+        for (const [h, fn, f, ...ids] of [
+            ['#/', 'get_business_report', (d) => { nhieu(d.top_products_revenue, 10, 'item_name'); nhieu(d.top_products_qty, 10, 'item_code'); d.top_products_qty.forEach((r) => { r.old_only = false; }); }, 'kd-bc-sprev', 'kd-bc-spqty'],
+            ['#/ql-ov?k=npp', 'overview', (d) => nhieu(d.customers, 10, 'customer_name'), 'kd-ql-top'],
+            ['#/ql-sp?k=npp', 'products', (d) => nhieu(d.top, 10, 'item_name'), 'kd-sp-top'],
+            ['#/khampha', 'get_revenue_breakdown', (d) => { nhieu(d.rows, 15, 'label'); d.rows.forEach((r) => { r.value = 5e6; }); }, 'kd-ex-chart'],
+            ['#/tet', 'get_tet_business', (d) => { nhieu(d.products, 10, 'item_code'); d.products.forEach((r) => { Object.assign(r, { qty: 5, old_only: false }); }); }, 'kd-tb-qty'],
+        ]) {
+            const p = await w.mo(h, { dt: true, rong: 360, ...sua(fn, f) });
+            if (h === '#/khampha') await T.bam(p, '#kd-ex-run');
+            for (const id of ids) {
+                const b = await p.evaluate((i) => {
+                    const c = window.Chart.getChart(i), y = c.scales.y;
+                    c.ctx.font = `11px ${window.Chart.defaults.font.family}`;
+                    const nhan = y.ticks.map((t) => [].concat(t.label));
+                    return { nhan, ten: c.data.labels, tran: nhan.flat().filter((s) => c.ctx.measureText(s).width > y.width - 10), cao: y.height / c.data.labels.length };
+                }, id);
+                dem.push(b.nhan.length);
+                b.ten.forEach((t, i) => { const x = b.nhan[i] || [], lien = x.join(i === 3 ? '' : ' '); if (x.length > 2 || (lien.endsWith('…') ? !t.startsWith(lien.slice(0, -1)) || lien.length < 25 : lien !== t)) sai.push(`${id}: ${lien || '(mất tên)'}`); });
+                if (b.tran.length || b.cao < 26) sai.push(`${id}: ${b.tran.length} dòng quá rộng, mỗi thanh ${b.cao.toFixed(1)}px`);
+            }
+            await T.sach(p, `${h} 360: tên dài trên biểu đồ`);
+            await p.context().close();
+        }
+        T.same('360: sáu biểu đồ, thanh nào cũng có tên đọc từ đầu, tối đa hai dòng, không chồng nhau', [sai, dem], [[], [10, 10, 10, 10, 15, 10]]);
     },
 
     /** Mọi màn: tiền viết một kiểu, ngày viết một kiểu, không lộ tên cột, chữ lập trình. */
@@ -364,8 +403,8 @@ const NHOM = {
             `/ql-khach?k=npp&c=${E(A)}`, `/ql-khach?k=mt&c=${E(D)}`, '/ql-target?k=npp', '/ql-target?k=mt', '/ql-alert?k=npp', '/ql-alert?k=mt', '/ql-debt?k=npp', '/ql-debt?k=mt', '/ql-ds?k=npp'];
         const LA = [['tiền kiểu "6,126,840đ"', /\d,\d{3}\b/], ['số dính chữ d, đ', /\d(?:đ|d)(?![\p{L}\d])/u], ['ngày kiểu máy', /\b20\d\d-\d\d-\d\d\b/], ['"-0"', /(?<![\d.,-])-0(?![\d.,-])/],
             ['chữ kỹ thuật', /\b(net_total|is_return|is_opening|docstatus|custom_\w+|roster|snapshot|trailing|coverage|sku mix|sell-(?:in|out)|run-rate|period-aligned|opening|bucket|aging|white space|cross-sell|hygiene|attribution|payment entry|sales invoice|credit limit|territory|action center|drill|fixture|app npp)\b/i],
-            ['viết tắt lạ', /(?<![\p{L}\d-])(GL|FY|3T|KH thiếu|MTD|YoY|vs|tap|TH|\d+N|12T|D-\d+|mốc D)(?![\p{L}\d])/u], ['phần trăm dấu chấm', /\d\.\d{1,2}%/],
-            ['chữ của người viết phần mềm', /Error Log|\b(portal|user|server|site)\b/i]];
+            ['viết tắt lạ', /(?<![\p{L}\d-])(GL|FY|3T|KH thiếu|MTD|YTD|YoY|Pareto|vs|tap|TH|\d+N|12T|D-\d+|mốc D)(?![\p{L}\d])/u], ['phần trăm dấu chấm', /\d\.\d{1,2}%/],
+            ['chữ của người viết phần mềm', /Error Log|\b(portal|user|server|site|bench|migrate|copy|link)\b/i]];
         const viec = [...MAN], sai = [];
         await Promise.all([0, 1, 2].map(async () => {
             while (viec.length) {

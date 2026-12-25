@@ -152,13 +152,16 @@ _SOLD_BY = {"item": "sii.item_code, i.item_name, i.item_group", "group": "i.item
 def _sold(by, customers, start, end, where="", params=()) -> list[dict]:
 	"""Hàng bán của các khách này trong [start, end], gộp theo mã hàng (by "item") hay nhóm hàng ("group"), nhiều tiền trước:
 	[{item_code, item_name, item_group, revenue, qty, buyers}]. revenue: mọi đơn vị tính; qty: số THÙNG, None = không dòng nào bán theo
-	thùng; buyers: số khách có mua, chỉ trả hàng thì không tính. Dòng không ghi mã hàng bị bỏ."""
+	thùng; buyers: số khách có mua, chỉ trả hàng thì không tính. Dòng không ghi mã hàng bị bỏ.
+
+	STRAIGHT_JOIN: đọc hoá đơn của khách trước. Để MariaDB tự chọn thì khi ít mã hàng nó đi từ bảng Item, đọc cả lịch sử bán của từng mã
+	(60.000 hoá đơn: 6 giây thay vì 1)."""
 	cols = _SOLD_BY[by]
 	return [{**r, "revenue": flt(r["revenue"]), "qty": None if r["qty"] is None else flt(r["qty"]), "buyers": int(r["buyers"])}
 		for r in frappe.db.sql(
-			f"""SELECT {cols}, SUM(sii.net_amount) AS revenue, SUM(IF(sii.uom IN %s, sii.qty, NULL)) AS qty,
+			f"""SELECT STRAIGHT_JOIN {cols}, SUM(sii.net_amount) AS revenue, SUM(IF(sii.uom IN %s, sii.qty, NULL)) AS qty,
 			          COUNT(DISTINCT IF(IFNULL(si.is_return,0)=0, si.customer, NULL)) AS buyers
-			   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
+			   FROM `tabSales Invoice` si JOIN `tabSales Invoice Item` sii ON sii.parent=si.name
 			   JOIN `tabItem` i ON sii.item_code=i.item_code
 			   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
 			     AND IFNULL(si.is_opening,'No')!='Yes' {where}
@@ -624,6 +627,7 @@ def white_space(channel: str, item_group: str, months: int = 3) -> list[dict]:
 def targets(channel: str, months: int = 1, hist=None) -> dict:
 	"""% hoàn thành mục tiêu/khách. So theo TIẾN ĐỘ (pace), không so target cả kỳ. rows[].suggested: mục tiêu gợi ý một tháng = bình quân
 	3 tháng TRỌN gần nhất × 1,1, khách mới mua thì chia cho số tháng kể từ lần mua đầu; None = chưa có tháng trọn nào đủ số.
+	totals.revenue: cả kênh; totals.attainment_pct: chỉ khách ĐÃ đặt mục tiêu.
 
 	hist=1 và có số hệ thống cũ → doanh số kỳ gồm số cũ; rows[].ly + totals.ly = doanh số CẢ các tháng này năm trước (None khi
 	có tháng không hệ thống nào đủ số); history {cutover, label, ly_label "T12/2025" | "T10–T12/2025", unlinked + ly_unlinked
@@ -670,12 +674,12 @@ def _targets(channel, months, so) -> dict:
 	elapsed_days = (months - 1) * 30 + today.day
 	expected_pace = (elapsed_days / total_days * 100) if total_days else 0
 	rows = []
-	t_target = t_rev = 0.0
+	t_target = t_rev = t_done = 0.0
 	for c in customers:
 		monthly_t = flt(c.get("custom_monthly_target"))
 		target = monthly_t * months
 		rev = rev_map.get(c["name"], 0.0)
-		t_target += target; t_rev += rev
+		t_target += target; t_rev += rev; t_done += rev if target else 0.0
 		rows.append({"customer": c["name"], "customer_name": c["customer_name"],
 			"territory": _resolve_province(c.get("territory"), c["customer_name"]),
 			"monthly_target": monthly_t, "target": target, "revenue": rev,
@@ -686,7 +690,7 @@ def _targets(channel, months, so) -> dict:
 	return {"meta": _meta(channel), "available": True, "months": months, "rows": rows,
 		"expected_pace_pct": expected_pace,
 		"totals": {"target": t_target, "revenue": t_rev,
-			"attainment_pct": (t_rev / t_target * 100) if t_target else None,
+			"attainment_pct": (t_done / t_target * 100) if t_target else None,
 			**({"ly": None if ly_map is None else sum(r["ly"] for r in rows)} if so else {})}, **extra}
 
 
@@ -956,9 +960,9 @@ def slow_skus(channel: str, days: int = 60) -> list[dict]:
 	if not names:
 		return []
 	rows = frappe.db.sql(
-		"""SELECT sii.item_code, i.item_name, MAX(IF(IFNULL(si.is_return,0)=0, si.posting_date, NULL)) AS last_sold,
+		"""SELECT STRAIGHT_JOIN sii.item_code, i.item_name, MAX(IF(IFNULL(si.is_return,0)=0, si.posting_date, NULL)) AS last_sold,
 		          SUM(IF(sii.uom IN %s, sii.qty, NULL)) AS qty
-		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
+		   FROM `tabSales Invoice` si JOIN `tabSales Invoice Item` sii ON sii.parent=si.name
 		   JOIN `tabItem` i ON sii.item_code=i.item_code
 		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s AND IFNULL(si.is_opening,'No')!='Yes'
 		   GROUP BY sii.item_code, i.item_name HAVING last_sold < %s ORDER BY last_sold ASC, sii.item_code""",

@@ -26,7 +26,7 @@
         authorized: {{ (authorized or 0)|tojson }},
         isAdmin: {{ (is_admin or 0)|tojson }},
         baseUrl: "{{ frappe.utils.get_url() }}",
-        csrfToken: "{{ frappe.session.csrf_token if frappe.session.csrf_token else '' }}",
+        csrfToken: {{ csrf_token|tojson }},
         // Phiên bản asset (băm nội dung) — ổn định giữa các lần tải, đổi khi code đổi.
         assetVersion: {{ asset_version | tojson }}
     };

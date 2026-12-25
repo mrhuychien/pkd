@@ -69,7 +69,7 @@ async function load() {
 }
 
 const PHASE_NOTE = {
-    pending: 'Kỳ CHƯA tới ngày chốt — số phải thu là dự kiến, chưa tính quá hạn.',
+    pending: 'Kỳ CHƯA tới ngày chốt — số còn nợ đến hạn là dự kiến, chưa tính quá hạn.',
     in_window: 'Đang trong cửa sổ thanh toán (chưa quá hạn) — theo dõi để nhắc NPP.',
     overdue: 'Đã qua hạn — các NPP còn nợ bên dưới bị tính ngày quá hạn & ảnh hưởng thưởng.',
 };

@@ -57,13 +57,13 @@ function renderBody(d) {
         <div class="kd-kpi-grid">
             <div class="kd-kpi-card"><div class="kd-kpi-label">Khách mới tháng này</div>
                 <div class="kd-kpi-value">${formatNumber(nc.count || 0)}</div>
-                <div class="kd-kpi-sub">Đơn đầu tiên rơi vào tháng này</div></div>
-            <div class="kd-kpi-card"><div class="kd-kpi-label">Tỷ lệ có đơn thứ 2</div>
+                <div class="kd-kpi-sub">Mua lần đầu trong tháng này</div></div>
+            <div class="kd-kpi-card"><div class="kd-kpi-label">Tỷ lệ mua lần thứ 2</div>
                 <div class="kd-kpi-value">${percent(sor, 0)}</div>
-                <div class="kd-kpi-sub">${sor == null ? 'Chưa có khách mới nào trong 180 ngày qua' : 'trong số khách có đơn đầu 180 ngày qua'}</div></div>
+                <div class="kd-kpi-sub">${sor == null ? 'Chưa có khách mới nào trong 180 ngày qua' : 'trong số khách mua lần đầu 180 ngày qua'}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Khách quen im ắng</div>
                 <div class="kd-kpi-value warning">${formatNumber((d.quiet_regulars || []).length)}</div>
-                <div class="kd-kpi-sub">Đã mua từ 3 đơn, nay quá nhịp mua</div></div>
+                <div class="kd-kpi-sub">Đã mua từ 3 lần, nay quá nhịp mua</div></div>
         </div>
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Doanh số 12 tháng</h3>
@@ -71,7 +71,8 @@ function renderBody(d) {
 
         ${territoryBlock}
 
-        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Khách quen im ắng</h3>
+        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Khách quen im ắng</h3>
+            <div class="kd-text-sm kd-text-muted kd-mb-2">Mấy hoá đơn cùng một ngày tính là một lần mua.</div>
             ${(d.quiet_regulars || []).length ? pagedTable({
                 columns: [
                     { key: 'customer_name', label: 'Khách', render: (r) => `<a href="${customerHref(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` },

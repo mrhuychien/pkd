@@ -118,8 +118,10 @@ async function kiemBaoCao(p, nhan) {
     ca({ 'luỹ kế: năm trước thiếu số từ tháng đầu': lkNay[0] !== null && lkTruoc[0] === null, 'luỹ kế: năm nay thiếu số từ tháng đầu': lkNay[0] === null });
     T.same(`${nhan}: biểu đồ tháng và luỹ kế, tháng thiếu số để trống`, [await bd('kd-bc-inout'), await bd('kd-bc-cum')],
         [[d.months.map((r) => M(r, r.gross)), d.months.map((r) => M(r, r.returns)), nam(d.prev.months)], lkNay[0] === null ? null : lkTruoc[0] === null ? [lkNay] : [lkNay, lkTruoc]]);
+    const homNay = d.asof.split('-').map(Number), dang = !ho(d, 'cur').length && homNay[2] < new Date(homNay[0], homNay[1], 0).getDate() && d.months.find((m) => m.key === d.asof.slice(0, 7));
+    ca({ 'luỹ kế: tháng đang chạy chưa hết': dang && lkTruoc[0] !== null, 'luỹ kế: năm đã xong': !dang && lkTruoc[0] !== null });
     T.same(`${nhan}: câu dưới biểu đồ luỹ kế`, await cacChu(p, `${await the(p, 'Luỹ kế thực bán')} .kd-text-muted`), [lkNay[0] === null ? `Chưa tính được luỹ kế của năm này: thiếu số ${dsThang(ho(d, 'cur'))}.`
-        : lkTruoc[0] === null ? `Không vẽ năm trước: thiếu số ${dsThang(ho(d, 'prev'))}.` : `So cùng tháng của hai năm tài chính, cộng dồn từ ${d.months[0].label}. Khoảng cách hai đường là mức tăng/giảm tích luỹ.${ho(d).length ? ' Năm có tháng thiếu số thì đường luỹ kế dừng trước tháng đó.' : ''}`]);
+        : lkTruoc[0] === null ? `Không vẽ năm trước: thiếu số ${dsThang(ho(d, 'prev'))}.` : `So cùng tháng của hai năm tài chính, cộng dồn từ ${d.months[0].label}. Khoảng cách hai đường là mức tăng/giảm tích luỹ${dang ? `, trừ ${dang.label}: tháng này mới có ${homNay[2]} ngày, đường năm trước là cả tháng` : ''}.${ho(d).length ? ' Năm có tháng thiếu số thì đường luỹ kế dừng trước tháng đó.' : ''}`]);
     const h = v.history, tronCu = h.cur && v.period.end.slice(0, 7) <= h.cutover;
     ca({ 'bản đồ: năm trọn ở hệ thống cũ': tronCu, 'bản đồ: năm ở cả hai hệ thống': h.cur && !tronCu, 'bản đồ: năm chỉ có hoá đơn trên ERPNext': !h.cur });
     T.check(`${nhan}: nguồn tỉnh của bản đồ`, gc.startsWith(`Nguồn tỉnh: ${tronCu ? 'tỉnh ghi ở khách trong hệ thống cũ' : `${v.source === 'customer' ? 'tỉnh trong hồ sơ khách (hoá đơn trên ERPNext chưa có cột tỉnh)' : 'cột tỉnh trên hoá đơn'}${h.cur ? '; phần của hệ thống cũ theo tỉnh ghi ở khách' : ''}`} · doanh số chưa VAT`), gc);
@@ -219,7 +221,7 @@ async function kiemNgay(p, nhan) {
         ...(r || lyDo ? nguon(d) : [])));
     T.same(`${nhan}: ${hien ? 'có' : 'không có'} phần theo ngày`, await p.evaluate(() => ['kd-dd-stack', 'kd-dd-days', 'kd-dd-cust-table'].map((i) => !!document.getElementById(i))), [hien, hien, hien]);
     if (!hien) return;
-    T.same(`${nhan}: đường luỹ kế ${coDuong ? 'có' : 'không có'} tháng trước`, [!!await the(p, `Luỹ kế thực bán ${coDuong ? `— tháng này và ${k.prev_label}` : 'trong tháng'}`), (await bieuDo(p, 'kd-dd-cum')).sets.map((s) => s.data)],
+    T.same(`${nhan}: đường luỹ kế ${coDuong ? 'có' : 'không có'} tháng trước`, [!!await the(p, `Luỹ kế thực bán ${coDuong ? `— ${k.is_current ? 'tháng này' : `T${thang}`} và ${k.prev_label}` : 'trong tháng'}`), (await bieuDo(p, 'kd-dd-cum')).sets.map((s) => s.data)],
         [true, [d.cum.cur, ...(coDuong ? [d.days.map((_, i) => d.cum.prev[i] ?? null)] : [])]]);
 }
 
