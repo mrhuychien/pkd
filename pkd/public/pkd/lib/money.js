@@ -161,7 +161,8 @@ export function readPasted(text, rows) {
         if (!l.amount) return miss(l.two ? BLANK : NO_MONEY);
         if (l.two) return miss(numeric(l.amount) ? TWO : `cột cuối không phải số tiền: ${JUST}`);
         if (l.see) return miss(`có hai cột số (xem dòng ${l.see}): ${JUST}`);
-        if (l.rows) return miss(l.rows);
+        const { rows } = first.get(l.who[0]);   // hai dòng khác số là đủ để hỏi lại mọi dòng của khách đó: 60 tr, 40 tr, 60 tr thì dòng thứ ba cũng chưa phải mục tiêu
+        if (rows) return miss(l.rows || rows);
         if (head && /^[\d., ]+$/.test(squash(l.amount))) return miss(`dòng ${head.line} ghi số tính bằng ${SCALE.exec(squash(head.raw)).slice(1).find(Boolean)}: đổi ra đủ số đồng rồi bỏ dòng đó, hoặc thêm "k", "tr", "tỷ" vào từng số`);
         const { value, why } = readMoney(l.amount), [customer] = l.who;
         if (value === null) return miss(why);
