@@ -18,7 +18,7 @@ class NoChart {
 }
 
 export function loadChartLib() {
-    chartLib ||= new Promise((resolve) => {
+    chartLib = chartLib || new Promise((resolve) => {
         if (window.Chart) return resolve(window.Chart);
         const s = document.createElement('script');
         s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js';

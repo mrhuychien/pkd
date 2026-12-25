@@ -89,7 +89,7 @@
 
 .kd-app::before {
     content: '';
-    position: fixed; inset: 0;
+    position: fixed; top: 0; right: 0; bottom: 0; left: 0;
     background:
         radial-gradient(ellipse at 20% 20%, var(--kd-season-glow) 0%, transparent 50%),
         radial-gradient(ellipse at 80% 80%, var(--kd-season-glow) 0%, transparent 50%);
@@ -225,7 +225,7 @@
 
 /* ─── Modal ─── */
 .kd-modal-mount {
-    position: fixed; inset: 0;
+    position: fixed; top: 0; right: 0; bottom: 0; left: 0;
     background: rgba(15, 23, 42, 0.5);
     backdrop-filter: blur(4px);
     -webkit-backdrop-filter: blur(4px);
@@ -265,7 +265,7 @@
 
 /* ─── Loading overlay ─── */
 .kd-loading-mount {
-    position: fixed; inset: 0;
+    position: fixed; top: 0; right: 0; bottom: 0; left: 0;
     background: rgba(15, 23, 42, 0.7);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
@@ -468,8 +468,8 @@
     .kd-table td { column-gap: 12px; }
     .kd-table td::before { white-space: normal; overflow-wrap: normal; text-align: left; }
     .kd-table td:first-child:not(:has(*)) { overflow-wrap: anywhere; }
-    .kd-table td:has(> .kd-tg2-input) { flex-wrap: wrap; justify-content: flex-end; }
-    .kd-table td:has(> .kd-tg2-input)::before { flex: 1 0 100%; margin-bottom: 4px; }
+    .kd-table td.kd-tg2-cell { flex-wrap: wrap; justify-content: flex-end; }
+    .kd-table td.kd-tg2-cell::before { flex: 1 0 100%; margin-bottom: 4px; }
 }
 
 /* ─── Dashboard view ─── */

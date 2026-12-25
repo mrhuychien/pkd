@@ -2,6 +2,7 @@ import { html } from '../lib/dom.js';
 import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { readMoney, readPasted } from '../lib/money.js';
+import { written, show, typed } from '../lib/money-field.js';
 import { turn } from '../lib/turn.js';
 import { percent } from '../lib/percent.js';
 import { banner } from '../components/banner.js';
@@ -23,11 +24,11 @@ let _rows = [];                 // toàn bộ dòng (mọi trang); [] = chưa t�
 let _totals = {};               // doanh số và số năm trước của cả bảng; mục tiêu thì cộng từ _rows
 let _ly = null;                 // có số hệ thống cũ: {label "Cả T12/2025", note}, để đối chiếu khi đặt mục tiêu
 let _saving = null;             // lượt ghi đang chạy (Promise)
+let _sending = [];              // mã các khách trong lượt ghi đó
 const _pending = new Map();     // customer → bản nháp {text, value, why} chưa lưu — sống sót khi chuyển trang, đổi kỳ, lưu khách khác
 const draft = (text) => ({ text, ...readMoney(text) });   // value null = chưa đọc được số: không lưu, không coi là 0
-const amountDraft = (n) => draft(formatNumber(n));
-/** Số viết trong ô. Chưa có mục tiêu thì để trống: có sẵn số 0 mà con trỏ rơi vào trước nó thì 150000000 gõ vào thành 1.500.000.000. */
-const written = (n) => (n ? formatNumber(n) : '');
+const amountDraft = (n) => draft(written(n));
+const rowOf = (customer) => _rows.find((r) => r.customer === customer);
 /** Câu dưới ô: vì sao chưa đọc được; số vừa gõ, dán đọc được mà quá nhỏ với một mục tiêu tháng thì nói rõ đang hiểu là bao nhiêu (chữ xám, vẫn lưu được). */
 const remark = ({ value, why } = {}) => (value > 0 && value < 1e6
     ? `<span class="kd-text-muted">đang hiểu là ${formatNumber(value)} đồng; tính bằng nghìn hay triệu thì thêm "k", "tr"</span>` : escapeHtml(why || ''));
@@ -88,7 +89,8 @@ export async function render({ container, query }) {
 
 async function load(months) {
     _months = months;
-    if (!_saving) _rows.forEach((r) => { if (!isDraft(r)) _pending.delete(r.customer); });   // nháp trùng số đang lưu: giữ lại thì nó đè mục tiêu người khác vừa sửa
+    // Nháp trùng số đang lưu: giữ lại thì nó đè mục tiêu người khác vừa sửa. Khách đang ghi dở thì chưa biết có trùng không: để nguyên.
+    _rows.forEach((r) => { if (!isDraft(r) && !_sending.includes(r.customer)) _pending.delete(r.customer); });
     const fresh = turn('kd-tg2-totals'), table = byId('kd-tg2-table');
     // Gõ vào bảng sắp bị thay thì số bị cụt, bấm "Lưu" thì bảng mới vẫn hiện mục tiêu cũ. pointerEvents: điện thoại cũ chưa có inert.
     const wait = (on) => { table.inert = on; Object.assign(table.style, { pointerEvents: on ? 'none' : '', opacity: on ? 0.5 : '' }); };
@@ -147,7 +149,12 @@ function lyNote(h, ly) {
     return out.join(' ');
 }
 
-const isDraft = (r) => _pending.has(r.customer) && _pending.get(r.customer).value !== (r.monthly_target || 0);
+/** Nháp khác số đang lưu. Chữ vẫn y như màn đã viết thì là số đang lưu, kể cả khi số đó quá nhỏ (150đ): coi là chữ chưa đọc được thì một dòng
+ *  chưa đụng tới cũng chặn "Lưu tất cả". */
+const isDraft = (r) => {
+    const p = _pending.get(r.customer);
+    return !!p && p.value !== (r.monthly_target || 0) && p.text !== written(r.monthly_target);
+};
 const draftBadge = (r) => (isDraft(r) ? ' <span class="kd-badge kd-badge-warning">nháp</span>' : '');
 
 /** Mục tiêu 150đ là "150.000.000" mà bản trước đọc dấu chấm thành dấu thập phân rồi lưu: % đạt vọt lên nên nằm tít trang cuối. */
@@ -175,7 +182,7 @@ function drawTable() {
                     return html`<tr>
                     <td data-label="${noun}"><strong>${escapeHtml(r.customer_name)}</strong><span class="kd-tg2-draft">${draftBadge(r)}</span></td>
                     <td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td>
-                    <td data-label="Mục tiêu/tháng" style="white-space:nowrap;">
+                    <td data-label="Mục tiêu/tháng" class="kd-tg2-cell" style="white-space:nowrap;">
                         <input type="text" inputmode="decimal" autocomplete="off" placeholder="0" class="kd-tg2-input" data-c="${escapeHtml(r.customer)}" data-sug="${r.suggested || 0}" value="${escapeHtml(p ? p.text : written(r.monthly_target))}"
                                style="width:130px;padding:6px 8px;border:1px solid var(--kd-border);border-radius:8px;background:var(--kd-surface);color:var(--kd-text);">
                         <button class="kd-tg2-save" data-c="${escapeHtml(r.customer)}" type="button" style="padding:6px 10px;font-size:.8rem;border:none;border-radius:8px;background:var(--kd-season-grad);color:#fff;font-weight:700;cursor:pointer;">Lưu</button>
@@ -193,13 +200,14 @@ function drawTable() {
         </table></div>`,
         onDraw: (el) => {
             el.querySelectorAll('.kd-tg2-input').forEach((inp) => {
-                inp.addEventListener('input', () => { _pending.set(inp.dataset.c, draft(inp.value)); tell(inp); });
+                show(inp, inp.value);
+                inp.addEventListener('input', () => { _pending.set(inp.dataset.c, draft(typed(inp))); tell(inp); paint(rowOf(inp.dataset.c)); });
                 inp.addEventListener('change', () => settle(inp));   // rời ô: viết lại số đã hiểu ("150 tr" → 150.000.000) cho người gõ đối chiếu
             });
             el.querySelectorAll('.kd-tg2-save').forEach((b) => b.addEventListener('click', () => saveTarget(b.dataset.c)));
             el.querySelectorAll('.kd-tg2-use').forEach((b) => b.addEventListener('click', () => {
                 const inp = inputOf(b.dataset.c);
-                if (inp) { inp.value = formatNumber(inp.dataset.sug || 0); settle(inp); inp.focus(); }
+                if (inp) { show(inp, written(Number(inp.dataset.sug))); settle(inp); inp.focus(); }
             }));
         },
     }) + (_ly ? _ly.note : '');
@@ -220,10 +228,11 @@ const afterPress = (draw) => { if (_press) _press.then(draw); else draw(); };
 
 /** Chốt chữ trong ô thành bản nháp: đọc được thì viết lại theo kiểu 150.000.000, không thì ghi lý do dưới ô. */
 function settle(inp) {
-    const d = draft(inp.value);
-    if (d.value !== null) inp.value = d.text = written(d.value);
+    const d = draft(typed(inp));
+    if (d.value !== null) show(inp, written(d.value));
+    d.text = inp.value;
     _pending.set(inp.dataset.c, d);
-    afterPress(() => { tell(inp, d); paint(_rows.find((r) => r.customer === inp.dataset.c)); });
+    afterPress(() => { tell(inp, d); paint(rowOf(inp.dataset.c)); });
     return d;
 }
 
@@ -246,18 +255,16 @@ function fillSuggestions() {
     if (n) drawTable();   // vẽ lại để thấy giá trị + badge nháp
     const rest = left ? `Còn ${left} khách chưa có mục tiêu mà cũng không có gợi ý, nhập tay.` : '';
     if (n) showToast(`Đã điền gợi ý cho ${n} khách (mọi trang) — kiểm tra rồi "Lưu tất cả". ${rest}`.trim(), 'info', rest ? 6000 : undefined);
-    else showToast(rest || 'Tất cả đã có mục tiêu', rest ? 'info' : 'success');
+    else showToast(rest || 'Không còn ô trống nào có gợi ý để điền', 'info');
 }
 
 /** Lưu mọi bản nháp khác giá trị server (gom từ TẤT CẢ các trang). Còn ô chưa đọc được số thì chưa lưu gì cả. */
 async function saveAll() {
     if (busy()) return;
     const changed = [], unread = [];
-    _rows.forEach((r) => {
-        const p = _pending.get(r.customer);
-        if (!p) return;
-        if (p.value === null) unread.push(r);
-        else if (p.value !== (r.monthly_target || 0)) changed.push({ customer: r.customer, amount: p.value });
+    _rows.filter(isDraft).forEach((r) => {
+        const { value } = _pending.get(r.customer);
+        if (value === null) unread.push(r); else changed.push({ customer: r.customer, amount: value });
     });
     if (unread.length) {
         showToast(`Chưa lưu: ${unread.length} ô chưa đọc được số (${unread.slice(0, 3).map((r) => r.customer_name).join(', ')}${unread.length > 3 ? '…' : ''})`, 'warning', 6000);
@@ -279,6 +286,7 @@ async function save(list, send) {
     const goal = (l) => `mục tiêu ${l.length === 1 ? `của ${nameOf[l[0].customer]}` : `${l.length} khách`}`;
     let end;
     _saving = new Promise((ok) => { end = ok; });
+    _sending = list.map((x) => x.customer);
     try {
         const gone = (await send(list)).missing || [], done = list.filter((x) => !gone.includes(x.customer)), set = done.filter((x) => x.amount), off = done.filter((x) => !x.amount);
         applySaved(done);
@@ -288,6 +296,7 @@ async function save(list, send) {
         showToast(`Lỗi lưu: ${err.message}`, 'error');
     }
     _saving = null;
+    _sending = [];
     end();
 }
 
@@ -295,7 +304,7 @@ async function save(list, send) {
 function applySaved(done) {
     done.forEach(({ customer, amount }) => {
         if (_pending.get(customer)?.value === amount) _pending.delete(customer);
-        const r = _rows.find((x) => x.customer === customer);
+        const r = rowOf(customer);
         if (!r) return;   // đã sang kênh khác
         r.monthly_target = amount;
         r.target = amount * _months;
@@ -305,6 +314,7 @@ function applySaved(done) {
     const warn = byId('kd-tg2-warn');
     if (!warn || !_rows.length) return;   // đã rời màn, hay bảng đang tải lại
     drawTotals();
+    warn.style.minHeight = `${warn.getBoundingClientRect().height}px`;   // câu nhắc ngắn đi thì giữ chỗ tới lần vẽ lại bảng: bảng nhích lên thì cú bấm sang dòng kế bị trượt
     warn.innerHTML = tinyNote();
 }
 
@@ -325,6 +335,6 @@ async function saveTarget(customer) {
     if (busy()) return;
     const d = settle(inputOf(customer));
     if (d.value === null) { showToast(`Chưa lưu: ${d.why}`, 'warning'); return; }
-    if (!isDraft(_rows.find((r) => r.customer === customer))) { showToast('Không có thay đổi để lưu', 'info'); return; }
+    if (!isDraft(rowOf(customer))) { showToast('Không có thay đổi để lưu', 'info'); return; }
     await save([{ customer, amount: d.value }], ([x]) => api.mgr.setTarget(x.customer, x.amount));
 }

@@ -3,6 +3,7 @@ import { formatVNDShort, formatNumber, formatCurrency, escapeHtml } from '../lib
 import * as api from '../lib/api.js';
 import * as store from '../lib/store.js';
 import { readMoney } from '../lib/money.js';
+import { written, show, typed } from '../lib/money-field.js';
 import { percent } from '../lib/percent.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
@@ -98,12 +99,12 @@ function renderGrid(attMap) {
     });
 }
 
-const shown = (n) => (n ? formatNumber(n) : '');   // có sẵn số 0 mà con trỏ rơi vào trước nó thì số gõ vào thành gấp mười
-
 function openEditor(thang, kenh) {
     const cell = _cells[cellKey(thang, kenh)] || { thang, kenh, chi_tieu_thang: null, items: [] };
     const label = CH.find(([k]) => k === kenh)?.[1] || kenh, nam = _nam;
-    let items = (cell.items || []).map((it) => ({ ...it, chi_tieu: Math.round(it.chi_tieu || 0) }));   // số lẻ nhập trên Desk: ô hiện số nguyên thì cộng cũng số nguyên
+    let goal = written(cell.chi_tieu_thang);   // chữ trong ô chỉ tiêu tháng, theo ý người gõ
+    // Số lẻ nhập trên Desk: ô hiện số nguyên thì cộng cũng số nguyên. Dưới 1.000đ thì ô hiện cả phần lẻ (xem written).
+    const items = (cell.items || []).map((it) => ({ ...it, chi_tieu: it.chi_tieu >= 1000 ? Math.round(it.chi_tieu) : it.chi_tieu || 0 }));
     const ly = _ly[cellKey(thang, kenh)];
     let lyGroups = null;   // {nhóm hàng: thực bán cả tháng đó năm trước}, về sau khi hộp đã mở
 
@@ -112,7 +113,7 @@ function openEditor(thang, kenh) {
     const body = html`<fieldset id="kd-tg-form" style="border:0;margin:0;padding:0;min-width:0;">
         <div class="kd-font-bold kd-mb-2">${label} · Tháng ${thang}/${_nam}</div>
         <label class="kd-w-full">Chỉ tiêu tháng (VND)
-            <input type="text" inputmode="decimal" autocomplete="off" id="kd-tg-total" class="kd-w-full" value="${shown(cell.chi_tieu_thang)}" placeholder="vd 900.000.000 hay 900 tr"
+            <input type="text" inputmode="decimal" autocomplete="off" id="kd-tg-total" class="kd-w-full" value="${goal}" placeholder="vd 900.000.000 hay 900 tr"
                    style="padding:10px;border-radius:10px;border:1px solid var(--kd-border);margin-top:4px;">
         </label>${_history ? `<div class="kd-text-sm kd-text-muted kd-mt-2" id="kd-tg-ly">Cùng tháng năm trước (T${thang}/${_nam - 1}): ${
             ly == null ? 'chưa có đủ số cả tháng' : `thực bán <b>${formatCurrency(ly)}</b>`}</div>` : ''}
@@ -139,12 +140,12 @@ function openEditor(thang, kenh) {
         itemsWrap.innerHTML = items.map((it, i) => `
             <div class="kd-flex kd-items-center" style="gap:6px;margin-bottom:6px;">
                 <select data-i="${i}" class="kd-tg-ig" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--kd-border);"></select>
-                <input type="text" inputmode="decimal" autocomplete="off" data-i="${i}" class="kd-tg-amt" value="${escapeHtml(it.text ?? shown(it.chi_tieu))}" placeholder="VND" style="width:120px;padding:8px;border-radius:8px;border:1px solid var(--kd-border);">
+                <input type="text" inputmode="decimal" autocomplete="off" data-i="${i}" class="kd-tg-amt" value="${escapeHtml(it.text ?? written(it.chi_tieu))}" placeholder="VND" style="width:120px;padding:8px;border-radius:8px;border:1px solid var(--kd-border);">
                 <button type="button" data-i="${i}" class="kd-tg-del kd-icon-btn" style="color:var(--kd-danger);"><i class="fas fa-trash"></i></button>
             </div>${ly == null ? '' : '<div class="kd-text-sm kd-text-muted kd-old-tg"></div>'}`).join('');
         fillGroups();
         itemsWrap.querySelectorAll('.kd-tg-ig').forEach((el) => el.addEventListener('change', (e) => { items[Number(e.target.dataset.i)].item_group = e.target.value; showLy(); validate(); }));
-        itemsWrap.querySelectorAll('.kd-tg-amt').forEach((el) => onMoney(el, () => { const it = items[Number(el.dataset.i)]; it.text = el.value; it.chi_tieu = readMoney(el.value).value; }));
+        itemsWrap.querySelectorAll('.kd-tg-amt').forEach((el) => onMoney(el, (text) => { Object.assign(items[Number(el.dataset.i)], { text, chi_tieu: readMoney(text).value }); }));
         itemsWrap.querySelectorAll('.kd-tg-del').forEach((el) => el.addEventListener('click', (e) => { items.splice(Number(e.currentTarget.dataset.i), 1); renderItems(); validate(); }));
         showLy();
         validate();
@@ -167,20 +168,21 @@ function openEditor(thang, kenh) {
         });
     }
 
-    /** Ô tiền: đọc lại sau mỗi phím; rời ô thì viết lại số đã hiểu ("900 tr" → 900.000.000) cho người gõ đối chiếu. */
-    function onMoney(el, take = () => {}) {
-        el.addEventListener('input', () => { take(); validate(); });
+    /** Ô tiền: đọc lại sau mỗi phím; rời ô thì viết lại số đã hiểu ("900 tr" → 900.000.000) cho người gõ đối chiếu. take: nhận chữ theo ý người gõ. */
+    function onMoney(el, take) {
+        show(el, el.value);
+        el.addEventListener('input', () => { take(typed(el)); validate(); });
         el.addEventListener('change', () => {
-            const { value } = readMoney(el.value);
-            if (value !== null && el.value.trim()) el.value = formatNumber(value);
-            take();
+            const { value } = readMoney(typed(el));
+            if (value !== null) show(el, written(value));
+            take(el.value);
             validate();
         });
     }
 
     /** Vì sao chưa lưu được | ''. Ô không đọc được số thì nói ra, không coi là 0. */
     function problem() {
-        const total = readMoney(totalInput.value);
+        const total = readMoney(goal);
         if (total.value === null) return `Chỉ tiêu tháng: ${total.why}`;
         const bad = items.findIndex((it) => it.chi_tieu === null || (it.chi_tieu && !it.item_group));
         if (bad >= 0) return `Dòng ${bad + 1}: ${items[bad].chi_tieu ? 'chưa chọn nhóm hàng' : readMoney(items[bad].text).why}`;
@@ -194,7 +196,7 @@ function openEditor(thang, kenh) {
     }
 
     document.getElementById('kd-tg-additem').addEventListener('click', () => { items.push({ item_group: '', chi_tieu: 0 }); renderItems(); });
-    onMoney(totalInput);
+    onMoney(totalInput, (text) => { goal = text; });
     renderItems();
     api.cached.itemGroups().then((list) => { groups = list.map((g) => g.name); fillGroups(); }, (err) => {
         noGroups.textContent = `Chưa tải được danh mục nhóm hàng: ${err.message}`;
@@ -208,7 +210,7 @@ function openEditor(thang, kenh) {
     }
 
     saveBtn.addEventListener('click', async () => {
-        const total = readMoney(totalInput.value).value;
+        const total = readMoney(goal).value;
         if (!total) { showToast('Nhập chỉ tiêu tháng', 'warning'); return; }
         const payload = {
             nam, thang, kenh,

@@ -1,0 +1,27 @@
+// Ô nhập số tiền: viết số ra ô và đọc lại chữ trong ô theo ý người gõ. Đọc chữ thành số thì ở lib/money.js.
+// Cùng nội dung với lib/money-field.js của app npp (/npp): sửa thì sửa cả hai.
+import { formatNumber } from './format.js';
+
+/** Số viết trong ô. Không có số thì để trống: có sẵn số 0 mà con trỏ rơi vào trước nó thì 150000000 gõ vào thành 1.500.000.000.
+ *  Dưới 1.000đ là số bản trước đọc nhầm dấu chấm ("1.500.000.000" thành 1,5): viết cả phần lẻ, có vậy thêm "tỷ" vào mới ra đúng số. */
+export const written = (n) => (!n ? '' : n < 1000 ? String(n).replace('.', ',') : formatNumber(n));
+
+const _ours = new WeakMap();   // ô → chữ đang hiện, khi mọi dấu chấm trong đó đều do màn viết
+
+/** Màn viết chữ vào ô. */
+export function show(inp, text) {
+    inp.value = text;
+    _ours.set(inp, /^\d{1,3}(\.\d{3})*$/.test(text) ? text : '');
+}
+
+/** Chữ trong ô, để đưa vào readMoney; gọi ở mỗi sự kiện "input". Ô hiện "100.000.000" do màn viết mà người dùng chỉ thêm hay xoá chữ số
+ *  ("100.000.0000") thì dấu chấm không phải của người gõ: chỉ lấy các chữ số. Có gõ dấu hay chữ thì đọc đúng như đã gõ. */
+export function typed(inp) {
+    const old = _ours.get(inp) || '', text = inp.value, plain = text.replace(/\./g, '');
+    let a = 0, b = 0;   // số ký tự còn nguyên ở đầu và ở cuối
+    while (a < old.length && old[a] === text[a]) a++;
+    while (b < Math.min(old.length, text.length) - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++;
+    const ours = !!old && /^\d*$/.test(text.slice(a, text.length - b));
+    _ours.set(inp, ours ? text : '');
+    return ours && /^[1-9]/.test(plain) ? plain : text;   // "00.000.000": đang xoá chữ số đầu để gõ số khác, không phải là 0
+}
