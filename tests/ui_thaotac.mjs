@@ -10,7 +10,7 @@ const CONG = (process.env.UI_PORTS || '8224').split(','), CHON = process.argv.sl
 const A = 'NPP Thử Nghiệm A', B = 'NPP Thử Nghiệm B', C = 'NPP Thử Nghiệm C', D = 'NPP Thử Nghiệm D', QL = '#/ql-target?k=npp', HOP = '#kd-modal-mount';
 const E = encodeURIComponent, MAN = ['/', '/theongay', '/lichsu', '/lichsu?t=khach', '/npp', '/mt', '/dulich', '/trungbay', '/tet', '/chitieu', '/khampha', '/npp-tt', '/quan-tri', `/khach/${E(A)}`,
     '/ql-ov?k=npp', '/ql-sp?k=npp', `/ql-khach?k=npp&c=${E(A)}`, `/ql-khach?k=mt&c=${E(D)}`, '/ql-target?k=npp', '/ql-alert?k=npp', '/ql-debt?k=npp', '/ql-ds?k=npp'];
-const KHONG_RO = 'không rõ dấu chấm, phẩy là hàng nghìn hay phần lẻ (viết liền như 150000000 cũng được)';
+const KHONG_RO = 'không rõ dấu chấm, phẩy là hàng nghìn hay phần lẻ (viết liền như 150000000 cũng được)', KHONG_DOC = 'không đọc được số tiền (viết như 150.000.000, 150 tr, 1,5 tỷ)';
 let T, w;
 
 const oTien = (kh) => `.kd-tg2-input[data-c="${kh}"]`, nutLuu = (kh) => `.kd-tg2-save[data-c="${kh}"]`;
@@ -39,7 +39,7 @@ const NHOM = {
         const sai = [];
         for (const [n, viet] of Object.entries(DUNG)) for (const v of viet) { const r = await doc('readMoney', v); if (r.value !== Number(n) || r.why) sai.push([v, r]); }
         T.same('đọc số tiền: mọi cách viết quen dùng', sai, []);
-        const HONG = { 'số âm': ['-5000000', '(150.000)', '−5 tr'], 'không phải số tiền': ['abc', 'tr', '150.000.000đ/tháng', '1 tỷ 5', '12a'],
+        const HONG = { 'số âm': ['-5000000', '(150.000)', '−5 tr'], [KHONG_DOC]: ['abc', 'tr', '150.000.000đ/tháng', '1 tỷ 5', '12a', '(Hà Nội) 150 tr'], 'không có số tiền': [' -   ', '- ₫', '(chưa chốt)'],
             [KHONG_RO]: ['150.5', '1,5', '1.50.000', '150..000', '150000.000', '1,250 tỷ', '150.000,000', '150,000.000', '150 000.000', '0.150.000', '1.500,500 tr', '98000000,150000000', '150.000.000,1200'],
             'số quá nhỏ: ghi đủ số đồng, hoặc thêm "tr", "tỷ"': ['150', '1', '999'], 'số quá lớn': ['1.000.000.000.000', '1000 tỷ'] };
         for (const [why, viet] of Object.entries(HONG)) for (const v of viet) { const r = await doc('readMoney', v); if (r.value !== null || r.why !== why) sai.push([v, r]); }
@@ -53,7 +53,7 @@ const NHOM = {
         T.same('dán: dòng không chắc thì nêu số dòng và lý do', await dan(['Khách hàng\tMục tiêu', 'KH-1\t150.5', 'Khách Lạ\t5 tr', 'Trùng Tên\t5 tr', 'KH-2', 'KH-2\t0', 'KH-7\t5 tr', 'KH-7\t6 tr', 'Siêu thị 123 456 789'].join('\n')),
             { hits: [['KH-7', 5e6]], bad: [[1, 'không có khách nào tên hay mã này trong bảng'], [2, KHONG_RO], [3, 'không có khách nào tên hay mã này trong bảng'],
                 [4, 'có 2 khách cùng tên này: dùng mã khách (KH-3, KH-4)'], [5, 'không có số tiền'], [6, 'số 0: muốn bỏ mục tiêu thì sửa ngay trong bảng'], [8, 'khách này đã có ở dòng 7 với số 5.000.000'],
-                [9, 'không rõ chỗ ngắt giữa tên và số tiền: ngăn hai phần bằng dấu tab']] });
+                [9, 'không rõ chỗ ngắt giữa tên và số tiền: ngăn hai phần bằng dấu hai chấm']] });
         const cot = (...dong) => dan(dong.map((o) => o.join(TAB)).join('\n')), HAI = 'có hai cột số: chỉ chép cột khách và cột mục tiêu', THIEU = 'không có số tiền';
         T.same('dán nhiều cột: số thứ tự, mã, tên, tỉnh đứng trước số thì được; hai cột số hay hai khách trên một dòng thì hỏi lại',
             await cot(['1', 'KH-1', 'Đại lý Thử Một', 'Hà Nội', '150 tr'], ['KH-2', '90.000.000', '120.000.000'], ['KH-5', '0912345678', '5 tr'], ['KH-6', 'Đại lý Số 5', '5 tr'], ['KH-7', '0', '5 tr']),
@@ -62,19 +62,35 @@ const NHOM = {
             { hits: [['KH-5', 5e6]], bad: [[1, 'cột cuối đang trống: chỉ chép cột khách và cột mục tiêu'], [2, THIEU], [3, THIEU]] });
         T.same('dán ngăn bằng dấu phẩy mà có hai cột số: hỏi lại, không coi cột sau là phần lẻ', await dan('KH-1,98000000,150000000\nKH-2,150.000.000,1200\nKH-5,98.000.000,150.000.000\nKH-6;98000000;150000000\nKH-7,98123456.7891'),
             { hits: [['KH-7', 98123457]], bad: [[1, HAI], [2, HAI], [3, HAI], [4, HAI]] });
+
+        const LA = 'không có khách nào tên hay mã này trong bảng', XEM = (n) => `có hai cột số (xem dòng ${n}): chỉ chép cột khách và cột mục tiêu`, CUOI = 'cột cuối không phải số tiền: chỉ chép cột khách và cột mục tiêu';
+        T.same('dán bảng có hai cột số: ô mục tiêu trống, ghi chữ, ghi lỗi thì không lấy số của cột kia; dòng kiểu khác vẫn điền', await cot(['Khách', 'Mục tiêu', 'Thực hiện'], ['KH-1', '150.000.000', '80.000.000'],
+            ['KH-2', '', '31.000.000'], ['KH-5', 'chờ duyệt', '61.000.000'], ['KH-6', '#N/A', '5 tr'], ['KH-7', '90 tr']), { hits: [['KH-7', 9e7]], bad: [[1, LA], [2, HAI], [3, XEM(2)], [4, XEM(2)], [5, HAI]] });
+        T.same('… dòng của khách không có trong bảng cũng cho biết điều đó', await cot(['KH-1', '', '80.000.000'], ['Khách Lạ', '150.000.000', '61.000.000']), { hits: [], bad: [[1, XEM(2)], [2, LA]] });
+        for (const o of ['########', '1 tỷ 200 triệu', '150tr/tháng', '1,5E+08', '(chưa chốt)', '-', '0', '150']) if ((await cot(['KH-1', o, '80.000.000'])).bad[0]?.[1] !== HAI) sai.push(o);
+        T.same('… ô mục tiêu chưa đọc được: một dòng cũng hỏi lại', sai, []);
+        T.same('… cột cuối là ghi chú hay đơn vị: nói đúng như vậy', await cot(['KH-1', '150 tr', 'chốt qua điện thoại'], ['KH-2', '150', 'tr']), { hits: [], bad: [[1, CUOI], [2, CUOI]] });
+        T.same('dán: hàng đánh số cột, địa chỉ, phần trăm, dấu gạch ở giữa không làm hỏng cả bảng', await cot(['(1)', '(2)', '(3)', '(4)'], ['1', 'KH-1', '12 Trần Phú', '5 tr'], ['2', 'KH-2', '20%', '6 tr'], ['3', 'KH-5', '-', '7 tr'], ['10234', '4', 'KH-7', '8 tr']),
+            { hits: [['KH-1', 5e6], ['KH-2', 6e6], ['KH-7', 8e6]], bad: [[1, LA], [4, HAI]] });
+        const CHO = 'không rõ chỗ ngắt giữa tên và số tiền: ngăn hai phần bằng dấu hai chấm';
+        T.same('dán gõ tay: số của tên hay của cột khác không ghép vào số tiền', await dan('Đại lý Thử Một 2 150 tr\nSiêu thị    98    150 tr\nĐại lý Thử Một 2: 150 tr\nSiêu thị 98000000 150000000\nSiêu thị 123,150,000,000\nSiêu thị 123: 150 000 000\nĐại lý Số 5 - 1,5 tỷ'),
+            { hits: [['KH-6', 15e7], ['KH-7', 15e8]], bad: [[1, CHO], [2, CHO], [3, LA], [4, HAI], [5, CHO]] });
+        const DAU = [['K1', 'Đại lý Thử Hóa'], ['K2', 'Đại lý Thử Thuỷ'], ['K3', 'Thử Hoà'], ['K4', 'Thử Hòa'], ['a  b', 'Hai mã'], ['a b', 'gần giống']].map(([customer, customer_name]) => ({ customer, customer_name }));
+        T.same('dán: "Hoá" và "Hóa" là một, có cả hai cách viết thì đúng từng chữ; hai mã chỉ khác nhau dấu cách thì hỏi lại', await doc('readPasted', 'Đại lý Thử Hoá\t5 tr\nđại lý thử thủy, 6 tr\nThử Hòa\t7 tr\nThử Hoà\t8 tr\na b\t9 tr', DAU),
+            { hits: [['K1', 5e6], ['K2', 6e6], ['K4', 7e6], ['K3', 8e6]], bad: [[5, 'có 2 khách cùng tên này: dùng mã khách (a  b, a b)']] });
         await p.context().close();
     },
 
     /** Quản lý kênh › Mục tiêu: dán, gõ, lưu từng khách, lưu tất cả. */
     async muctieu() {
-        const p = await w.mo(QL), gui = [];
-        p.on('request', (r) => { const a = new URLSearchParams(r.postData() || ''); if (/set_target/.test(a.get('cmd') || '')) gui.push(a.get('data') ? JSON.parse(a.get('data')) : [{ customer: a.get('customer'), amount: Number(a.get('amount')) }]); });
+        const p = await w.mo(QL), gui = [], nghe = (trang) => trang.on('request', (r) => { const a = new URLSearchParams(r.postData() || ''); if (/set_target/.test(a.get('cmd') || '')) gui.push(a.get('data') ? JSON.parse(a.get('data')) : [{ customer: a.get('customer'), amount: Number(a.get('amount')) }]); });
+        nghe(p);
         await p.click('details summary');
         await p.fill('#kd-tg2-paste', `${A}\t150.000.000\n${B}, 90,000,000\nKhách Không Có\t5.000.000\n${C}\t150.5`);
         await T.bam(p, '#kd-tg2-apply');
         T.same('dán: ô hiện đúng số đã hiểu', [await triCua(p, oTien(A)), await triCua(p, oTien(B))], ['150.000.000', '90.000.000']);
         T.same('dán: dòng chưa điền được nêu kèm lý do', [await toast(p), await chu(p, '#kd-tg2-bad')], ['Đã điền 2 khách vào bảng, 2 dòng chưa điền được — kiểm tra rồi "Lưu tất cả"',
-            `2 dòng chưa điền: Dòng 3 “Khách Không Có 5.000.000”: không có khách nào tên hay mã này trong bảng Dòng 4 “${C} 150.5”: ${KHONG_RO}`]);
+            `2 dòng chưa điền (ô của các khách đó giữ nguyên số đang có): Dòng 3 “Khách Không Có 5.000.000”: không có khách nào tên hay mã này trong bảng Dòng 4 “${C} 150.5”: ${KHONG_RO}`]);
         const cu = await dangLuu();
         await T.bam(p, '#kd-tg2-saveall');
         T.same('dán rồi Lưu tất cả: gửi và ghi đúng số', [gui, await dangLuu()], [[[{ customer: A, amount: 15e7 }, { customer: B, amount: 9e7 }]], { ...cu, [A]: 15e7, [B]: 9e7 }]);
@@ -117,6 +133,34 @@ const NHOM = {
         await T.bam(q, '#kd-tg2-saveall');
         T.same('máy chủ báo khách không còn: nói ra', await toast(q), `Đã lưu mục tiêu của ${A}, 1 khách không còn trên hệ thống`);
         await q.context().close();
+
+        // mở màn rồi người khác mới sửa mục tiêu
+        let luu = { [A]: 5e6, [B]: 0, [C]: 2e5, [D]: 9e6 };
+        const r = await w.mo(QL, { chan: async (ten, a, that) => {
+            if (/^set_target/.test(ten)) return { updated: 1, missing: [] };
+            if (ten !== 'targets') return undefined;
+            const d = await that();
+            d.rows.forEach((x) => { x.monthly_target = luu[x.customer] ?? x.monthly_target; });
+            return d;
+        } }), cau = (kh) => r.$eval(oTien(kh), (e) => e.parentElement.querySelector('.kd-tg2-why').textContent);
+        nghe(r);
+        gui.length = 0;
+        T.same('chưa có mục tiêu: ô để trống; mục tiêu nhỏ đang lưu: không nhắc', [await triCua(r, oTien(B)), await triCua(r, oTien(C)), await cau(C)], ['', '200.000', '']);
+        await r.locator(oTien(B)).click({ position: { x: 4, y: 10 } });   // mép trái ô
+        await r.keyboard.type('150000000'); await r.keyboard.press('Tab');
+        T.same('… gõ vào mép trái ô trống: không dính số 0 nào', await triCua(r, oTien(B)), '150.000.000');
+        await go(r, oTien(C), '150.000');
+        T.same('số vừa gõ quá nhỏ với một mục tiêu tháng: nhắc bằng chữ xám', [await cau(C), await r.locator('.kd-tg2-why .kd-text-muted').count()], ['đang hiểu là 150.000 đồng; tính bằng nghìn hay triệu thì thêm "k", "tr"', 1]);
+        await go(r, oTien(C), '200 k');
+        await go(r, oTien(A), '5 tr');
+        await T.bam(r, nutLuu(A));
+        T.same('Lưu một dòng không đổi: không gửi gì', [gui, await toast(r)], [[], 'Không có thay đổi để lưu']);
+        luu = { ...luu, [A]: 7e6, [C]: 3e6 };
+        await T.chonO(r, '#kd-tg2-period', '3');
+        T.same('người khác vừa sửa mục tiêu: đổi kỳ thì hiện số mới, nháp thật vẫn còn', [await triCua(r, oTien(A)), await triCua(r, oTien(C)), await triCua(r, oTien(B))], ['7.000.000', '3.000.000', '150.000.000']);
+        await T.bam(r, '#kd-tg2-saveall');
+        T.same('… Lưu tất cả chỉ ghi ô mình sửa', gui, [[{ customer: B, amount: 15e7 }]]);
+        await r.context().close();
     },
 
     /** Mục tiêu: ghi lâu, tải lâu, tải hỏng thì ô đang gõ, trang đang xem và danh sách của kênh trước ra sao. Khách bịa: máy chủ không ghi gì. */
@@ -172,7 +216,7 @@ const NHOM = {
         T.same('Lưu tất cả: đếm riêng số khách đặt và số khách bỏ', [gui.at(-1), await toast(p), await trang(), await tong()], [[[ma(13), 4e7], [ma(15), 0], [ma(16), 7e6]], `Đã lưu mục tiêu 2 khách, bỏ mục tiêu của ${ten(15)}`, 'Trang 2/3 · 23 dòng', [tien(22e7 + 1e7 + 3e7 - 1e7 - 1e7 - 3e6), '42%']]);
         await T.bam(p, '#kd-tg2-table [data-pt-prev]');
         await p.locator(oTien(ma(5))).press('End'); await p.keyboard.type('150.000.000'); await p.keyboard.press('Tab');
-        T.same('ô đang là 0 mà gõ nối vào: đọc đúng số', [await triCua(p, oTien(ma(5))), await p.$eval(oTien(ma(5)), (e) => e.parentElement.querySelector('.kd-tg2-why').textContent)], ['150.000.000', '']);
+        T.same('ô chưa có mục tiêu, gõ vào cuối ô: đọc đúng số', [await triCua(p, oTien(ma(5))), await p.$eval(oTien(ma(5)), (e) => e.parentElement.querySelector('.kd-tg2-why').textContent)], ['150.000.000', '']);
 
         // Gõ khách dưới, quay lên gõ hỏng khách trên, rồi bấm Lưu của khách dưới: câu lý do hiện ra đẩy nút đi giữa lúc nhấn và nhả
         const nhan = async (sel) => { const h = await (await p.$(sel)).boundingBox(); await p.mouse.move(h.x + h.width / 2, h.y + h.height / 2); await p.mouse.down(); await cho(80); await p.mouse.up(); await cho(100); await T.yen(p); };
@@ -226,10 +270,10 @@ const NHOM = {
         await go(p, '.kd-tg-amt', '900.5');
         T.same('số không rõ ở nhóm hàng: nói lý do, chưa cho lưu', [await bao(), await khoa()], [`Dòng 1: ${KHONG_RO}`, true]);
         await p.click('#kd-tg-additem');
-        T.same('… thêm dòng thì chữ đang gõ còn nguyên', await triCua(p, '.kd-tg-amt[data-i="0"]'), '900.5');
+        T.same('… thêm dòng thì chữ đang gõ còn nguyên, ô mới để trống', [await triCua(p, '.kd-tg-amt[data-i="0"]'), await triCua(p, '.kd-tg-amt[data-i="1"]')], ['900.5', '']);
         await p.click('.kd-tg-del[data-i="1"]'); await p.click('.kd-tg-del[data-i="0"]');
         await go(p, '#kd-tg-total', 'chín trăm triệu');
-        T.same('chỉ tiêu tháng không phải số: nói lý do, chưa cho lưu', [await bao(), await khoa()], ['Chỉ tiêu tháng: không phải số tiền', true]);
+        T.same('chỉ tiêu tháng không phải số: nói lý do, chưa cho lưu', [await bao(), await khoa()], [`Chỉ tiêu tháng: ${KHONG_DOC}`, true]);
         await go(p, '#kd-tg-total', '0,9 tỷ');
         await T.sach(p, 'Chỉ tiêu, hộp nhập', HOP);
 

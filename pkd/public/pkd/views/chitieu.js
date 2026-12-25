@@ -98,7 +98,7 @@ function renderGrid(attMap) {
     });
 }
 
-const shown = (n) => (n == null ? '' : formatNumber(n));
+const shown = (n) => (n ? formatNumber(n) : '');   // có sẵn số 0 mà con trỏ rơi vào trước nó thì số gõ vào thành gấp mười
 
 function openEditor(thang, kenh) {
     const cell = _cells[cellKey(thang, kenh)] || { thang, kenh, chi_tieu_thang: null, items: [] };

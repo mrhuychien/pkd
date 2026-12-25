@@ -26,6 +26,11 @@ let _saving = null;             // lượt ghi đang chạy (Promise)
 const _pending = new Map();     // customer → bản nháp {text, value, why} chưa lưu — sống sót khi chuyển trang, đổi kỳ, lưu khách khác
 const draft = (text) => ({ text, ...readMoney(text) });   // value null = chưa đọc được số: không lưu, không coi là 0
 const amountDraft = (n) => draft(formatNumber(n));
+/** Số viết trong ô. Chưa có mục tiêu thì để trống: có sẵn số 0 mà con trỏ rơi vào trước nó thì 150000000 gõ vào thành 1.500.000.000. */
+const written = (n) => (n ? formatNumber(n) : '');
+/** Câu dưới ô: vì sao chưa đọc được; số vừa gõ, dán đọc được mà quá nhỏ với một mục tiêu tháng thì nói rõ đang hiểu là bao nhiêu (chữ xám, vẫn lưu được). */
+const remark = ({ value, why } = {}) => (value > 0 && value < 1e6
+    ? `<span class="kd-text-muted">đang hiểu là ${formatNumber(value)} đồng; tính bằng nghìn hay triệu thì thêm "k", "tr"</span>` : escapeHtml(why || ''));
 
 /** Tô màu % đạt theo nhịp kỳ vọng: ≥ nhịp = xanh, ≥80% nhịp = vàng, còn lại đỏ. */
 function attBadge(pct) {
@@ -83,6 +88,7 @@ export async function render({ container, query }) {
 
 async function load(months) {
     _months = months;
+    if (!_saving) _rows.forEach((r) => { if (!isDraft(r)) _pending.delete(r.customer); });   // nháp trùng số đang lưu: giữ lại thì nó đè mục tiêu người khác vừa sửa
     const fresh = turn('kd-tg2-totals'), table = byId('kd-tg2-table');
     const wait = (on) => { table.inert = on; table.style.opacity = on ? 0.5 : ''; };   // gõ vào bảng sắp bị thay thì số bị cụt
     _rows = [];
@@ -169,10 +175,10 @@ function drawTable() {
                     <td data-label="${noun}"><strong>${escapeHtml(r.customer_name)}</strong><span class="kd-tg2-draft">${draftBadge(r)}</span></td>
                     <td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td>
                     <td data-label="Mục tiêu/tháng" style="white-space:nowrap;">
-                        <input type="text" inputmode="decimal" autocomplete="off" class="kd-tg2-input" data-c="${escapeHtml(r.customer)}" data-sug="${r.suggested || 0}" value="${escapeHtml(p ? p.text : formatNumber(r.monthly_target || 0))}"
+                        <input type="text" inputmode="decimal" autocomplete="off" placeholder="0" class="kd-tg2-input" data-c="${escapeHtml(r.customer)}" data-sug="${r.suggested || 0}" value="${escapeHtml(p ? p.text : written(r.monthly_target))}"
                                style="width:130px;padding:6px 8px;border:1px solid var(--kd-border);border-radius:8px;background:var(--kd-surface);color:var(--kd-text);">
                         <button class="kd-tg2-save" data-c="${escapeHtml(r.customer)}" type="button" style="padding:6px 10px;font-size:.8rem;border:none;border-radius:8px;background:var(--kd-season-grad);color:#fff;font-weight:700;cursor:pointer;">Lưu</button>
-                        <div class="kd-tg2-why kd-text-sm" style="color:var(--kd-danger);white-space:normal;">${escapeHtml(p?.why || '')}</div>
+                        <div class="kd-tg2-why kd-text-sm" style="color:var(--kd-danger);white-space:normal;">${remark(p)}</div>
                     </td>
                     <td data-label="Gợi ý" style="white-space:nowrap;">
                         ${r.suggested ? html`<span class="kd-text-muted">${formatVNDShort(r.suggested)}</span> <a href="javascript:void(0)" class="kd-tg2-use kd-link kd-text-sm" data-c="${escapeHtml(r.customer)}">dùng</a>` : '<span class="kd-text-muted">—</span>'}
@@ -186,7 +192,7 @@ function drawTable() {
         </table></div>`,
         onDraw: (el) => {
             el.querySelectorAll('.kd-tg2-input').forEach((inp) => {
-                inp.addEventListener('input', () => { _pending.set(inp.dataset.c, draft(inp.value)); why(inp, ''); });
+                inp.addEventListener('input', () => { _pending.set(inp.dataset.c, draft(inp.value)); tell(inp); });
                 inp.addEventListener('change', () => settle(inp));   // rời ô: viết lại số đã hiểu ("150 tr" → 150.000.000) cho người gõ đối chiếu
             });
             el.querySelectorAll('.kd-tg2-save').forEach((b) => b.addEventListener('click', () => saveTarget(b.dataset.c)));
@@ -200,7 +206,7 @@ function drawTable() {
 
 /** Ô nhập của một khách; không có gì khi khách ở trang khác của bảng, hay đã rời màn. */
 const inputOf = (customer) => byId('kd-tg2-table')?.querySelector(`.kd-tg2-input[data-c="${CSS.escape(customer)}"]`);
-const why = (inp, text) => { inp.parentElement.querySelector('.kd-tg2-why').textContent = text; };
+const tell = (inp, d) => { inp.parentElement.querySelector('.kd-tg2-why').innerHTML = remark(d); };
 
 // Gõ xong ô này rồi bấm nút của dòng dưới: trình duyệt báo "rời ô" ngay lúc nhấn xuống, câu lý do hay nhãn nháp hiện ra lúc đó đẩy cái
 // nút đi và cú bấm trượt. Nên đang nhấn chuột trong bảng thì chờ nhả ra mới vẽ (chạm tay cũng có mousedown, mouseup).
@@ -214,9 +220,9 @@ const afterPress = (draw) => { if (_press) _press.then(draw); else draw(); };
 /** Chốt chữ trong ô thành bản nháp: đọc được thì viết lại theo kiểu 150.000.000, không thì ghi lý do dưới ô. */
 function settle(inp) {
     const d = draft(inp.value);
-    if (d.value !== null) inp.value = d.text = formatNumber(d.value);
+    if (d.value !== null) inp.value = d.text = written(d.value);
     _pending.set(inp.dataset.c, d);
-    afterPress(() => { why(inp, d.why); paint(_rows.find((r) => r.customer === inp.dataset.c)); });
+    afterPress(() => { tell(inp, d); paint(_rows.find((r) => r.customer === inp.dataset.c)); });
     return d;
 }
 
@@ -244,6 +250,7 @@ function fillSuggestions() {
 
 /** Lưu mọi bản nháp khác giá trị server (gom từ TẤT CẢ các trang). Còn ô chưa đọc được số thì chưa lưu gì cả. */
 async function saveAll() {
+    if (busy()) return;
     const changed = [], unread = [];
     _rows.forEach((r) => {
         const p = _pending.get(r.customer);
@@ -259,9 +266,14 @@ async function saveAll() {
     await save(changed, api.mgr.setTargetsBulk);
 }
 
-/** Ghi [{customer, amount}] rồi báo. Mỗi lúc một lượt: hai lượt chồng nhau thì không biết lượt nào tới máy chủ sau. */
+/** Mỗi lúc một lượt ghi: hai lượt chồng nhau thì không biết lượt nào tới máy chủ sau. */
+function busy() {
+    if (_saving) showToast('Đang lưu lượt trước, chờ một chút rồi bấm lại', 'info');
+    return !!_saving;
+}
+
+/** Ghi [{customer, amount}] rồi báo. */
 async function save(list, send) {
-    if (_saving) { showToast('Đang lưu lượt trước, chờ một chút rồi bấm lại', 'info'); return; }
     const nameOf = Object.fromEntries(_rows.map((r) => [r.customer, r.customer_name]));
     const goal = (l) => `mục tiêu ${l.length === 1 ? `của ${nameOf[l[0].customer]}` : `${l.length} khách`}`;
     let end;
@@ -302,14 +314,16 @@ function applyPaste() {
     const { hits, bad } = readPasted(text, _rows);
     hits.forEach(({ amount }, customer) => _pending.set(customer, amountDraft(amount)));
     if (hits.size) drawTable();
-    byId('kd-tg2-bad').innerHTML = bad.length ? `<b>${bad.length} dòng chưa điền:</b><ul style="margin:4px 0 0;padding-left:18px;">${
+    byId('kd-tg2-bad').innerHTML = bad.length ? `<b>${bad.length} dòng chưa điền (ô của các khách đó giữ nguyên số đang có):</b><ul style="margin:4px 0 0;padding-left:18px;">${
         bad.slice(0, 20).map((b) => `<li>Dòng ${b.line} “${escapeHtml(b.text)}”: ${escapeHtml(b.why)}</li>`).join('')}</ul>${bad.length > 20 ? `và ${bad.length - 20} dòng nữa` : ''}` : '';
     showToast(`Đã điền ${hits.size} khách vào bảng${bad.length ? `, ${bad.length} dòng chưa điền được` : ''}${hits.size ? ' — kiểm tra rồi "Lưu tất cả"' : ''}`,
         !hits.size ? 'error' : bad.length ? 'warning' : 'success');
 }
 
 async function saveTarget(customer) {
+    if (busy()) return;
     const d = settle(inputOf(customer));
     if (d.value === null) { showToast(`Chưa lưu: ${d.why}`, 'warning'); return; }
+    if (!isDraft(_rows.find((r) => r.customer === customer))) { showToast('Không có thay đổi để lưu', 'info'); return; }
     await save([{ customer, amount: d.value }], ([x]) => api.mgr.setTarget(x.customer, x.amount));
 }
