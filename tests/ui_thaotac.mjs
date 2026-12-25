@@ -68,7 +68,8 @@ const NHOM = {
         const LA = 'không có khách nào tên hay mã này trong bảng', XEM = (n) => `có hai cột số (xem dòng ${n}): chỉ chép cột khách và cột mục tiêu`, CUOI = 'cột cuối không phải số tiền: chỉ chép cột khách và cột mục tiêu';
         T.same('dán bảng có hai cột số: ô mục tiêu trống, ghi chữ, ghi lỗi thì không lấy số của cột kia; dòng kiểu khác vẫn điền', await cot(['Khách', 'Mục tiêu', 'Thực hiện'], ['KH-1', '150.000.000', '80.000.000'],
             ['KH-2', '', '31.000.000'], ['KH-5', 'chờ duyệt', '61.000.000'], ['KH-6', '#N/A', '5 tr'], ['KH-7', '90 tr']), { hits: [['KH-7', 9e7]], bad: [[1, LA], [2, HAI], [3, XEM(2)], [4, XEM(2)], [5, HAI]] });
-        T.same('… dòng của khách không có trong bảng cũng cho biết điều đó', await cot(['KH-1', '', '80.000.000'], ['Khách Lạ', '150.000.000', '61.000.000']), { hits: [], bad: [[1, XEM(2)], [2, LA]] });
+        T.same('… dòng của khách không có trong bảng cũng cho biết điều đó, kể cả khi đánh số "1."', [await cot(['KH-1', '', '80.000.000'], ['Khách Lạ', '150.000.000', '61.000.000']), await cot(['1.', 'Khách Lạ', '150.000.000', '61.000.000'], ['2.', 'KH-1', '', '80.000.000'])],
+            [{ hits: [], bad: [[1, XEM(2)], [2, LA]] }, { hits: [], bad: [[1, LA], [2, XEM(1)]] }]);
         for (const o of ['########', '1 tỷ 200 triệu', '150tr/tháng', '150.000.000/tháng', '1,5E+08', '(chưa chốt)', '-', '0', '150']) if ((await cot(['KH-1', o, '80.000.000'])).bad[0]?.[1] !== HAI) sai.push(o);
         T.same('… ô mục tiêu chưa đọc được: một dòng cũng hỏi lại', sai, []);
         T.same('… cột cuối là ghi chú hay đơn vị: nói đúng như vậy', await cot(['KH-1', '150 tr', 'chốt qua điện thoại'], ['KH-2', '150', 'tr']), { hits: [], bad: [[1, CUOI], [2, CUOI]] });
@@ -206,8 +207,8 @@ const NHOM = {
         T.same('… thêm đơn vị theo câu nhắc: ra đúng số lúc đầu', [await triCua(r, oTien(A)), await triCua(r, oTien(B))], ['1.500.000.000', '98.500.000']);
         await cuoi(C, '0');
         const them = [await triCua(r, oTien(C)), await cau(C)];
-        await r.locator(oTien(C)).press('Home'); await r.keyboard.press('Delete'); await r.keyboard.type('2'); await r.keyboard.press('Tab');
-        T.same('thêm, xoá chữ số trong số màn đã viết: đọc đúng, không bị từ chối vì dấu chấm của màn', [...them, await triCua(r, oTien(C)), await cau(C)], ['1.000.000.000', '', '2.000.000.000', '']);
+        await r.locator(oTien(C)).press('Home'); await r.keyboard.press('Delete'); await r.keyboard.type('2'); await r.keyboard.press('End'); await r.keyboard.press('Backspace'); await r.keyboard.press('Tab');
+        T.same('thêm, xoá chữ số trong số màn đã viết, ở một chỗ hay hai chỗ: đọc đúng, không bị từ chối vì dấu chấm của màn', [...them, await triCua(r, oTien(C)), await cau(C)], ['1.000.000.000', '', '200.000.000', '']);
         await go(r, oTien(C), '200.000.00');
         T.same('… tự gõ thiếu một số 0 thì vẫn hỏi lại', [await triCua(r, oTien(C)), await cau(C)], ['200.000.00', KHONG_RO]);
         await r.context().close();
@@ -248,7 +249,7 @@ const NHOM = {
         T.same('lưu xong khách này trong lúc đang gõ khách khác: số đang gõ không cụt, vẫn ở trang 2, không tải lại', [await triCua(p, oTien(ma(13))), await trang(), tai, gui, await toast(p)],
             ['30.000.000', 'Trang 2/3 · 23 dòng', ['npp 1'], [[[ma(12), 2e7]]], `Đã lưu mục tiêu của ${ten(12)}`]);
         T.same('… hết nháp, % đạt và ô tổng tính theo số mới', [/nháp/.test(await dong(12)), /25%$/.test(await dong(12)), await tong()], [false, true, [tien(23e7), '48%']]);
-        T.same('… % hoàn thành không lấy doanh số của khách chưa đặt mục tiêu, và nói vậy', (await oSo(p, '% hoàn thành')).at(-1), 'Chỉ tính 22 khách có mục tiêu');
+        T.same('… % hoàn thành không lấy doanh số của khách chưa đặt mục tiêu, và nói vậy', (await oSo(p, '% hoàn thành')).at(-1), 'Tính trên 22/23 khách có mục tiêu');
 
         await p.click(nutLuu(ma(13))); await cho(100);
         await go(p, oTien(ma(13)), '40 tr');
@@ -293,18 +294,23 @@ const NHOM = {
             [[[ma(3), 7e7]], `Đã lưu mục tiêu của ${ten(3)}`, KHONG_RO]);
         await go(p, oTien(ma(2)), '10 tr');
 
-        // Đổi kỳ khi đang ghi: khách 7 có nháp trùng số đang lưu, người khác vừa đặt lại khách đó
+        // Đổi kỳ khi đang ghi: khách 7 có nháp trùng số đang lưu, người khác vừa đặt lại khách đó; khách 4 bấm Lưu xong thì đổi ý, gõ lại số cũ
         await go(p, oTien(ma(7)), '10 tr');
         ghiCham = true;
         await go(p, oTien(ma(4)), '8 tr');
         await p.click(nutLuu(ma(4))); await cho(100);
-        const lan = tai.length;
-        khac = { [ma(7)]: 12e6 };
+        await go(p, oTien(ma(4)), '10 tr');
+        const lan = tai.length, tongCu = await tong();
+        khac = { [ma(7)]: 12e6, [ma(4)]: 8e6 };
+        taiCham = true;
         await p.selectOption('#kd-tg2-period', '6'); await cho(200);
         const truoc = tai.length - lan;
+        giu.splice(0).forEach((ok) => ok()); await cho(300);   // ghi xong, bảng mới còn chưa về
+        T.same('đổi kỳ khi đang lưu: ghi xong mà bảng mới chưa về thì các ô tổng để yên', await tong(), tongCu);
+        ghiCham = taiCham = false;
         await tha(p);
-        ghiCham = false;
-        T.same('đổi kỳ khi đang lưu: ghi xong mới đọc lại bảng; ô không sửa gì hiện mục tiêu mới của người khác', [truoc, tai.slice(lan), await triCua(p, oTien(ma(7)))], [0, ['npp 6'], '12.000.000']);
+        T.same('… ghi xong mới đọc lại bảng; ô không sửa gì hiện mục tiêu mới của người khác', [truoc, tai.slice(lan), await triCua(p, oTien(ma(7)))], [0, ['npp 6'], '12.000.000']);
+        T.same('… số gõ lại trong lúc lưu còn là nháp, dù trùng số trước khi lưu', [await triCua(p, oTien(ma(4))), /nháp/.test(await dong(4))], ['10.000.000', true]);
         gui.length = 0;
         await T.bam(p, '#kd-tg2-saveall');
         T.same('… Lưu tất cả không ghi đè lên số đó', gui.flat().filter(([m]) => m === ma(7)), []);

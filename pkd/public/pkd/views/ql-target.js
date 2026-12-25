@@ -127,13 +127,14 @@ async function load(months) {
 }
 
 function drawTotals() {
-    // % hoàn thành chỉ tính khách ĐÃ đặt mục tiêu: chia doanh số cả kênh cho mục tiêu của vài khách thì ra số cao giả.
+    // % hoàn thành chỉ tính khách ĐÃ đặt mục tiêu: chia doanh số cả kênh cho mục tiêu của vài khách thì ra số cao giả. Dòng nói điều đó lúc nào
+    // cũng có: chỉ hiện khi cần thì lưu khách đầu tiên, khách cuối cùng xong là cả bảng bên dưới nhảy, cú bấm sang dòng kế bị trượt.
     const t = _totals, set = _rows.filter((r) => r.target > 0), sum = (k) => set.reduce((n, r) => n + (r[k] || 0), 0), target = sum('target');
     byId('kd-tg2-totals').innerHTML = html`
         <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng mục tiêu</div><div class="kd-kpi-value">${formatVNDShort(target)}</div></div>
         <div class="kd-kpi-card"><div class="kd-kpi-label">Doanh số thực</div><div class="kd-kpi-value">${formatVNDShort(t.revenue || 0)}</div>${_ly ? `<div class="kd-kpi-sub">${_ly.label}: <span class="kd-old-nb">${t.ly == null ? '—' : formatVNDShort(t.ly)}</span></div>` : ''}</div>
-        <div class="kd-kpi-card"><div class="kd-kpi-label">% hoàn thành</div><div class="kd-kpi-value">${percent(target ? sum('revenue') / target * 100 : null, 0)}</div><div class="kd-kpi-sub">Nhịp kỳ vọng ~${percent(_pace, 0)}</div>${
-            set.length && set.length < _rows.length ? `<div class="kd-kpi-sub">Chỉ tính ${set.length} khách có mục tiêu</div>` : ''}</div>
+        <div class="kd-kpi-card"><div class="kd-kpi-label">% hoàn thành</div><div class="kd-kpi-value">${percent(target ? sum('revenue') / target * 100 : null, 0)}</div><div class="kd-kpi-sub">Nhịp kỳ vọng ~${percent(_pace, 0)}</div>
+            <div class="kd-kpi-sub">Tính trên ${set.length}/${_rows.length} khách có mục tiêu</div></div>
     `;
 }
 
@@ -175,7 +176,7 @@ function drawTable() {
         pageSize: 10,
         render: (slice) => html`
         <div style="overflow-x:auto;"><table class="kd-table${_ly ? ' kd-old-tight' : ''}">
-            <thead><tr><th>${noun}</th><th>Tỉnh</th><th>Mục tiêu/tháng</th><th>Gợi ý</th><th class="kd-text-end">Doanh số kỳ</th><th class="kd-text-end">% đạt</th></tr></thead>
+            <thead><tr><th>${noun}</th><th>Tỉnh</th><th>Mục tiêu/tháng</th><th>Gợi ý</th><th class="kd-text-end">Doanh số kỳ</th><th class="kd-text-end" style="min-width:92px;">% đạt</th></tr></thead>
             <tbody>
                 ${slice.map((r) => {
                     const p = _pending.get(r.customer);
