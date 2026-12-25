@@ -186,7 +186,7 @@ const NHOM = {
         };
         const p = await w.mo(QL, { chan }), dong = (i) => p.locator('#kd-tg2-table tbody tr', { has: p.locator(oTien(ma(i))) }).innerText().then((x) => x.replace(/\s+/g, ' '));
         const tong = async () => [(await oSo(p, 'Tổng mục tiêu'))[0], (await oSo(p, '% hoàn thành'))[0]], trang = () => chu(p, '#kd-tg2-table .kd-pager-info');
-        const nut = () => p.$$eval('#kd-tg2-fill, #kd-tg2-saveall, #kd-tg2-apply', (l) => l.map((e) => e.disabled)), goDuoc = () => p.$eval('#kd-tg2-table', (e) => !e.inert);
+        const nut = () => p.$$eval('#kd-tg2-fill, #kd-tg2-saveall, #kd-tg2-apply', (l) => l.map((e) => e.disabled)), goDuoc = () => p.$eval('#kd-tg2-table', (e) => (e.inert ? e.style.pointerEvents !== 'none' && 'điện thoại cũ vẫn bấm được' : !e.style.pointerEvents));
         await T.bam(p, '#kd-tg2-table [data-pt-next]');
         await go(p, oTien(ma(12)), '20 tr');
         T.check('gõ xong một ô: dòng đó có nhãn nháp', /nháp/.test(await dong(12)) && !/nháp/.test(await dong(13)));

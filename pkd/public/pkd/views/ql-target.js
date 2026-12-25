@@ -90,7 +90,8 @@ async function load(months) {
     _months = months;
     if (!_saving) _rows.forEach((r) => { if (!isDraft(r)) _pending.delete(r.customer); });   // nháp trùng số đang lưu: giữ lại thì nó đè mục tiêu người khác vừa sửa
     const fresh = turn('kd-tg2-totals'), table = byId('kd-tg2-table');
-    const wait = (on) => { table.inert = on; table.style.opacity = on ? 0.5 : ''; };   // gõ vào bảng sắp bị thay thì số bị cụt
+    // Gõ vào bảng sắp bị thay thì số bị cụt, bấm "Lưu" thì bảng mới vẫn hiện mục tiêu cũ. pointerEvents: điện thoại cũ chưa có inert.
+    const wait = (on) => { table.inert = on; Object.assign(table.style, { pointerEvents: on ? 'none' : '', opacity: on ? 0.5 : '' }); };
     _rows = [];
     lock(true);
     wait(true);
