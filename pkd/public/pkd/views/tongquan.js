@@ -447,9 +447,9 @@ function renderBusinessReport(body, d) {
         <div class="kd-mini-panel">
             <div class="kd-mini-head" style="background:${CH_COLORS[c.key] || '#64748b'};">${escapeHtml(c.label)}</div>
             <div class="kd-mini-row"><span>Bán ra</span><span>${trieu(c.gross)}</span></div>
-            <div class="kd-mini-row"><span>Trả về</span><span style="color:var(--kd-danger);">${trieu(c.returns)}</span></div>
+            <div class="kd-mini-row"><span>Trả về</span><span${c.returns ? ' style="color:var(--kd-danger);"' : ''}>${trieu(c.returns)}</span></div>
             <div class="kd-mini-row"><span>Thực bán</span><span>${trieu(c.net)}</span></div>
-            <div class="kd-mini-row"><span>Tỷ lệ trả</span><span style="color:${(c.return_rate_pct || 0) >= 10 ? 'var(--kd-danger)' : 'var(--kd-warning)'};">${bcRate(c.return_rate_pct)}</span></div>
+            <div class="kd-mini-row"><span>Tỷ lệ trả</span><span${c.return_rate_pct ? ` style="color:var(--kd-${c.return_rate_pct >= 10 ? 'danger' : 'warning'});"` : ''}>${bcRate(c.return_rate_pct)}</span></div>
             ${d.history ? `<div class="kd-mini-row kd-old-mini"><span>${d.compare && d.compare.label !== 'cả năm' ? 'So cùng kỳ' : 'So năm trước'}${
                 d.compare && d.compare.label !== 'cùng kỳ' ? lien(` (${d.compare.label})`) : ''}</span>${growthBadge(growthOf(d.compare?.channels_net[c.key]))}${trieuPair(d.compare?.channels_net[c.key])}</div>`
                 : `<div class="kd-mini-row"><span>${same ? 'So cùng kỳ' : 'So năm trước'}</span><span>${pctBadge(bcYoy(c.net, pvCh[c.key]))}</span></div>`}

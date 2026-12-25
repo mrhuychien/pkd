@@ -9,7 +9,7 @@ import { routeHref } from '../lib/links.js';
 import { percent } from '../lib/percent.js';
 import { pagedTable } from './data-table.js';
 import { loadChartLib } from './chart.js';
-import { agingNote } from './aging.js';
+import { agingNote, tint } from './aging.js';
 import { oldMonthFooter, sourceNote } from './old-figures.js';
 
 // Màu theo NGỮ NGHĨA cố định (palette đã validate): mua = xanh dương, mới =
@@ -140,10 +140,10 @@ export function governanceHtml(d, { source = true } = {}) {
             </div>
             <div class="kd-card"><h3 class="kd-font-bold">Tín hiệu công nợ (theo sổ cái)</h3>
                 <div class="kd-gov-row"><span>Tổng công nợ</span><b>${formatVNDShort(debt.balance)}</b></div>
-                <div class="kd-gov-row"><span>Quá hạn</span><b style="color:var(--kd-warning);">${formatVNDShort(debt.overdue)}</b></div>
-                <div class="kd-gov-row"><span>Quá hạn &gt;90 ngày</span><b style="color:var(--kd-danger);">${formatVNDShort(debt.over_90)}</b></div>
+                <div class="kd-gov-row"><span>Quá hạn</span><b style="${tint(debt.overdue, 'warning')}">${formatVNDShort(debt.overdue)}</b></div>
+                <div class="kd-gov-row"><span>Quá hạn &gt;90 ngày</span><b style="${tint(debt.over_90, 'danger')}">${formatVNDShort(debt.over_90)}</b></div>
                 <div class="kd-gov-row"><span>Còn nợ nhưng đã ngừng mua</span>
-                    <b style="color:var(--kd-danger);">${formatNumber(debt.no_buy_count)} khách · ${formatVNDShort(debt.no_buy_amount)}</b></div>
+                    <b style="${tint(debt.no_buy_count, 'danger')}">${formatNumber(debt.no_buy_count)} khách · ${formatVNDShort(debt.no_buy_amount)}</b></div>
                 <div class="kd-text-sm kd-text-muted kd-mt-2">"Ngừng mua" = quá ${meta.dormant_days || 30} ngày không có hoá đơn — nợ của nhóm này khó đòi dần theo thời gian.</div>${agingNote({ advance: debt.owed - debt.balance })}
             </div>
         </div>${source ? sourceNote(d.history, own) : own && `<div class="kd-old-note">${own}</div>`}

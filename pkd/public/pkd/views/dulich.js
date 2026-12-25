@@ -62,7 +62,7 @@ function renderBody(d) {
                 <div class="kd-kpi-value">${percent(sor, 0)}</div>
                 <div class="kd-kpi-sub">${sor == null ? 'Chưa có khách mới nào trong 180 ngày qua' : 'trong số khách mua lần đầu 180 ngày qua'}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Khách quen im ắng</div>
-                <div class="kd-kpi-value warning">${formatNumber((d.quiet_regulars || []).length)}</div>
+                <div class="kd-kpi-value ${(d.quiet_regulars || []).length ? 'warning' : ''}">${formatNumber((d.quiet_regulars || []).length)}</div>
                 <div class="kd-kpi-sub">Đã mua từ 3 lần, nay quá nhịp mua</div></div>
         </div>
 

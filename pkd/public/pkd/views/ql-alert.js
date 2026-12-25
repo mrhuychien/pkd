@@ -2,6 +2,7 @@ import { html } from '../lib/dom.js';
 import { formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
+import { some, tint } from '../components/aging.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { paged } from '../components/data-table.js';
@@ -52,7 +53,7 @@ function renderRows(rows, stopped) {
     root.innerHTML = html`
         <div class="kd-kpi-grid">
             <div class="kd-kpi-card"><div class="kd-kpi-label">${noun} cần xử lý</div><div class="kd-kpi-value">${rows.length}</div></div>
-            <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng giá trị rủi ro</div><div class="kd-kpi-value danger">${formatVNDShort(totalRisk)}</div><div class="kd-kpi-sub">Nợ quá hạn, cộng một tháng doanh số (bình quân 12 tháng) của khách suy giảm, ngủ đông, mất</div></div>
+            <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng giá trị rủi ro</div><div class="kd-kpi-value ${some(totalRisk) ? 'danger' : ''}">${formatVNDShort(totalRisk)}</div><div class="kd-kpi-sub">Nợ quá hạn, cộng một tháng doanh số (bình quân 12 tháng) của khách suy giảm, ngủ đông, mất</div></div>
         </div>
         <div class="kd-card kd-mt-3">
             <p class="kd-text-sm kd-text-muted">Sắp theo <strong>giá trị rủi ro</strong> (không theo số lượng) — xử lý từ trên xuống.</p>${more}
@@ -63,11 +64,11 @@ function renderRows(rows, stopped) {
                 <thead><tr><th>${noun}</th><th>Tỉnh</th><th>Phân khúc</th><th>Sức khỏe</th><th class="kd-text-end">Giá trị rủi ro</th><th>Hành động</th><th></th></tr></thead>
                 <tbody>
                     ${slice.map((r) => html`<tr>
-                        <td data-label="${noun}"><strong>${escapeHtml(r.customer_name)}</strong>${r.overdue > 0 ? ` <span class="kd-text-sm kd-text-muted">(nợ quá hạn ${formatVNDShort(r.overdue)})</span>` : ''}</td>
+                        <td data-label="${noun}"><strong>${escapeHtml(r.customer_name)}</strong>${r.overdue > 0 ? ` <span class="kd-text-sm kd-text-muted" style="white-space:nowrap;">(nợ quá hạn ${formatVNDShort(r.overdue)})</span>` : ''}</td>
                         <td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td>
                         <td data-label="Phân khúc"><span class="kd-badge kd-badge-${SEG_BADGE[r.segment] || 'muted'}">${r.closed ? 'đã ngừng' : escapeHtml(r.segment)}</span></td>
                         <td data-label="Sức khỏe" style="min-width:120px;">${healthBar(r.health)}</td>
-                        <td data-label="Giá trị rủi ro" class="kd-text-end"><strong style="color:var(--kd-danger);">${formatVNDShort(r.risk_value)}</strong></td>
+                        <td data-label="Giá trị rủi ro" class="kd-text-end"><strong style="${tint(r.risk_value, 'danger')}">${formatVNDShort(r.risk_value)}</strong></td>
                         <td data-label="Hành động"><span class="kd-badge kd-badge-${ACTION_BADGE[r.action] || 'muted'}">${escapeHtml(r.action)}</span></td>
                         <td><a href="#/ql-khach?k=${_k}&c=${encodeURIComponent(r.customer)}" class="kd-text-sm kd-link">Mở</a></td>
                     </tr>`).join('')}

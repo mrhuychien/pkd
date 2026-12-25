@@ -81,7 +81,7 @@ function renderGrid(attMap) {
                    <div class="kd-text-sm kd-text-muted">Thực bán ${gap || later ? '—' : formatVNDShort(actual)}</div>
                    <span class="kd-cell-light ${lc}">${later ? 'chưa tới' : percent(attain, 0)}</span>`
                 : `<span class="kd-cell-light kd-cell-empty">+ nhập</span>`;
-            tds += `<td data-label="${label}" class="kd-matrix-cell" data-thang="${thang}" data-kenh="${key}">${inner}${a.ly == null ? '' : `<div class="kd-old-ly">T${thang}/${_nam - 1}: ${formatVNDShort(a.ly)}</div>`}</td>`;
+            tds += `<td data-label="${label}" class="kd-matrix-cell${target == null ? '' : ' kd-goal'}" data-thang="${thang}" data-kenh="${key}">${inner}${a.ly == null ? '' : `<div class="kd-old-ly">T${thang}/${_nam - 1}: ${formatVNDShort(a.ly)}</div>`}</td>`;
         });
         rows += `<tr><td data-label="Tháng"><b>T${thang}</b></td>${tds}</tr>`;
     }

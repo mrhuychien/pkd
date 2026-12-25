@@ -82,6 +82,18 @@ await chay({ ten: 'ui_layout', db: process.env.BC_TEST_DB || 'pkd_test_ui_layout
         await p.close();
     }
 
+    console.log('\n── Chỉ tiêu trên điện thoại ──');
+    for (const rong of [390, 360, 320]) {
+        const p = await w.mo('#/chitieu', { dt: true, rong });
+        await phinh(p);
+        const o = await p.evaluate(() => [...document.querySelectorAll('.kd-goal')].map((td) => {
+            const [muc, ban, pt] = [':scope > div', '.kd-text-muted', '.kd-cell-light'].map((s) => td.querySelector(s).getBoundingClientRect()), giua = (x) => (x.top + x.bottom) / 2;
+            return [Math.abs(muc.right - pt.right) < 2, Math.abs(giua(ban) - giua(pt)) < 4, ban.right < pt.left, muc.bottom < pt.bottom];
+        }));
+        check(`${rong}px: phần trăm cùng dòng với thực bán, thẳng mép phải với chỉ tiêu`, o.length > 0 && o.flat().every(Boolean), o);
+        await p.close();
+    }
+
     console.log('\n── Quản lý kênh: bảng nhiều cột không giấu cột cuối ──');
     {
         const sai = [], doc = () => {   // khung cuộn ngang được, nhưng phần khuất là nút Xem, cột % đạt, cột tổng thì không ai biết mà cuộn

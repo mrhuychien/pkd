@@ -41,7 +41,7 @@ export async function render({ container, query }) {
             <div class="kd-card">
                 <div class="kd-flex kd-justify-between kd-items-center">
                     <h3 class="kd-font-bold">📈 Tăng mạnh (top 10)</h3>
-                    <div class="kd-flex" style="gap:4px;">
+                    <div class="kd-flex" style="gap:4px;flex:none;">
                         <button type="button" class="kd-sp-upmode" data-mode="abs" style="padding:4px 10px;font-size:.75rem;border:1px solid var(--kd-border);border-radius:8px;cursor:pointer;">Giá trị</button>
                         <button type="button" class="kd-sp-upmode" data-mode="pct" style="padding:4px 10px;font-size:.75rem;border:1px solid var(--kd-border);border-radius:8px;cursor:pointer;">%</button>
                     </div>

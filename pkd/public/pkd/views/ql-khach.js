@@ -4,7 +4,7 @@ import * as api from '../lib/api.js';
 import { daysText } from '../lib/days.js';
 import { turn } from '../lib/turn.js';
 import { percent } from '../lib/percent.js';
-import { agingNote, some, unmatchedNote } from '../components/aging.js';
+import { agingNote, some, tint, unmatchedNote } from '../components/aging.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { paged } from '../components/data-table.js';
@@ -326,7 +326,7 @@ function renderAll(d) {
         ${f.debt > 0 ? html`<div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Tuổi nợ</h3>
             <table class="kd-table kd-mt-2"><tbody>
                 ${[['Trong hạn', 'current'], ['1–30 ngày', 'd1_30'], ['31–60 ngày', 'd31_60'], ['61–90 ngày', 'd61_90'], ['> 90 ngày', 'over_90']].map(([lbl, k]) =>
-                    `<tr><td>${lbl}</td><td class="kd-text-end"><strong style="color:${k === 'over_90' ? 'var(--kd-danger)' : (k === 'current' ? 'var(--kd-success)' : 'var(--kd-text)')};">${formatCurrency((f.buckets || {})[k] || 0)}</strong></td></tr>`).join('')}
+                    `<tr><td>${lbl}</td><td class="kd-text-end"><strong style="${{ over_90: tint((f.buckets || {})[k], 'danger'), current: tint((f.buckets || {})[k], 'success') }[k] || ''}">${formatCurrency((f.buckets || {})[k] || 0)}</strong></td></tr>`).join('')}
             </tbody></table>${agingNote({ unknown: f.debt - Object.values(f.buckets || {}).reduce((x, v) => x + v, 0) }, true)}</div>` : ''}
 
         <!-- Lịch thanh toán & các khoản thu -->

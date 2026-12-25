@@ -83,7 +83,8 @@ export const bieuDo = (page, id) => page.evaluate((i) => {
     return c ? { labels: c.data.labels.map((x) => [].concat(x).join(' ')), sets: c.data.datasets.map((d) => ({ label: d.label, type: d.type || c.config.type, data: [...d.data] })) } : null;
 }, id);
 
-/** Bố cục hỏng trong khung ([] = ổn): trang cuộn ngang, phần tử vượt mép phải, chữ bị cắt (cắt có dấu "…" là chủ ý), phần mới kd-old- gãy dòng. */
+/** Bố cục hỏng trong khung ([] = ổn): trang cuộn ngang, phần tử vượt mép phải, chữ bị cắt (cắt có dấu "…" là chủ ý), nhãn màu và phần mới kd-old- gãy dòng,
+ *  ô bảng dạng thẻ có chữ bị ép thành cột hẹp từ ba dòng. */
 export const boCuc = (page, khung = '#kd-view') => page.evaluate((k) => {
     const w = document.documentElement.clientWidth, loi = [], o = (e) => e.getBoundingClientRect();
     const bao = (sai, ten, e) => { if (sai) loi.push(`${ten}: ${e.tagName}.${e.className} "${e.textContent.trim().slice(0, 50)}"`); };
@@ -95,7 +96,16 @@ export const boCuc = (page, khung = '#kd-view') => page.evaluate((k) => {
         bao(o(e).right > w + 1 && !trong(e, /auto|scroll|hidden/), 'vượt mép phải', e);   // khung hidden cắt chữ thì dòng dưới báo ở chính khung đó
         const st = getComputedStyle(e), chuY = st.textOverflow === 'ellipsis' || e.matches('.kd-view-banner');
         bao(!trongCuon && !chuY && e.textContent.trim() && e.scrollWidth > e.clientWidth + 1 && st.overflowX === 'hidden', 'chữ bị cắt', e);
-        bao(e.matches('.kd-old-pct, .kd-old-pair, .kd-old-tag') && e.getClientRects().length > 1, 'gãy dòng', e);
+        bao(!trongCuon && !chuY && e.textContent.trim() && e.scrollHeight > e.clientHeight + 2 && st.overflowY === 'hidden' && e.clientHeight, 'chữ bị cắt dưới', e);
+        bao(e.matches('.kd-old-pct, .kd-old-pair, .kd-old-tag, .kd-badge') && e.getClientRects().length > 1, 'gãy dòng', e);
+        if (e.tagName !== 'TD' || st.display === 'table-cell') return;
+        bao(e.dataset.label && !/left|start/.test(getComputedStyle(e, '::before').textAlign), 'nhãn không canh trái', e);
+        if (st.display !== 'flex') return;
+        for (const c of e.childNodes) {
+            const g = document.createRange(), tren = []; g.selectNode(c);
+            for (const r of g.getClientRects()) if (r.width && !tren.some((y) => Math.abs(y - r.top) < 9)) tren.push(r.top);
+            bao(c.textContent.trim() && tren.length > 2 && g.getBoundingClientRect().width < e.clientWidth * 0.45, `chữ bị ép ${tren.length} dòng`, e);
+        }
     });
     // Số một dòng, đơn vị rớt xuống dòng sau: ô số, và số tiền, "▲ 12,3%" trong bảng, không được như vậy (câu văn dài, "206 ngày" trong bảng thì được)
     const chu = document.createTreeWalker(document.querySelector(k), NodeFilter.SHOW_TEXT), vung = document.createRange();

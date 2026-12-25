@@ -117,15 +117,15 @@ function renderReport(body, d) {
                 `<a href="${routeHref(r.route)}" class="kd-link">${escapeHtml(r.customer_name)}</a>${r.closed ? ' <span class="kd-badge kd-badge-muted">đã ngừng</span>' : ''}`
                 + `<br><span class="kd-text-sm kd-text-muted">${escapeHtml(r.territory || '')}</span>` },
             { key: 'status_label', label: 'Trạng thái', render: (r) =>
-                `<span class="kd-badge ${LEVEL_BADGE[r.level] || 'kd-badge'}">${escapeHtml(r.status_label)}</span>` },
+                `<span class="kd-badge ${LEVEL_BADGE[r.level] || 'kd-badge'}" style="white-space:nowrap;">${escapeHtml(r.status_label)}</span>` },
             { key: 'days_overdue', label: 'Quá hạn kỳ này', render: (r) =>
                 r.days_overdue > 0 ? `<b style="color:var(--kd-danger);">${formatNumber(r.days_overdue)} ngày</b>` : '—' },
             { key: 'phai_thu', label: 'Còn nợ đến hạn', render: (r) =>
                 r.phai_thu > 0 ? `${formatVNDShort(r.phai_thu)}<br><span class="kd-text-sm kd-text-muted">${formatNumber(r.n_inv)} HĐ${r.oldest_due ? ` · cũ nhất đến hạn ${formatDate(r.oldest_due)}` : ''}</span>` : '—' },
             { key: 'doanh_so', label: 'Doanh số tháng', render: (r) => formatVNDShort(r.doanh_so) },
             { key: 'thuong_full', label: 'Thưởng', render: (r) =>
-                `Đủ: ${formatVNDShort(r.thuong_full)}<br>Còn: <b>${formatVNDShort(r.thuong_con)}</b>`
-                + (r.thuong_mat > 0 ? `<br><span style="color:var(--kd-danger);">Mất ${formatVNDShort(r.thuong_mat)}</span>` : '') },
+                `Đủ:&nbsp;${formatVNDShort(r.thuong_full)}<br>Còn:&nbsp;<b>${formatVNDShort(r.thuong_con)}</b>`
+                + (r.thuong_mat > 0 ? `<br><span style="color:var(--kd-danger);">Mất&nbsp;${formatVNDShort(r.thuong_mat)}</span>` : '') },
         ],
         rows,
         rowStyle: (r) => TIER_ROWBG[r.tier] || '',

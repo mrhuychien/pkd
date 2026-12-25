@@ -3,6 +3,8 @@ import { formatVNDShort } from '../lib/format.js';
 
 /** Từ 1 ₫ trở lên (bỏ phần lẻ do cộng số thực). */
 export const some = (v) => Math.round(v || 0) > 0;
+/** Màu cảnh báo cho số tiền, số khách: chỉ khi có gì để báo, 0 ₫ thì chữ thường. */
+export const tint = (v, color) => (some(v) ? `color:var(--kd-${color});` : '');
 const note = (...lines) => (lines.some(Boolean) ? `<p class="kd-text-sm kd-text-muted kd-mt-2">${lines.filter(Boolean).join(' ')}</p>` : '');
 
 /** Dưới bảng tuổi nợ. unknown: nợ không ứng với hoá đơn nào; advance: khách trả trước. overdue: màn có ghi số nợ quá hạn. */

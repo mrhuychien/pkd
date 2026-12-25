@@ -119,10 +119,24 @@ const NHOM = {
             ['#/npp-tt', 'get_npp_payment', (d, v) => { hai(d.summary, ['n_cut', 'n_penalty'], v && 2); d.summary.total_thuong_mat = v; }, { 'Cắt thưởng': 'danger', 'Phạt 50%': 'warning', 'Thưởng bị cắt/giảm': 'danger' }],
             ['#/', 'get_governance', (d, v) => { hai(d.health, ['new_90', 'lost_90'], v && 2); d.debt.overdue_pct = v && 20; }, { 'Khách mới 90 ngày': 'success', 'Khách rời bỏ 90 ngày': 'danger', 'Nợ quá hạn': 'warning' }],
             ['#/', 'get_overview', (d, v) => hai(d.aging_total, ['d31_60', 'd61_90', 'd90p'], v), { 'Nợ quá 30 ngày': 'danger' }],
+            ['#/dulich', 'get_tourism_dashboard', (d, v) => { d.quiet_regulars = v ? [{ customer: A, customer_name: A, days_since: 30, avg_cycle: 7 }] : []; }, { 'Khách quen im ắng': 'warning' }],
+            ['#/ql-alert?k=npp', 'action_center', (d, v) => d.rows.forEach((r) => { r.risk_value = v; }), { 'Tổng giá trị rủi ro': 'danger' }],
         ]) {
             const ra = [], ten = Object.keys(o);
             for (const v of [5e6, 0]) { const p = await w.mo(h, sua(fn, (d) => f(d, v))); ra.push(await Promise.all(ten.map((t) => mauO(p, t)))); await p.context().close(); }
             T.same(`${h}, ${ten.join(', ')}: có số thì tô, bằng 0 thì thôi`, ra, [Object.values(o), ten.map(() => '')]);
+        }
+        // Dòng trong thẻ và ô bảng: cùng luật
+        const dong = (p, o, ten) => p.locator(o).evaluateAll((l, t) => t.map((x) => /--kd-(\w+)/.exec(l.find((e) => e.textContent.trim().startsWith(x)).querySelector('[style*="--kd-"]')?.getAttribute('style') || '')?.[1] || ''), ten);
+        for (const [h, fn, f, sel, o] of [
+            ['#/', 'get_governance', (d, v) => { hai(d.debt, ['overdue', 'over_90', 'no_buy_amount'], v); d.debt.no_buy_count = v && 2; }, '#kd-gov-body .kd-gov-row', { 'Quá hạn': 'warning', 'Quá hạn >90 ngày': 'danger', 'Còn nợ nhưng đã ngừng mua': 'danger' }],
+            ['#/', 'get_business_report', (d, v) => d.channels.forEach((c) => { c.returns = -v; c.return_rate_pct = v && 0.4; }), '.kd-mini-panel .kd-mini-row', { 'Trả về': 'danger', 'Tỷ lệ trả': 'warning' }],
+            [`#/ql-khach?k=npp&c=${E(A)}`, 'customer_detail', (d, v) => { d.finance.debt = 5e6; hai(d.finance.buckets, Object.keys(d.finance.buckets), v); }, '.kd-card:has(> h3:text-is("Tuổi nợ")) tr', { 'Trong hạn': 'success', '1–30 ngày': '', '61–90 ngày': '', '> 90 ngày': 'danger' }],
+            ['#/ql-alert?k=npp', 'action_center', (d, v) => d.rows.forEach((r) => { r.risk_value = v; }), '#kd-ac-body td[data-label="Giá trị rủi ro"]', { '': 'danger' }],
+        ]) {
+            const ra = [], ten = Object.keys(o);
+            for (const v of [5e6, 0]) { const p = await w.mo(h, sua(fn, (d) => f(d, v))); ra.push(await dong(p, sel, ten)); await p.context().close(); }
+            T.same(`${h}, ${sel.split(' ').pop()} ${ten.join(', ')}: có số thì tô, bằng 0 thì thôi`, ra, [Object.values(o), ten.map(() => '')]);
         }
         const doi = [];
         for (const n of [2, -3, 0]) { const p = await w.mo('#/', sua('get_governance', (d) => { d.health.net_90 = n; })); doi.push(await chu(p, '#kd-gov-body .kd-stat-tile:nth-child(3) .kd-stat-sub')); await p.context().close(); }
