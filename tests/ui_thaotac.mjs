@@ -254,7 +254,7 @@ const NHOM = {
 
     /** Mục tiêu: ghi lâu, tải lâu, tải hỏng thì ô đang gõ, trang đang xem và danh sách của kênh trước ra sao. Khách bịa: máy chủ không ghi gì. */
     async luucho() {
-        const gui = [], tai = [], giu = [], ma = (i) => (i === 9 ? 'MA "9" \\ kho' : `MA-${i}`), ten = (i) => `Khách bịa ${i}${i === 2 ? ' có tên rất dài ở tận cuối huyện xa nhất' : ''}`;
+        const gui = [], tai = [], giu = [], ma = (i) => (i === 9 ? 'MA "9" \\ kho' : `MA-${i}`), ten = (i) => `Khách bịa ${i}${i === 2 || i === 17 ? ' có tên rất dài ở tận cuối huyện xa nhất' : ''}`;
         let ghiCham = false, taiCham = false, hu = false, khac = {};   // khac: mục tiêu người khác vừa đặt ở máy khác
         const doi = () => new Promise((ok) => giu.push(ok)), tha = async (p) => { giu.splice(0).forEach((ok) => ok()); await cho(200); await T.yen(p); };
         const chan = async (h, a, that) => {
@@ -269,7 +269,8 @@ const NHOM = {
             if (taiCham) await doi();
             if (hu) return hong(500);
             const d = await that(), n = Number(a.months);
-            d.rows = Array.from({ length: 23 }, (_, i) => ({ ...d.rows[0], customer: ma(i), customer_name: ten(i), monthly_target: khac[ma(i)] ?? (i === 5 ? 0 : 1e7), target: i === 5 ? 0 : 1e7 * n, revenue: 5e6 * n, attainment_pct: i === 5 ? null : 50, suggested: 6e6 }));
+            const moiThang = (i) => khac[ma(i)] ?? (i === 5 ? 0 : 1e7);
+            d.rows = Array.from({ length: 23 }, (_, i) => ({ ...d.rows[0], customer: ma(i), customer_name: ten(i), monthly_target: moiThang(i), target: moiThang(i) * n, revenue: 5e6 * n, attainment_pct: i === 5 ? null : 50, suggested: 6e6 }));
             d.totals = { ...d.totals, target: 22e7 * n, revenue: 23 * 5e6 * n };
             return d;
         };
@@ -398,6 +399,100 @@ const NHOM = {
         T.same('rời màn khi chưa lưu xong: vẫn báo đã lưu, không lỗi', [await toast(p), p.loi.filter((x) => !x.startsWith('500 '))], [`Đã lưu mục tiêu của ${ten(1)}`, []]);
         await p.evaluate(() => { location.hash = '#/ql-target?k=mt'; }); await cho(100); await T.yen(p);
         T.same('… vào lại màn: hiện mục tiêu đang lưu, không còn nháp cũ', await triCua(p, oTien(ma(3))), '10.000.000');
+
+        // Bấm đúp: câu dưới ô của khách trên hiện ra giữa hai cú, cú sau rơi vào dòng khác thì bỏ
+        ghiCham = false;
+        // dem: trình duyệt đếm cú sau là cú thứ mấy (Safari trên iPhone, iPad không đếm lần chạm: 1); cach: hai cú cách nhau bao lâu
+        const nhanNha = async (dem) => { await p.mouse.down({ clickCount: dem }); await p.mouse.up({ clickCount: dem }); };
+        const tatCa = () => p.$$eval('.kd-tg2-input', (l) => l.map((e) => e.value)), haiCu = async (sel, cach = 60, dem = 2) => {
+            const h = await p.locator(sel).boundingBox();
+            await p.mouse.click(h.x + h.width / 2, h.y + h.height / 2); await cho(cach); await nhanNha(dem); await cho(100); await T.yen(p);
+        };
+        for (const [width, height, chuGo, x, kieu = 'chuột', cach, dem] of [[1280, 2200, '750.000', 7], [1024, 2200, '150tr/thang', 8, 'Safari không đếm lần chạm', 120, 1],
+            [1280, 2200, '750.000', 4, 'máy đặt bấm đúp chậm', 600], [768, 5000, '750.000', 6]]) {
+            await p.setViewportSize({ width, height });
+            const lac = [], dup = async (sel) => { await go(p, oTien(ma(0)), '10 tr'); await p.locator(oTien(ma(0))).fill(chuGo); const cu = await tatCa(); await haiCu(sel, cach, dem); return cu; };
+            for (const i of [1, 2, 4, 7]) {
+                const can = await dup(oTien(ma(i)));
+                await p.keyboard.type('33000000'); await p.keyboard.press('Tab');
+                can[i] = '33.000.000';
+                if (J(await tatCa()) !== J(can)) lac.push(i, await tatCa());
+            }
+            await p.evaluate(() => window.addEventListener('click', (e) => { window.CUOI = e; }, true));
+            const can = await dup(`.kd-tg2-use[data-c="${ma(x)}"]`);
+            can[x] = '6.000.000';
+            T.same(`${width}px, ${kieu}: gõ "${chuGo}" rồi bấm đúp ô của khách dưới: số gõ tiếp vào đúng ô đã bấm; "dùng" chỉ điền một dòng, không mở liên kết`, [lac, await tatCa(), await p.evaluate(() => window.CUOI.defaultPrevented)], [[], can, true]);
+            gui.length = 0;
+            await dup(nutLuu(ma(x)));
+            T.same('… "Lưu" chỉ ghi một dòng', gui, [[[ma(x), 6e6]]]);
+            await dup(oTien(ma(x)));
+            await p.keyboard.type('33000000'); await p.keyboard.press('Tab'); await p.keyboard.press('Enter'); await cho(50); await T.yen(p);
+            T.same('… gõ xong bấm Tab, Enter vào "Lưu": vẫn lưu', gui.slice(1), [[[ma(x), 33e6]]]);
+        }
+        // Không phải bấm đúp thì cú nào cũng tính
+        await p.setViewportSize({ width: 1280, height: 2200 });
+        await go(p, oTien(ma(0)), '10 tr');
+        const giua = async (sel) => { const h = await p.locator(sel).boundingBox(); return [h.x + h.width / 2, h.y + h.height / 2]; };
+        const haiCho = [await giua(`.kd-tg2-use[data-c="${ma(1)}"]`), await giua(`.kd-tg2-use[data-c="${ma(3)}"]`)];
+        await p.mouse.click(...haiCho[0]); await p.mouse.move(...haiCho[1]); await nhanNha(2);   // điện thoại có thể đếm cả hai lần chạm ở hai nút gần nhau
+        T.same('… bấm "dùng" của hai dòng liền tay: điền cả hai', [await triCua(p, oTien(ma(1))), await triCua(p, oTien(ma(3)))], ['6.000.000', '6.000.000']);
+        await cho(600);
+        await p.locator(oTien(ma(0))).fill('750.000');
+        const choBam = await giua(oTien(ma(4)));
+        await p.$eval('#kd-tg2-table', (e) => { window.BAM = []; e.addEventListener('click', (c) => { window.BAM.push(c.target.closest('tr').rowIndex); }); });
+        await p.mouse.click(...choBam); await cho(600);
+        const nayLa = await p.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('tr').rowIndex, choBam);
+        await p.mouse.click(...choBam);
+        T.same('… bấm lại chỗ cũ sau 0,6 giây: vào dòng đang nằm dưới con trỏ', [nayLa < 5, await p.evaluate(() => window.BAM)], [true, [5, nayLa]]);
+        await go(p, oTien(ma(0)), '10 tr');
+        const sang = [];
+        for (const dem of [2, 1]) {
+            await haiCu('#kd-tg2-table [data-pt-next]', 60, dem); sang.push(await trang());
+            if (dem === 2) await haiCu('#kd-tg2-table [data-pt-prev]');
+        }
+        T.same('… nút sang trang: bấm nhanh hai lần vẫn sang hai trang', sang, ['Trang 3/3 · 23 dòng', 'Trang 3/3 · 23 dòng']);
+
+        // Nhập lại lần lượt các mục tiêu quá nhỏ: tên dài lên hàng đầu câu nhắc thì câu nhắc không được dài thêm
+        khac = Object.fromEntries([12, 13, 14, 15, 16, 17].map((i) => [ma(i), 150]));
+        const nhich = [];
+        for (const [width, ky] of [[1280, '3'], [820, '6'], [390, '12'], [320, '1']]) {
+            await p.setViewportSize({ width, height: 900 });
+            await T.chonO(p, '#kd-tg2-period', ky);
+            await T.bam(p, '#kd-tg2-table [data-pt-next]');
+            for (const i of [12, 13, 14]) {
+                await go(p, oTien(ma(i)), '10 tr');
+                const cu = await dinh();
+                await T.bam(p, nutLuu(ma(i)));
+                if (await dinh() !== cu) nhich.push([width, i]);
+            }
+        }
+        T.same('nhập lại từng mục tiêu quá nhỏ: lưu xong mỗi khách, bảng không nhích', [nhich, (await chu(p, '#kd-tg2-tiny')).split(' khách')[0]], [[], '⚠️ 3']);
+        // Dòng "Tính trên 10/23 khách có mục tiêu" xuống còn 9/23 thì có bề rộng ngắn đi một hàng chữ
+        khac = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [ma(i + 11), 0]));
+        const choThua = () => p.$eval('#kd-tg2-totals', (e) => { const cu = e.style.minHeight, cao = e.offsetHeight; e.style.minHeight = 0; const d = cao - e.offsetHeight; e.style.minHeight = cu; return d; });
+        /** Chiều cao các ô tổng khi dòng đó ghi 9, 10, 11 … 22 khách */
+        const caoTheoSo = () => p.$eval('#kd-tg2-totals', (o) => {
+            const l = o.querySelectorAll('.kd-kpi-sub'), e = l[l.length - 1], cu = e.textContent, cao = Array.from({ length: 14 }, (_, i) => { e.textContent = cu.replace(/\d+/, i + 9); return o.offsetHeight; });
+            e.textContent = cu;
+            return cao;
+        });
+        await T.chonO(p, '#kd-tg2-period', '3');
+        let rong = 0, lech = [];
+        for (let width = 480; width < 800; width += 2) {
+            await p.setViewportSize({ width, height: 900 });
+            const [chin, ...tu10] = await caoTheoSo();
+            if (new Set(tu10).size > 1) lech.push(width);
+            if (tu10[0] > chin) rong = rong || width;
+        }
+        T.same('đặt thêm mục tiêu cho từng khách: số khách đổi mà vẫn hai chữ số thì ô tổng không đổi chiều cao', lech, []);
+        await p.setViewportSize({ width: rong, height: 900 });
+        await go(p, oTien(ma(3)), '');
+        const cu3 = await dinh();
+        await T.bam(p, nutLuu(ma(3)));
+        const sau3 = [await dinh() === cu3, await choThua() > 0];
+        khac[ma(3)] = 0;
+        await T.chonO(p, '#kd-tg2-period', '1');
+        T.same(`${rong}px, bỏ mục tiêu một khách: ô tổng thấp đi thì giữ chỗ, bảng không nhích; tải lại thì trả chỗ`, [...sau3, await choThua()], [true, true, 0]);
         await p.context().close();
     },
 

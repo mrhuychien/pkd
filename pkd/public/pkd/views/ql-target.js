@@ -82,6 +82,7 @@ export async function render({ container, query }) {
     byId('kd-tg2-fill').addEventListener('click', fillSuggestions);
     byId('kd-tg2-saveall').addEventListener('click', saveAll);
     byId('kd-tg2-apply').addEventListener('click', applyPaste);
+    byId('kd-tg2-table').addEventListener('click', (e) => { if (_stray && e.detail) { e.stopPropagation(); e.preventDefault(); } }, true);
     _pending.clear();   // vào lại màn / đổi kênh: khách khác
     await load(1);
 }
@@ -113,6 +114,7 @@ async function load(months) {
         _totals = d.totals || {};
         _ly = h?.ly_label ? { label: `Cả ${escapeHtml(h.ly_label)}`, note: sourceNote(h, lyNote(h, _totals.ly)) } : null;
         _rows = d.rows || [];
+        byId('kd-tg2-totals').style.minHeight = '';
         drawTotals();
         drawTable();
         lock(false);
@@ -132,7 +134,7 @@ function drawTotals() {
         <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng mục tiêu</div><div class="kd-kpi-value">${formatVNDShort(target)}</div></div>
         <div class="kd-kpi-card"><div class="kd-kpi-label">Doanh số thực</div><div class="kd-kpi-value">${formatVNDShort(t.revenue || 0)}</div>${_ly ? `<div class="kd-kpi-sub">${_ly.label}: <span class="kd-old-nb">${t.ly == null ? '—' : formatVNDShort(t.ly)}</span></div>` : ''}</div>
         <div class="kd-kpi-card"><div class="kd-kpi-label">% hoàn thành</div><div class="kd-kpi-value">${percent(target ? sum('revenue') / target * 100 : null, 0)}</div><div class="kd-kpi-sub">Nhịp kỳ vọng ~${percent(_pace, 0)}</div>
-            <div class="kd-kpi-sub">Tính trên ${set.length}/${_rows.length} khách có mục tiêu</div></div>
+            <div class="kd-kpi-sub" style="font-variant-numeric:tabular-nums;">Tính trên ${set.length}/${_rows.length} khách có mục tiêu</div></div>
     `;
 }
 
@@ -158,11 +160,12 @@ const isDraft = (r) => {
  *  Bọc nhãn thêm một lớp: trên điện thoại ô này là flex, để nhãn đứng riêng thì dòng cao lên, các khách bên dưới nhích theo. */
 const pctOf = (r) => (isDraft(r) ? '<span><span class="kd-badge kd-badge-warning" style="display:inline;">nháp</span></span>' : attBadge(r.attainment_pct));
 
-/** Mục tiêu 150đ là "150.000.000" mà bản trước đọc dấu chấm thành dấu thập phân rồi lưu: % đạt vọt lên nên nằm tít trang cuối. */
-function tinyNote() {
+/** Câu nhắc, nêu tên n khách đầu: mục tiêu 150đ là "150.000.000" mà bản trước đọc dấu chấm thành dấu thập phân rồi lưu, % đạt vọt lên nên nằm
+ *  tít trang cuối. */
+function tinyNote(n = 5) {
     const tiny = _rows.filter((r) => r.monthly_target > 0 && r.monthly_target < 1000).map((r) => r.customer_name);
     return tiny.length ? `<p class="kd-text-sm" id="kd-tg2-tiny" style="color:var(--kd-danger);">⚠️ ${tiny.length} khách đang có mục tiêu dưới 1.000đ, nhiều khả năng do bản trước đọc nhầm số dán vào: ${
-        escapeHtml(tiny.slice(0, 5).join(', '))}${tiny.length > 5 ? '…' : ''}. Nhập lại rồi lưu.</p>` : '';
+        escapeHtml(tiny.slice(0, n).join(', '))}${tiny.length > n ? '…' : ''}. Nhập lại rồi lưu.</p>` : '';
 }
 
 function drawTable() {
@@ -219,9 +222,19 @@ const inputOf = (customer) => byId('kd-tg2-table')?.querySelector(`.kd-tg2-input
 const tell = (inp, d) => { inp.parentElement.querySelector('.kd-tg2-why').innerHTML = remark(d); };
 
 // Gõ xong ô này rồi bấm nút của dòng dưới: trình duyệt báo "rời ô" ngay lúc nhấn xuống, câu lý do hiện ra lúc đó đẩy cái
-// nút đi và cú bấm trượt. Nên đang nhấn chuột trong bảng thì chờ nhả ra mới vẽ (chạm tay cũng có mousedown, mouseup).
+// nút đi và cú bấm trượt. Nên đang nhấn chuột trong bảng thì chờ nhả ra mới vẽ (chạm tay cũng có mousedown, mouseup). Bấm đúp thì câu đó
+// hiện ra giữa hai cú, cú sau rơi vào dòng khác: bỏ cú sau, số gõ tiếp vẫn vào ô đã bấm.
 let _press = null;
-function pressed() {
+let _first = null;    // cú nhấn đầu; nút sang trang vẽ lại sau mỗi cú (isConnected) nên bấm nhanh hai lần vẫn sang hai trang
+let _stray = false;   // cú đang nhấn là cú sau của bấm đúp, rơi vào chỗ khác cú đầu
+function pressed(e) {
+    // Hai cú gần như cùng một chỗ, liền nhau. detail: trình duyệt tự đếm số lần bấm; Safari trên iPhone, iPad không đếm lần chạm nên xét thêm lúc bấm.
+    const again = _first && Math.hypot(e.clientX - _first.clientX, e.clientY - _first.clientY) < 25 && (e.detail > 1 || e.timeStamp - _first.timeStamp < 500);
+    _stray = !!again && _first.target.isConnected && e.target !== _first.target;
+    if (_stray) {
+        e.preventDefault();
+        if (_first.target === document.activeElement) _first.target.select?.();   // bấm đúp vào ô là để bôi đen cả số
+    } else _first = e;
     const up = new Promise((ok) => { document.addEventListener('mouseup', ok, { once: true, capture: true }); setTimeout(ok, 1000); });
     const now = _press = up.then(() => new Promise((ok) => setTimeout(ok))).then(() => { if (_press === now) _press = null; });
 }
@@ -310,9 +323,12 @@ function applySaved(done) {
     });
     const warn = byId('kd-tg2-warn');
     if (!warn) return;   // đã rời màn, hay sang kênh khác
+    // Bảng nhích lên hay xuống thì cú bấm sang dòng kế bị trượt: thẻ tổng và câu nhắc giữ nguyên chiều cao tới lần tải sau, thiếu chỗ thì bớt tên.
+    const totals = byId('kd-tg2-totals'), height = (el) => el.getBoundingClientRect().height, was = [totals, warn].map(height);
     drawTotals();
-    warn.style.minHeight = `${warn.getBoundingClientRect().height}px`;   // câu nhắc ngắn đi thì giữ chỗ tới lần vẽ lại bảng: bảng nhích lên thì cú bấm sang dòng kế bị trượt
     warn.innerHTML = tinyNote();
+    for (let n = 4; n >= 0 && height(warn) > was[1] + 1; n--) warn.innerHTML = tinyNote(n);
+    [totals, warn].forEach((el, i) => { el.style.minHeight = `${was[i]}px`; });
 }
 
 /** Dán từ Excel/Sheets — khớp trên TOÀN BỘ danh sách. Dòng không chắc thì liệt kê kèm lý do, không điền. */
