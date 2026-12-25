@@ -177,7 +177,7 @@ function renderTable(data, f) {
                 const g = r.growth_pct;
                 if (g === null || g === undefined) return '<span class="kd-text-muted">—</span>';
                 const up = g >= 0;
-                return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:700;">${up ? '▲' : '▼'} ${percent(Math.abs(g))}</span>`;
+                return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:700;white-space:nowrap;">${up ? '▲' : '▼'} ${percent(Math.abs(g))}</span>`;
             },
         });
     }

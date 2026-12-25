@@ -97,12 +97,12 @@ export const boCuc = (page, khung = '#kd-view') => page.evaluate((k) => {
         bao(!trongCuon && !chuY && e.textContent.trim() && e.scrollWidth > e.clientWidth + 1 && st.overflowX === 'hidden', 'chữ bị cắt', e);
         bao(e.matches('.kd-old-pct, .kd-old-pair, .kd-old-tag') && e.getClientRects().length > 1, 'gãy dòng', e);
     });
-    // Số một dòng, đơn vị rớt xuống dòng sau: ô số, và số tiền trong bảng, không được như vậy (câu văn dài, "206 ngày" trong bảng thì được)
+    // Số một dòng, đơn vị rớt xuống dòng sau: ô số, và số tiền, "▲ 12,3%" trong bảng, không được như vậy (câu văn dài, "206 ngày" trong bảng thì được)
     const chu = document.createTreeWalker(document.querySelector(k), NodeFilter.SHOW_TEXT), vung = document.createRange();
     while (chu.nextNode()) {
         const n = chu.currentNode;
         if (!n.parentElement.closest('.kd-kpi-value, .kd-stat-value, .kd-old-nb, td') || !n.parentElement.getClientRects().length) continue;
-        for (const m of n.data.matchAll(n.parentElement.closest('.kd-kpi-value, .kd-stat-value') ? /\d[\d.,]*\s(?:₫|(?:tr|tỷ|ngày|thùng)(?!\p{L}))/gu : /\d[\d.,]*\s(?:₫|(?:tr|tỷ)(?!\p{L}))/gu)) {
+        for (const m of n.data.matchAll(n.parentElement.closest('.kd-kpi-value, .kd-stat-value') ? /\d[\d.,]*\s(?:₫|(?:tr|tỷ|ngày|thùng)(?!\p{L}))/gu : /\d[\d.,]*\s(?:₫|(?:tr|tỷ)(?!\p{L}))|[▲▼]\s\d[\d.,]*%/gu)) {
             vung.setStart(n, m.index); vung.setEnd(n, m.index + m[0].length);
             if (new Set([...vung.getClientRects()].map((r) => Math.round(r.top))).size > 1) loi.push(`số rời đơn vị: "${m[0]}" trong "${n.parentElement.closest('td, div').textContent.trim().replace(/\s+/g, ' ').slice(0, 50)}"`);
         }

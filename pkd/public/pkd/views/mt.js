@@ -15,7 +15,7 @@ let _data = null;
 function pctBadge(v) {
     if (v == null) return '<span class="kd-text-muted">—</span>';
     const up = v >= 0;
-    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:700;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
+    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:700;white-space:nowrap;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
 }
 
 /** Dưới bảng chuỗi: cột "So năm trước" đem so các tháng nào, cột nào còn trống và vì sao. d.yoy trống = năm trước đã ở ERPNext, so như thường. */

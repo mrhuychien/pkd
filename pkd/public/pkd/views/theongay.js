@@ -20,7 +20,7 @@ const DD_CHANNELS = ['', 'npp', 'mt', 'dulich', 'showroom', 'khac'];
 function pctBadge(v) {
     if (v === null || v === undefined) return '<span class="kd-text-muted">—</span>';
     const up = v >= 0;
-    return `<span class="kd-delta" style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
+    return `<span class="kd-delta" style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;white-space:nowrap;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
 }
 
 export async function render({ container, query }) {

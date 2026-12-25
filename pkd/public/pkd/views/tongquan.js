@@ -27,7 +27,7 @@ function pctBadge(v) {
     const up = v >= 0;
     // .kd-delta: trên nền stat tile màu, CSS cho kế thừa màu chữ của tile (xanh-trên-xanh
     // khó đọc); hướng vẫn mã hoá bằng ▲/▼ nên không mất nghĩa.
-    return `<span class="kd-delta" style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
+    return `<span class="kd-delta" style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;white-space:nowrap;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
 }
 
 // Đèn semantic đạt/nhịp: xanh ≥ pace, vàng ≥ 80% pace, đỏ < 80% pace.

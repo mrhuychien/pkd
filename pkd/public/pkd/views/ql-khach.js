@@ -26,7 +26,7 @@ const REC_BORDER = { danger: 'var(--kd-danger)', warning: 'var(--kd-warning)', p
 function pct(v) {
     if (v === null || v === undefined) return '<span class="kd-text-muted">—</span>';
     const up = v >= 0;
-    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
+    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;white-space:nowrap;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
 }
 
 export async function render({ container, query }) {
@@ -103,7 +103,7 @@ async function loadDetail(customer) {
 function pctCell(v) {
     if (v === null || v === undefined) return '<span class="kd-text-muted">—</span>';
     const up = v >= 0;
-    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:700;">${up ? '▲' : '▼'}${percent(Math.abs(v), 0)}</span>`;
+    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:700;white-space:nowrap;">${up ? '▲' : '▼'}${percent(Math.abs(v), 0)}</span>`;
 }
 
 /** Hệ thống cũ không ghi từng siêu thị: kỳ nào chạm vào đó thì số của siêu thị không đủ, không đem so. */

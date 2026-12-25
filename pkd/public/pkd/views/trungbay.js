@@ -13,7 +13,7 @@ const STATUS_BADGE = { 'Đang chạy': 'kd-badge-success', 'Nháp': 'kd-badge-mu
 function pctBadge(v) {
     if (v == null) return '<span class="kd-text-muted">—</span>';
     const up = v >= 0;
-    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:700;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
+    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:700;white-space:nowrap;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
 }
 
 export async function render({ container }) {

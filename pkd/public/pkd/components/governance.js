@@ -20,7 +20,7 @@ const C = { buyers: '#3b82f6', new: '#10b981', lost: '#ef4444', rate: '#f97316',
 function deltaBadge(v) {
     if (v === null || v === undefined) return '<span class="kd-text-muted">—</span>';
     const up = v >= 0;
-    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
+    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;white-space:nowrap;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
 }
 
 /** Lúc mới chuyển sang ERPNext (history.partial_90): 90 ngày liền trước có phần nằm ở hệ thống cũ nên không so được.

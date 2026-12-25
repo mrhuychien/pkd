@@ -190,10 +190,13 @@ async function tongquan(m) {
         : { ...d, ref_customers: d.ref_customers.map((r, j) => (j === i ? { ...r, customer_name: ` ${ten.toUpperCase()}` } : r)) }; };
     const traNhieu = (d) => (d.compare ? { ...d, compare: { ...d.compare, channels_net: { ...d.compare.channels_net, khac: [-2.4e6, -11.6e6] } } } : d);   // kênh trả nhiều hơn mua: giữ dấu trừ
     const haiHe = (d) => ({ ...d, history: { ...d.history, cur: true } });   // năm tài chính có tháng ở cả hai hệ thống: seed không có vì ngày chuyển trùng đầu năm
-    p = await moMan(m, 'tongquan', { dt: true, sua: async (h, a, that) => (h === 'get_governance' ? quayLai(await that()) : h === 'get_business_report' ? traNhieu(trungTen(await that())) : h === 'get_province_sales' && a.fiscal_year !== '2025-2026' ? haiHe(await that()) : undefined) });
+    const thieuGiua = (d) => ({ ...d, months: d.months.map((r, i) => (i === 2 ? { ...r, gross: 0, returns: 0, net: 0 } : r)), history: { ...d.history, gap: { cur: [d.months[2].key], prev: [] } } });
+    p = await moMan(m, 'tongquan', { dt: true, sua: async (h, a, that) => (h === 'get_governance' ? quayLai(await that()) : h === 'get_business_report' ? (a.channel === 'dulich' ? thieuGiua(await that()) : traNhieu(trungTen(await that()))) : h === 'get_province_sales' && a.fiscal_year !== '2025-2026' ? haiHe(await that()) : undefined) });
     await xem(p, 'Tổng quan 390, có khách quay lại', kiemBaoCao, kiemNhip, kiemGiamSat);
     await T.chonO(p, '#kd-bc-fy', '2025-2026');
     await xem(p, 'Tổng quan 390, năm của hệ thống cũ');
+    for (const [o, v] of [['fy', '2026-2027'], ['channel', 'dulich']]) await T.chonO(p, `#kd-bc-${o}`, v);
+    await xem(p, 'Tổng quan 390, năm đang chạy thiếu số một tháng giữa năm', kiemBaoCao);
 }
 
 // ─── Theo ngày ───────────────────────────────────────────────────────────────
@@ -221,6 +224,7 @@ async function kiemNgay(p, nhan) {
         ...(r || lyDo ? nguon(d) : [])));
     T.same(`${nhan}: ${hien ? 'có' : 'không có'} phần theo ngày`, await p.evaluate(() => ['kd-dd-stack', 'kd-dd-days', 'kd-dd-cust-table'].map((i) => !!document.getElementById(i))), [hien, hien, hien]);
     if (!hien) return;
+    ca({ 'theo ngày: tháng đã qua có đường của tháng trước': coDuong && !k.is_current });
     T.same(`${nhan}: đường luỹ kế ${coDuong ? 'có' : 'không có'} tháng trước`, [!!await the(p, `Luỹ kế thực bán ${coDuong ? `— ${k.is_current ? 'tháng này' : `T${thang}`} và ${k.prev_label}` : 'trong tháng'}`), (await bieuDo(p, 'kd-dd-cum')).sets.map((s) => s.data)],
         [true, [d.cum.cur, ...(coDuong ? [d.days.map((_, i) => d.cum.prev[i] ?? null)] : [])]]);
 }
@@ -228,7 +232,7 @@ async function kiemNgay(p, nhan) {
 async function theongay(m) {
     let p = await moMan(m, 'theongay');
     await xem(p, 'Theo ngày 1280', kiemNgay);
-    for (const [o, v, nhan] of [['month', '2026-5', 'tháng đầu trên ERPNext'], ['month', '2026-4', 'tháng của hệ thống cũ'], ['channel', 'mt', 'tháng của hệ thống cũ, kênh MT'], ['month', '2026-12', 'kênh MT']]) {
+    for (const [o, v, nhan] of [['month', '2026-5', 'tháng đầu trên ERPNext'], ['month', '2026-4', 'tháng của hệ thống cũ'], ['channel', 'mt', 'tháng của hệ thống cũ, kênh MT'], ['month', '2026-12', 'kênh MT'], ['month', '2026-10', 'tháng đã qua, kênh MT']]) {
         await T.chonO(p, `#kd-dd-${o}`, v);
         await xem(p, `Theo ngày 1280, ${nhan}`, kiemNgay);
     }
