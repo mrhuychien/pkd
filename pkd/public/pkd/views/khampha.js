@@ -20,6 +20,7 @@ const DIMENSIONS = [
 ];
 const CHANNELS = [['', 'Tất cả'], ['npp', 'NPP'], ['mt', 'MT'], ['dulich', 'Du lịch']];
 const PRESETS = [['mtd', 'Tháng này'], ['prev', 'Tháng trước'], ['qtd', 'Quý này'], ['ytd', 'Năm nay'], ['custom', 'Tuỳ chọn']];
+const IDLE = '<div class="kd-text-sm kd-text-muted">Chọn bộ lọc rồi bấm "Chạy".</div>';
 let _ran = null;   // bộ lọc của bảng đang hiện, dạng JSON
 
 function presetRange(preset) {
@@ -67,7 +68,7 @@ export async function render({ container }) {
             <h3 class="kd-font-bold">Top 15</h3>
             <div class="kd-chart-wrap"><canvas id="kd-ex-chart"></canvas></div>
         </div>
-        <div class="kd-mt-3" id="kd-ex-result"><div class="kd-text-sm kd-text-muted">Chọn bộ lọc rồi bấm "Chạy".</div></div>
+        <div class="kd-mt-3" id="kd-ex-result">${IDLE}</div>
     `;
 
     _ran = null;
@@ -118,11 +119,14 @@ function filtersOrWarn() {
 }
 
 async function runQuery() {
-    const f = filtersOrWarn();
-    if (!f) return;
+    const f = filtersOrWarn(), result = document.getElementById('kd-ex-result');
+    if (!f) {
+        if (_ran === null) result.innerHTML = IDLE;   // bấm "Thử lại" lúc bộ lọc sai: khung chờ của nút không được ở lại
+        return;
+    }
     _ran = JSON.stringify(f);
     markStale();
-    const result = document.getElementById('kd-ex-result'), fresh = turn('kd-ex-result');
+    const fresh = turn('kd-ex-result');
     result.innerHTML = '<div class="kd-skeleton" style="height:200px;"></div>';
     try {
         const data = await api.getRevenueBreakdown({ ...f, fmt: 'json', limit: 500 });
@@ -131,6 +135,8 @@ async function runQuery() {
         await renderChart(data, fresh);
     } catch (err) {
         if (!fresh()) return;
+        _ran = null;   // không còn số nào của lần chạy trước để mà nói "đã đổi bộ lọc"
+        markStale();
         showError(result, err, runQuery);
         document.getElementById('kd-ex-chart-card').hidden = true;
     }

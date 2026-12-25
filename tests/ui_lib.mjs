@@ -98,6 +98,8 @@ export const boCuc = (page, khung = '#kd-view') => page.evaluate((k) => {
         bao(!trongCuon && !chuY && e.textContent.trim() && e.scrollWidth > e.clientWidth + 1 && st.overflowX === 'hidden', 'chữ bị cắt', e);
         bao(!trongCuon && !chuY && e.textContent.trim() && e.scrollHeight > e.clientHeight + 2 && st.overflowY === 'hidden' && e.clientHeight, 'chữ bị cắt dưới', e);
         bao(e.matches('.kd-old-pct, .kd-old-pair, .kd-old-tag, .kd-badge') && e.getClientRects().length > 1, 'gãy dòng', e);
+        bao(e.matches('.kd-month-grid, .kd-stat-grid, .kd-kpi-grid, .kd-month-tile, .kd-stat-tile, .kd-kpi-card, .kd-month-tile *, .kd-stat-tile *, .kd-kpi-card *') && e.clientWidth && e.scrollWidth > e.clientWidth, 'chữ lố ô', e);
+        bao(e.tagName === 'H3' && o(e).width < o(e.parentElement).width * 0.6 && o(e).height > parseFloat(st.lineHeight || 0) * 2.5, 'tiêu đề bị ép', e);
         if (e.tagName !== 'TD' || st.display === 'table-cell') return;
         bao(e.dataset.label && !/left|start/.test(getComputedStyle(e, '::before').textAlign), 'nhãn không canh trái', e);
         if (st.display !== 'flex') return;

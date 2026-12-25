@@ -39,7 +39,7 @@ export async function render({ container, query }) {
             <div class="kd-chart-wrap"><canvas id="kd-sp-top"></canvas></div></div>
         <div class="kd-grid-2 kd-mt-3">
             <div class="kd-card">
-                <div class="kd-flex kd-justify-between kd-items-center">
+                <div class="kd-flex kd-justify-between kd-items-center kd-card-head">
                     <h3 class="kd-font-bold">📈 Tăng mạnh (top 10)</h3>
                     <div class="kd-flex" style="gap:4px;flex:none;">
                         <button type="button" class="kd-sp-upmode" data-mode="abs" style="padding:4px 10px;font-size:.75rem;border:1px solid var(--kd-border);border-radius:8px;cursor:pointer;">Giá trị</button>
@@ -54,14 +54,14 @@ export async function render({ container, query }) {
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Mã hàng chưa phủ hết ${noun} (cơ hội phân phối)</h3><div id="kd-sp-coverage" class="kd-mt-2"></div></div>
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Độ phủ nhóm hàng</h3><div id="kd-sp-groups" class="kd-mt-2"></div></div>
         <div class="kd-card kd-mt-3">
-            <div class="kd-flex kd-justify-between kd-items-center">
+            <div class="kd-flex kd-justify-between kd-items-center kd-card-head">
                 <h3 class="kd-font-bold">Bảng SKU đầy đủ</h3>
                 <input id="kd-sp-skusearch" class="kd-dh-search" placeholder="Tìm SKU..." style="max-width:200px;">
             </div>
             <div id="kd-sp-skutable" class="kd-mt-2"></div>
         </div>
         <div class="kd-card kd-mt-3">
-            <div class="kd-flex kd-justify-between kd-items-center">
+            <div class="kd-flex kd-justify-between kd-items-center kd-card-head">
                 <h3 class="kd-font-bold">SKU bán chậm / chết</h3>
                 <select id="kd-sp-slowdays" style="padding:8px 10px;border-radius:10px;border:1px solid var(--kd-border);background:var(--kd-surface);font-weight:600;color:var(--kd-text);">
                     <option value="60" selected>60 ngày</option><option value="90">90 ngày</option>
@@ -71,7 +71,7 @@ export async function render({ container, query }) {
         </div>
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Chiều sâu danh mục (SKU/${noun})</h3><div id="kd-sp-depth" class="kd-mt-2"></div></div>
         <div class="kd-card kd-mt-3">
-            <div class="kd-flex kd-justify-between kd-items-center">
+            <div class="kd-flex kd-justify-between kd-items-center kd-card-head">
                 <h3 class="kd-font-bold">Cơ hội bán thêm (${noun} chưa mua nhóm)</h3>
                 <select id="kd-sp-ws" style="padding:8px 10px;border-radius:10px;border:1px solid var(--kd-border);background:var(--kd-surface);font-weight:600;color:var(--kd-text);"></select>
             </div>

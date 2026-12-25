@@ -2,6 +2,7 @@
 
 const subscribers = new Map();   // key → Set<callback>
 const data        = new Map();   // key → { value, expiresAt }
+let drops = 0;                   // số lần bỏ cache
 
 function notify(key) {
     const subs = subscribers.get(key);
@@ -27,6 +28,7 @@ export function set(key, value, ttlMs) {
 }
 
 export function invalidate(key) {
+    drops += 1;
     if (key) {
         data.delete(key);
         notify(key);
@@ -42,12 +44,13 @@ export function subscribe(key, cb) {
     return () => subscribers.get(key)?.delete(cb);
 }
 
-/** Convenience: get cached value if fresh, else fetch via `loader()` and cache. */
+/** Convenience: get cached value if fresh, else fetch via `loader()` and cache.
+ *  Cache bị bỏ trong lúc chờ (vừa lưu chỉ tiêu, bấm Làm mới) thì câu trả lời này là số cũ: trả cho người gọi nhưng không cất lại. */
 export async function ensure(key, loader, ttlMs) {
     const cached = get(key);
     if (cached !== undefined) return cached;
-    const value = await loader();
-    set(key, value, ttlMs);
+    const at = drops, value = await loader();
+    if (at === drops) set(key, value, ttlMs);
     return value;
 }
 

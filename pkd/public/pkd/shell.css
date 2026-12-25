@@ -1012,7 +1012,8 @@
     background: linear-gradient(135deg, #334155, #475569); box-shadow: var(--kd-shadow-md);
 }
 .kd-stat-tile .kd-stat-label { font-size: .78rem; font-weight: 800; letter-spacing: .04em; opacity: .92; text-transform: uppercase; }
-.kd-stat-tile .kd-stat-value { font-size: 1.9rem; font-size: min(1.9rem, 8vw); font-weight: 800; line-height: 1.15; }
+.kd-stat-tile .kd-stat-value { font-size: 1.9rem; font-size: min(1.9rem, 7.2vw); font-weight: 800; line-height: 1.15; }
+@media (max-width: 767px) { .kd-stat-tile { padding: 14px 12px; } }   /* "100,0%" vừa ô ở mọi điện thoại */
 .kd-stat-tile .kd-stat-sub { font-size: .74rem; font-weight: 600; opacity: .85; }
 .kd-stat-success { background: linear-gradient(135deg, #059669, #10b981); }
 .kd-stat-danger  { background: linear-gradient(135deg, #dc2626, #ef4444); }
@@ -1025,7 +1026,11 @@
 .kd-month-tile { border-radius: 10px; padding: 7px 6px; text-align: center; }
 .kd-month-tile .kd-month-label { font-size: .68rem; font-weight: 700; opacity: .8; }
 .kd-month-tile .kd-month-value { font-size: .95rem; font-weight: 800; }
-@media (max-width: 345px) { .kd-month-tile { padding: 7px 3px; } .kd-month-tile .kd-month-value { font-size: .85rem; } }
+@media (max-width: 410px) {   /* tháng từ 10 tỷ ghi "12.345" (triệu): bốn ô một hàng vẫn nằm trong thẻ */
+    .kd-month-grid { gap: 5px; }
+    .kd-month-tile { padding: 7px 2px; }
+    .kd-month-tile .kd-month-value { font-size: 3.7vw; letter-spacing: -.02em; }
+}
 .kd-month-tile.success { background: rgba(16,185,129,.16); color: #047857; }
 .kd-month-tile.danger  { background: rgba(239,68,68,.14);  color: #b91c1c; }
 .kd-month-tile.muted   { background: var(--kd-surface-2);   color: var(--kd-text-3); }
@@ -1261,6 +1266,7 @@ a.kd-ls-go, a.kd-ls-go:hover { width: auto; display: inline-flex; color: #fff; t
     .kd-filter-bar .kd-ls-search { flex-basis: 140px; }
     .kd-ls-stat { padding: .75rem .6rem; }
     .kd-ls-stat-row { font-size: .73rem; letter-spacing: 0; gap: 0 .2rem; }
+    .kd-ls-stat-row b { white-space: normal; text-align: right; }
     .kd-ls-table { font-size: .8rem; letter-spacing: 0; }
     .kd-ls-table th, .kd-ls-table td { padding-left: .25rem; padding-right: .25rem; }
     .kd-ls-table th:first-child, .kd-ls-table td:first-child { padding-left: .5rem; }
@@ -1374,6 +1380,10 @@ a.kd-ls-go, a.kd-ls-go:hover { width: auto; display: inline-flex; color: #fff; t
 .kd-old-ly { font-size: .75rem; color: var(--kd-text-2); white-space: nowrap; }
 .kd-old-tg:not(:empty) { margin: -2px 0 8px; }
 @media (max-width: 767px) {
+    /* Tiêu đề thẻ cạnh ô chọn, ô tìm: hết chỗ thì ô đó xuống dòng dưới, tiêu đề không bị ép thành một cột chữ */
+    .kd-card-head { flex-wrap: wrap; gap: 8px; }
+    .kd-card-head > h3 { flex: 1 1 170px; }
+    .kd-card-head > select { max-width: 100%; }
     /* Ô có chỉ tiêu: chỉ tiêu cùng dòng với tên kênh, thực bán và phần trăm ở dòng dưới, đều canh phải; số dài mấy cũng không rớt lệch */
     .kd-table .kd-goal { display: grid; grid-template-columns: auto 1fr auto; row-gap: 2px; text-align: right; }
     .kd-goal > div:first-child { grid-column: 2 / 4; }

@@ -291,6 +291,26 @@ const NHOM = {
         await sang('#/chitieu'); await T.bam(x, o(9, 'npp')); await go(x, '#kd-tg-total', '77 tr'); await T.bam(x, '#kd-tg-save');
         T.same('lưu chỉ tiêu xong về Tổng quan là số mới; không lưu gì thì không đọc lại', [chuaLuu, await sang('#/')], [0, 1]);
         await x.context().close();
+
+        // Mạng chậm: câu trả lời của lần mở trước về sau lúc lưu là số cũ, không được giữ lại
+        let tha1, lan = 0;
+        const giu = new Promise((ok) => { tha1 = ok; setTimeout(ok, 12000); });
+        const y = await w.mo('#/them', { chan: async (ten, a, that) => {
+            if (ten === 'save_target') return { ok: 1 };
+            if (ten !== 'get_overview') return undefined;
+            const d = await that(), cu = !lan++;
+            d.total.attainment_pct = cu ? 12 : 57;
+            if (cu) await giu;
+            return d;
+        } });
+        await y.evaluate(() => { location.hash = '#/'; }); await y.waitForSelector('#kd-ov-kpis'); await cho(300);
+        await y.evaluate(() => { location.hash = '#/chitieu'; });
+        await y.click(o(9, 'npp')); await go(y, '#kd-tg-total', '77 tr'); await y.click('#kd-tg-save');
+        await y.waitForFunction(() => !document.getElementById('kd-tg-save'));
+        tha1(); await cho(200); await T.yen(y);
+        await y.evaluate(() => { location.hash = '#/'; }); await cho(100); await T.yen(y);
+        T.same('… kể cả khi câu trả lời của lần mở trước về sau lúc lưu', [(await oSo(y, '% Đạt chỉ tiêu'))[0].split(' ')[0], lan], ['57%', 2]);
+        await y.context().close();
     },
 
     /** Mỗi lời gọi của mỗi màn hỏng riêng lẻ, rồi cả màn hỏng: phải báo lỗi ở đúng chỗ, bấm Thử lại (Làm mới) thì màn đủ như mở lúc bình thường. */
@@ -374,6 +394,20 @@ const NHOM = {
         await Promise.all([p.waitForNavigation(), p.click('.kd-retry')]); await T.yen(p);
         T.check('hết phiên: nút tải lại cả trang', khung && !await p.$('.kd-error') && await p.$('.kd-kpi-card'));
         await p.context().close();
+
+        // Khám phá: lượt chạy hỏng, bộ lọc đang sai mà bấm Thử lại
+        let chet = true;
+        const k = await w.mo('#/khampha', { chan: async (ten) => (chet && ten === 'get_revenue_breakdown' ? hong(500) : undefined) });
+        const thay = () => k.evaluate(() => [document.getElementById('kd-ex-stale').hidden, document.querySelectorAll('#kd-ex-result .kd-skeleton').length, document.getElementById('kd-ex-result').innerText.trim()]);
+        await k.selectOption('#kd-ex-preset', 'custom'); await k.fill('#kd-ex-from', '2026-12-20'); await k.fill('#kd-ex-to', '2026-12-01');
+        const chuaCo = (await thay())[0];
+        await T.bam(k, '#kd-ex-result .kd-retry');
+        const nguoc = [await thay(), await toast(k)];
+        chet = false;
+        await k.fill('#kd-ex-from', '2026-11-20'); await T.bam(k, '#kd-ex-run');
+        T.same('Khám phá: chạy hỏng rồi đổi bộ lọc thì không nói "số bên dưới"; Thử lại lúc ngày ngược thì nhắc, không để khung chờ', [chuaCo, nguoc, (await thay()).slice(0, 2), !!await k.$('#kd-ex-result table')],
+            [true, [[true, 0, 'Chọn bộ lọc rồi bấm "Chạy".'], 'Khoảng ngày bị ngược: ngày bắt đầu sau ngày kết thúc'], [true, 0], true]);
+        await k.context().close();
 
         const banDo = [];
         for (const xu of [(r) => r.abort(), (r) => r.fulfill({ status: 503, body: 'x' })]) {

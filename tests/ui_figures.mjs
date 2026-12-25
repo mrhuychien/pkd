@@ -162,13 +162,16 @@ const NHOM = {
             // bảng mã tăng, giảm lúc không có số hệ thống cũ
             [`#/ql-khach?k=npp&c=${E(A)}`, 'customer_detail', (d) => { delete d.history; d.products.forEach((x, i) => { x.item_name = DAI; x.delta = i % 2 ? 9e6 : -9e6; }); }, '#kd-view .kd-text-sm > span:first-child'],
             ['#/ql-sp?k=npp', 'products', (d) => { delete d.history; Object.values(d.movers).flat().forEach((x) => { x.item_name = DAI; }); }, ':is(#kd-sp-up, #kd-sp-down) .kd-text-sm > span:first-child'],
+            // … và lúc có
+            [`#/ql-khach?k=npp&c=${E(A)}&`, 'customer_detail', (d) => d.products.forEach((x, i) => { x.item_name = DAI; x.delta = i % 2 ? 9e6 : -9e6; }), '#kd-view .kd-old-mover > span:first-child'],
+            ['#/ql-sp?k=npp&', 'products', (d) => Object.values(d.movers).flat().forEach((x) => { x.item_name = DAI; }), ':is(#kd-sp-up, #kd-sp-down) .kd-old-mover > span:first-child'],
         ]) {
             const p = await w.mo(h, { dt: true, rong: 360, ...sua(fn, f) });
-            cat[h] = await p.locator(o).evaluateAll((l, t) => [l.some((e) => e.innerText.includes(t)), l.filter((e) => e.scrollWidth > e.clientWidth + 1).length], DAI);
+            cat[h] = await p.locator(o).evaluateAll((l, t) => [l.some((e) => e.innerText.includes(t)), l.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2).length], DAI);
             await T.sach(p, `${h.split('?')[0]} 360, tên dài`);
             await p.context().close();
         }
-        T.same('360: hàng đợi, chú giải biểu đồ tròn, bảng mã tăng giảm: có tên dài, không ô nào bị cắt', Object.values(cat), Array(4).fill([true, 0]));
+        T.same('360: hàng đợi, chú giải biểu đồ tròn, bảng mã tăng giảm: có tên dài, không ô nào bị cắt', Object.values(cat), Array(6).fill([true, 0]));
     },
 
     /** Ba chỗ nói về độ phủ nhóm hàng ra ba số khác nhau vì đếm ba khoảng khác nhau: chỗ nào cũng ghi khoảng của mình. */
