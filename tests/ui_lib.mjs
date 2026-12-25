@@ -30,11 +30,16 @@ export function tien(n) {
 }
 /** "2026-05" → "T5/26", nhãn tháng trên trục biểu đồ. */
 export const thangNgan = (ym) => `T${Number(ym.split('-')[1])}/${ym.slice(2, 4)}`;
-/** Tăng trưởng của cặp [nay, trước] như trên màn: "▲ 12.3%"; kỳ gốc dưới 1 triệu hay không có cặp → "—". */
+/** Phần trăm như trên màn: (1234.56, 1) → "1.234,6%"; số âm nhỏ làm tròn về 0 thì không còn dấu trừ. */
+export function phanTram(v, le = 1) {
+    const [a, b] = Math.abs(v).toFixed(le).split('.');
+    return `${v < 0 && Number(`${a}.${b || 0}`) ? '-' : ''}${nghin(a)}${b ? `,${b}` : ''}%`;
+}
+/** Tăng trưởng của cặp [nay, trước] như trên màn: "▲ 12,3%"; kỳ gốc dưới 1 triệu hay không có cặp → "—". */
 export function tang(cap) {
     if (!cap || Math.abs(cap[1] || 0) < 1e6) return '—';
     const v = (cap[0] - cap[1]) / Math.abs(cap[1]) * 100;
-    return `${v >= 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%`;
+    return `${v >= 0 ? '▲' : '▼'} ${phanTram(Math.abs(v))}`;
 }
 export const cap = (c) => `${tien(c[0])} / ${tien(c[1])}`;
 /** "2026-05-01", "2026-11-30" → "T5–T11/2026" (như monthSpan của old-figures.js). */
@@ -181,8 +186,13 @@ export async function san({ ten, db, cong }) {
             if (chan) {
                 await page.route((u) => u.pathname === '/' && u.href.startsWith(goc), async (r) => {
                     const a = Object.fromEntries(new URLSearchParams(r.request().postData() || '')), that = async () => (await (await r.fetch()).json()).message;
-                    const m = await chan(a.cmd.split('.').pop(), a, that);
-                    await (m === undefined ? r.continue() : m?.ma === 0 ? r.abort() : m?.ma ? r.fulfill({ status: m.ma, [typeof m.than === 'string' ? 'body' : 'json']: m.than }) : r.fulfill({ json: { message: m } }));
+                    try {
+                        const m = await chan(a.cmd.split('.').pop(), a, that);
+                        await (m === undefined ? r.continue() : m?.ma === 0 ? r.abort() : m?.ma ? r.fulfill({ status: m.ma, [typeof m.than === 'string' ? 'body' : 'json']: m.than }) : r.fulfill({ json: { message: m } }));
+                    } catch (e) {   // bộ thử đóng màn khi lượt gọi còn dở thì thôi
+                        await cho(300);
+                        if (!page.isClosed()) throw e;
+                    }
                 });
             }
             await truoc?.(page);

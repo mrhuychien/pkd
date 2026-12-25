@@ -2,6 +2,7 @@
 // (+ cur, prev, pct ở ô doanh số); null = chưa so được. ly_full = {label "T10–T12/2025", revenue, reached_pct}: cả các tháng đó năm trước.
 
 import { escapeHtml, formatVNDShort } from '../lib/format.js';
+import { percent } from '../lib/percent.js';
 import { growthBadge, monthList, monthSpan, oldItemTag, oldTagNote, pairLine } from './old-figures.js';
 
 const NO_PREV = 'Chưa so được với kỳ trước: kỳ đó thiếu số, hoặc chỉ có số cả tháng của hệ thống cũ.';
@@ -14,11 +15,11 @@ const twice = (g) => !!g.prev && !!g.ly && g.prev.prev_start === g.ly.prev_start
 
 /** Các dòng dưới ô Doanh số: phần trăm, nhãn kỳ, hai số đem so. g = {prev, ly, ly_full}. Kỳ này thiếu tháng: không ghi "bằng x% cả năm trước". */
 export function growthSubs(g, history) {
-    const line = (c, name, tag) => `<div class="kd-kpi-sub">${growthBadge(c?.pct)} vs ${name}${
+    const line = (c, name, tag) => `<div class="kd-kpi-sub">${growthBadge(c?.pct)} so ${name}${
         c && (c.cur || c.prev) ? ` <span class="kd-old-nb">(${escapeHtml(tag)})</span> ${pairLine([c.cur, c.prev])}` : ''}</div>`;
     const full = g.ly_full?.reached_pct != null && !history.gap?.length ? g.ly_full : null;
     return `${twice(g) ? '' : line(g.prev, 'kỳ trước', g.prev && prevTag(g.prev))}${g.ly || !full ? line(g.ly, 'năm trước', g.ly?.label) : ''}${
-        full ? `<div class="kd-kpi-sub">Bằng ${full.reached_pct.toFixed(1)}% cả <span class="kd-old-nb">${escapeHtml(full.label)}</span> <span class="kd-old-nb">(${formatVNDShort(full.revenue)})</span></div>` : ''}`;
+        full ? `<div class="kd-kpi-sub">Bằng ${percent(full.reached_pct)} cả <span class="kd-old-nb">${escapeHtml(full.label)}</span> <span class="kd-old-nb">(${formatVNDShort(full.revenue)})</span></div>` : ''}`;
 }
 
 /** Một dòng dưới các ô số: "hết T11" là so những tháng nào, hay vì sao chưa so được. history.gap: các tháng của kỳ này không hệ thống nào đủ số. */
@@ -41,7 +42,7 @@ export const prevNote = (c) => (!c ? NO_PREV : c.closed ? closedText(c, [c]) : `
 
 /** Dòng "mã đang tăng / giảm": tên, chênh lệch và phần trăm, dưới là hai số đem so (pair). mark: chữ thay phần trăm khi kỳ trước không bán. */
 export function moverLine(x, pair, mark = '') {
-    const up = x.delta >= 0, tail = x.growth_pct == null ? mark : `${up ? '▲' : '▼'}${Math.abs(x.growth_pct).toFixed(0)}%`;
+    const up = x.delta >= 0, tail = x.growth_pct == null ? mark : `${up ? '▲' : '▼'}${percent(Math.abs(x.growth_pct), 0)}`;
     return `<div class="kd-old-mover kd-text-sm"><span>${escapeHtml(x.item_name)}</span>${oldItemTag(x)}<div><b class="kd-old-pct ${up ? 'up' : 'down'}">${
         up ? '+' : ''}${formatVNDShort(x.delta)}${tail ? ` · ${tail}` : ''}</b>${pairLine(pair)}</div></div>`;
 }

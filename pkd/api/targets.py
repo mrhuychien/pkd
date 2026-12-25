@@ -125,7 +125,7 @@ def save_target(data=None):
 	if kenh in CHANNEL_KEYS:
 		kenh = roots.get(kenh)
 	if not kenh or not isinstance(kenh, str):
-		frappe.throw(_("Kênh không hợp lệ hoặc PKD Settings chưa cấu hình."))
+		frappe.throw(_("Kênh không hợp lệ, hoặc kênh này chưa chọn nhóm khách ở trang PKD Settings."))
 
 	# Hai người lưu cùng một ô thì người sau chờ người trước ghi xong. Khoá dòng nhóm khách vì ô có thể chưa có bản ghi để khoá.
 	frappe.db.get_value("Customer Group", kenh, "name", for_update=True)

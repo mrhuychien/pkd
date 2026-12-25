@@ -8,6 +8,7 @@
 
 import { escapeHtml, formatNumber, formatVNDShort } from '../lib/format.js';
 import { routeHref } from '../lib/links.js';
+import { percent } from '../lib/percent.js';
 
 const MIN_BASE = 1e6;      // kỳ gốc dưới 1 triệu đồng: không tính % (cùng ngưỡng với máy chủ)
 const DASH = '<span class="kd-text-muted">—</span>';
@@ -21,7 +22,7 @@ export function growthOf(two) {
 /** "▲ 12.3%" có màu; null → "—". Trên ô số nền màu thì theo màu chữ của ô (.kd-delta). */
 export function growthBadge(v) {
     if (v === null || v === undefined || isNaN(v)) return DASH;
-    return `<span class="kd-delta kd-old-pct ${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%</span>`;
+    return `<span class="kd-delta kd-old-pct ${v >= 0 ? 'up' : 'down'}">${v >= 0 ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
 }
 
 /** Hai số của cặp so, dòng nhỏ: "92 tr / 1,6 tỷ". */

@@ -5,7 +5,9 @@
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
 import { routeHref } from '../lib/links.js';
+import { percent } from '../lib/percent.js';
 import * as api from '../lib/api.js';
+import { some } from '../components/aging.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
@@ -82,23 +84,23 @@ function renderReport(body, d) {
     body.innerHTML = html`
         <div class="kd-text-sm kd-text-muted kd-mb-2">
             Kỳ <b>tháng ${p.thang}/${p.nam}</b> · chốt đơn đến hạn ngày <b>${formatDate(p.chot)}</b> ·
-            hạn thanh toán <b>${formatDate(p.deadline)}</b> · thưởng <b>${parseFloat(Number(p.thuong_pct || 0).toFixed(2))}%</b> doanh số ·
+            hạn thanh toán <b>${formatDate(p.deadline)}</b> · thưởng <b>${percent(p.thuong_pct || 0, 2, 0)}</b> doanh số ·
             tính đến ${formatDate(p.asof)}.<br>
-            Quá hạn: ${tiers}. ${escapeHtml(PHASE_NOTE[p.phase] || '')}
-            <br>Doanh số thưởng = thực bán chưa VAT của tháng; phải thu = hoá đơn đến hạn còn nợ, gồm cả hoá đơn đầu kỳ.
+            Quá hạn tính từ hạn thanh toán của kỳ: ${tiers}. ${escapeHtml(PHASE_NOTE[p.phase] || '')}
+            <br>Doanh số thưởng = thực bán chưa VAT của tháng. Còn nợ đến hạn = cộng từng hoá đơn đến hạn còn nợ, gồm cả hoá đơn đầu kỳ, chưa trừ tiền khách đã trả mà chưa gắn vào hoá đơn nào.
         </div>
 
         <div class="kd-stat-grid">
-            <div class="kd-stat-tile kd-stat-danger"><div class="kd-stat-label">Cắt thưởng (từ ${p.cat_tu} ngày)</div>
+            <div class="kd-stat-tile ${s.n_cut > 0 ? 'kd-stat-danger' : ''}"><div class="kd-stat-label">Cắt thưởng (từ ${p.cat_tu} ngày)</div>
                 <div class="kd-stat-value">${formatNumber(s.n_cut)}</div>
                 <div class="kd-stat-sub">NPP quá hạn nặng</div></div>
-            <div class="kd-stat-tile kd-stat-warning"><div class="kd-stat-label">Phạt 50% (${p.phat_tu}–${p.cat_tu - 1} ngày)</div>
+            <div class="kd-stat-tile ${s.n_penalty > 0 ? 'kd-stat-warning' : ''}"><div class="kd-stat-label">Phạt 50% (${p.phat_tu}–${p.cat_tu - 1} ngày)</div>
                 <div class="kd-stat-value">${formatNumber(s.n_penalty)}</div>
                 <div class="kd-stat-sub">NPP bị giảm nửa thưởng</div></div>
             <div class="kd-stat-tile"><div class="kd-stat-label">Còn nợ đến hạn</div>
                 <div class="kd-stat-value" style="font-size:20px;">${formatVNDShort(s.total_phai_thu)}</div>
                 <div class="kd-stat-sub">${formatNumber(s.n_overdue)} NPP đang quá hạn</div></div>
-            <div class="kd-stat-tile kd-stat-danger"><div class="kd-stat-label">Thưởng bị cắt/giảm</div>
+            <div class="kd-stat-tile ${some(s.total_thuong_mat) ? 'kd-stat-danger' : ''}"><div class="kd-stat-label">Thưởng bị cắt/giảm</div>
                 <div class="kd-stat-value" style="font-size:20px;">${formatVNDShort(s.total_thuong_mat)}</div>
                 <div class="kd-stat-sub">kế toán không chi khoản này</div></div>
         </div>
@@ -116,11 +118,11 @@ function renderReport(body, d) {
                 + `<br><span class="kd-text-sm kd-text-muted">${escapeHtml(r.territory || '')}</span>` },
             { key: 'status_label', label: 'Trạng thái', render: (r) =>
                 `<span class="kd-badge ${LEVEL_BADGE[r.level] || 'kd-badge'}">${escapeHtml(r.status_label)}</span>` },
-            { key: 'days_overdue', label: 'Quá hạn', render: (r) =>
+            { key: 'days_overdue', label: 'Quá hạn kỳ này', render: (r) =>
                 r.days_overdue > 0 ? `<b style="color:var(--kd-danger);">${formatNumber(r.days_overdue)} ngày</b>` : '—' },
             { key: 'phai_thu', label: 'Còn nợ đến hạn', render: (r) =>
-                r.phai_thu > 0 ? `${formatVNDShort(r.phai_thu)}<br><span class="kd-text-sm kd-text-muted">${formatNumber(r.n_inv)} HĐ · hạn ${r.oldest_due ? formatDate(r.oldest_due) : '—'}</span>` : '—' },
-            { key: 'doanh_so', label: 'DS tháng', render: (r) => formatVNDShort(r.doanh_so) },
+                r.phai_thu > 0 ? `${formatVNDShort(r.phai_thu)}<br><span class="kd-text-sm kd-text-muted">${formatNumber(r.n_inv)} HĐ${r.oldest_due ? ` · cũ nhất đến hạn ${formatDate(r.oldest_due)}` : ''}</span>` : '—' },
+            { key: 'doanh_so', label: 'Doanh số tháng', render: (r) => formatVNDShort(r.doanh_so) },
             { key: 'thuong_full', label: 'Thưởng', render: (r) =>
                 `Đủ: ${formatVNDShort(r.thuong_full)}<br>Còn: <b>${formatVNDShort(r.thuong_con)}</b>`
                 + (r.thuong_mat > 0 ? `<br><span style="color:var(--kd-danger);">Mất ${formatVNDShort(r.thuong_mat)}</span>` : '') },

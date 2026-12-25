@@ -11,7 +11,7 @@
 // Ca không có trong seed (tháng hở giữa hai hệ thống, giữa tháng đầu trên ERPNext…): sửa phản hồi thật trước khi trả cho trang.
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
-import { J, sq, cho, so, tien, tang, cap, doan, chu, bieuDo, dauVet, chay } from './ui_lib.mjs';
+import { J, sq, cho, so, tien, tang, phanTram, cap, doan, chu, bieuDo, dauVet, chay } from './ui_lib.mjs';
 
 const NHOM = process.argv.slice(2), HOM_NAY = '2026-12-24', NGAY_KHAC = { '2026-06-10': moiChuyen, '2027-03-15': quaTet };
 const MAN = { tongquan, theongay, tet, chitieu }, HASH = { tongquan: '#/', theongay: '#/theongay', tet: '#/tet', chitieu: '#/chitieu' };
@@ -20,8 +20,8 @@ let T, trang;   // sân thử, trang đang mở
 const CA = {}, ca = (o) => Object.entries(o).forEach(([k, v]) => { CA[k] ||= !!v; });
 
 // ─── Bộ định dạng ────────────────────────────────────────────────────────────
-const pt = (v, le = 1) => (v == null ? '—' : `${v.toFixed(le)}%`), dem = (v) => (v == null ? '—' : so(v)), trieu = (v) => so((v || 0) / 1e6), ngay = (v) => v.split('-').reverse().join('/');
-const tangSan = (v) => (v == null ? '—' : `${v >= 0 ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%`);   // phần trăm máy chủ đã tính sẵn
+const pt = (v, le = 1) => (v == null ? '—' : phanTram(v, le)), dem = (v) => (v == null ? '—' : so(v)), trieu = (v) => so((v || 0) / 1e6), ngay = (v) => v.split('-').reverse().join('/');
+const tangSan = (v) => (v == null ? '—' : `${v >= 0 ? '▲' : '▼'} ${phanTram(Math.abs(v))}`);   // phần trăm máy chủ đã tính sẵn
 const uoc = (v, e) => `${e ? '≈ ' : ''}${tien(v)}`, bo = (...l) => l.filter(Boolean);
 /** Ô tăng trưởng: phần trăm + cặp số; khách / mã chưa nối mà kỳ này đã sang ERPNext (chuaRo): không phần trăm, số 0 là chưa biết. */
 const oTang = (two, chuaRo) => (!two || (!two[0] && !two[1]) ? '—' : chuaRo && !two[0] ? `— / ${tien(two[1])}` : `${chuaRo ? '—' : tang(two)} ${cap(two)}`);
@@ -119,7 +119,7 @@ async function kiemBaoCao(p, nhan) {
     T.same(`${nhan}: biểu đồ tháng và luỹ kế, tháng thiếu số để trống`, [await bd('kd-bc-inout'), await bd('kd-bc-cum')],
         [[d.months.map((r) => M(r, r.gross)), d.months.map((r) => M(r, r.returns)), nam(d.prev.months)], lkNay[0] === null ? null : lkTruoc[0] === null ? [lkNay] : [lkNay, lkTruoc]]);
     T.same(`${nhan}: câu dưới biểu đồ luỹ kế`, await cacChu(p, `${await the(p, 'Luỹ kế thực bán')} .kd-text-muted`), [lkNay[0] === null ? `Chưa tính được luỹ kế của năm này: thiếu số ${dsThang(ho(d, 'cur'))}.`
-        : lkTruoc[0] === null ? `Không vẽ năm trước: thiếu số ${dsThang(ho(d, 'prev'))}.` : `So theo thứ tự tháng trong năm tài chính: tháng đầu năm này với tháng đầu năm trước. Khoảng cách 2 đường là mức tăng/giảm tích luỹ.${ho(d).length ? ' Năm có tháng thiếu số thì đường luỹ kế dừng trước tháng đó.' : ''}`]);
+        : lkTruoc[0] === null ? `Không vẽ năm trước: thiếu số ${dsThang(ho(d, 'prev'))}.` : `So cùng tháng của hai năm tài chính, cộng dồn từ ${d.months[0].label}. Khoảng cách hai đường là mức tăng/giảm tích luỹ.${ho(d).length ? ' Năm có tháng thiếu số thì đường luỹ kế dừng trước tháng đó.' : ''}`]);
     const h = v.history, tronCu = h.cur && v.period.end.slice(0, 7) <= h.cutover;
     ca({ 'bản đồ: năm trọn ở hệ thống cũ': tronCu, 'bản đồ: năm ở cả hai hệ thống': h.cur && !tronCu, 'bản đồ: năm chỉ có hoá đơn trên ERPNext': !h.cur });
     T.check(`${nhan}: nguồn tỉnh của bản đồ`, gc.startsWith(`Nguồn tỉnh: ${tronCu ? 'tỉnh ghi ở khách trong hệ thống cũ' : `${v.source === 'customer' ? 'tỉnh trong hồ sơ khách (hoá đơn trên ERPNext chưa có cột tỉnh)' : 'cột tỉnh trên hoá đơn'}${h.cur ? '; phần của hệ thống cũ theo tỉnh ghi ở khách' : ''}`} · doanh số chưa VAT`), gc);
@@ -133,7 +133,7 @@ async function kiemNhip(p, nhan) {
     const d = p.nhan.get_overview, t = d.total, l = t.ly_month;
     ca({ 'nhịp: tháng này năm trước ở hệ thống cũ': l, 'các kênh: tháng này năm trước ở hệ thống cũ': d.channels.some((k) => k.ly_month) });
     T.same(`${nhan}: nhịp tháng này so với tháng trước và cả tháng này năm trước`, await cacChu(p, '#kd-ov-kpis .kd-kpi-card:first-child .kd-kpi-sub'), [
-        `${tangSan(t.growth_pct)} vs kỳ trước${l && t.yoy_pct == null ? '' : ` · ${tangSan(t.yoy_pct)} YoY`} (${t.prev_mtd == null ? 'tháng trước không có số theo ngày' : 'cùng số ngày'})`,
+        `${tangSan(t.growth_pct)} so tháng trước${l && t.yoy_pct == null ? '' : ` · ${tangSan(t.yoy_pct)} so năm trước`} (${t.prev_mtd == null ? 'tháng trước không có số theo ngày' : 'cùng số ngày'})`,
         ...(l ? [`Bằng ${pt(l.reached_pct)} cả tháng ${l.label} (${tien(l.gross)})`] : []), `Trả về ${tien(t.returns_mtd)} · Thực bán ${tien(t.net_mtd)}`]);
     T.same(`${nhan}: các kênh`, await cacChu(p, '#kd-ov-channels .kd-dash-sub'), d.channels.flatMap((k) => [`${tangSan(k.growth_pct)} · ${so(k.boxes_mtd)} thùng`,
         ...(k.ly_month?.reached_pct != null ? [`bằng ${pt(k.ly_month.reached_pct)} cả ${k.ly_month.label}`] : []),
@@ -143,7 +143,8 @@ async function kiemNhip(p, nhan) {
         ...(Math.abs(t.target_net - t.net_mtd) >= 1 ? [`Chỉ tính kênh có chỉ tiêu: ${t.target_channels.join(', ')}`] : [])]);
     T.same(`${nhan}: cơ cấu nhóm hàng: đủ các nhóm bán ra, không câu thừa`, [(await bieuDo(p, 'kd-ov-mix'))?.sets[0].data ?? [], await p.isVisible('#kd-ov-mix-note')], [d.mix_item_group.map((x) => x.amount), !!d.mix_rest]);
     const n = d.aging_total, q = p.nhan.get_action_queues.queues;
-    T.same(`${nhan}: tổng nợ, DSO`, await cacChu(p, '#kd-ov-kpis .kd-kpi-card:last-child .kd-kpi-sub'), [`Tổng nợ ${tien(n.total)} · DSO ${d.history && n.dso == null ? '—' : `~${Math.round(n.dso)} ngày`}`]);
+    T.same(`${nhan}: tổng nợ, DSO`, await cacChu(p, '#kd-ov-kpis .kd-kpi-card:last-child .kd-kpi-sub'), [`Tổng nợ ${tien(n.total)} · DSO ${d.history && n.dso == null ? '—' : `~${Math.round(n.dso)} ngày`}`,
+        ...(n.unknown >= 1 ? [`Chưa kể ${tien(n.unknown)} không rõ tuổi nợ`] : [])]);
     T.same(`${nhan}: hàng đợi, hàng nào chỉ tính hoá đơn trên ERPNext`, await p.evaluate(() => [...document.querySelectorAll('#kd-ov-queues > .kd-card')].map((e) => [...e.querySelectorAll('h4, .kd-badge, .kd-old-note')]
         .map((x) => x.innerText.trim()))), q.map((x) => [x.label, String(x.count), ...(x.erp_only ? [`Chỉ tính hoá đơn trên ERPNext, sau ${d.history.label}.`] : [])]));
 }
@@ -155,7 +156,7 @@ async function kiemGiamSat(p, nhan) {
     T.same(`${nhan}: nói rõ khi 90 ngày trước nằm ở hệ thống cũ`, (await cacChu(p, `${B} > .kd-text-muted`)).slice(1), h.partial_90
         ? [`Chưa so được với 90 ngày trước: khoảng đó có phần nằm ở hệ thống cũ, chỉ có số theo tháng.${tu.toISOString().slice(0, 7) <= h.cutover
             ? ` Số 90 ngày bên dưới cũng mới gồm phần sau ${h.label}, trên ERPNext.` : ''}`] : []);
-    T.same(`${nhan}: khách mới, khách cũ quay lại`, await cacChu(p, `${B} .kd-stat-tile:nth-child(2) .kd-stat-sub`), [`đơn đầu tiên trong 90N${back ? ` · ${so(back)} khách cũ quay lại` : ''}`]);
+    T.same(`${nhan}: khách mới, khách cũ quay lại`, await cacChu(p, `${B} .kd-stat-tile:nth-child(2) .kd-stat-sub`), [`đơn đầu tiên trong 90 ngày qua${back ? ` · ${so(back)} khách cũ quay lại` : ''}`]);
     for (const [tieuDe, rows] of [['Giảm sút mạnh nhất', d.movers.down], ['Tăng trưởng mạnh nhất', d.movers.up]]) {
         const khung = await the(p, tieuDe), b = await bang(p, khung);
         T.same(`${nhan}: ${tieuDe.toLowerCase()}`, b.length ? b.slice(1).map((r) => r[0]) : (await chu(p, `${khung} .kd-empty`)).replace(/^\W+/, ''), rows.length
@@ -200,7 +201,7 @@ async function kiemNgay(p, nhan) {
     ca({ 'theo ngày: tháng của hệ thống cũ': old && !old.mixed, 'theo ngày: nửa tháng ở hệ thống cũ': old?.mixed, 'theo ngày: tháng không có số': trong, 'theo ngày: tháng thiếu số mà có hoá đơn': r?.gap && !trong });
     const lyDo = old ? '' : r?.gap ? `Không hệ thống nào có đủ số T${thang} nên không so được với tháng trước và năm trước.`
         : t.prev_gross_aligned == null ? `Chưa so được với ${k.prev_label}: ${d.cum.prev ? 'không hệ thống nào có đủ số tháng đó' : 'hệ thống cũ chỉ có số cả tháng'}.` : '';
-    const so2 = (v) => (old || trong ? '' : lyDo ? `— so với ${k.prev_label}` : `${tangSan(v)} vs ${k.prev_label} (cùng ${k.cmp_days ?? k.days_passed} ngày đầu)`), x = (v) => (trong ? '—' : tien(v));
+    const so2 = (v) => (old || trong ? '' : lyDo ? `— so với ${k.prev_label}` : `${tangSan(v)} so với ${k.prev_label} (cùng ${k.cmp_days ?? k.days_passed} ngày đầu)`), x = (v) => (trong ? '—' : tien(v));
     T.same(`${nhan}: bốn ô`, await cacChu(p, `${B} .kd-stat-tile > :not(.kd-stat-label)`), [x(t.gross), so2(t.gross_growth_pct), x(t.returns),
         `tỷ lệ trả ${old ? pt(-old.returns / old.gross * 100, 2) : pt(t.return_rate_pct, 2)}${old || trong ? '' : ` · ${so(t.ret_invoices)} HĐ trả`}`, x(t.net), so2(t.net_growth_pct),
         old ? tien(old.gross / k.days_total) : trong || t.avg_per_day == null ? '—' : tien(t.avg_per_day),
@@ -218,7 +219,7 @@ async function kiemNgay(p, nhan) {
         ...(r || lyDo ? nguon(d) : [])));
     T.same(`${nhan}: ${hien ? 'có' : 'không có'} phần theo ngày`, await p.evaluate(() => ['kd-dd-stack', 'kd-dd-days', 'kd-dd-cust-table'].map((i) => !!document.getElementById(i))), [hien, hien, hien]);
     if (!hien) return;
-    T.same(`${nhan}: đường luỹ kế ${coDuong ? 'có' : 'không có'} tháng trước`, [!!await the(p, `Luỹ kế thực bán ${coDuong ? `— tháng này vs ${k.prev_label}` : 'trong tháng'}`), (await bieuDo(p, 'kd-dd-cum')).sets.map((s) => s.data)],
+    T.same(`${nhan}: đường luỹ kế ${coDuong ? 'có' : 'không có'} tháng trước`, [!!await the(p, `Luỹ kế thực bán ${coDuong ? `— tháng này và ${k.prev_label}` : 'trong tháng'}`), (await bieuDo(p, 'kd-dd-cum')).sets.map((s) => s.data)],
         [true, [d.cum.cur, ...(coDuong ? [d.days.map((_, i) => d.cum.prev[i] ?? null)] : [])]]);
 }
 
@@ -316,7 +317,7 @@ async function kiemNhipTet(p, nhan) {
     T.same(`${nhan}: bảng chuỗi MT đã / chưa đặt`, !!await the(p, 'Chuỗi MT trong cửa sổ Tết'), !!d.mt_status);
     if (!a) return;
     const o = (x, e) => (e && x ? uoc(x, e) : so(x)), khungA = await the(p, 'Tích luỹ doanh số Tết'), cau = await chu(p, `${khungA} > .kd-text-muted`);
-    const o3 = (r) => [cu(r) && !e1 ? '—' : o(r.cur, e1), a.prev_coverage === 'none' && d.history ? '—' : o(r.prev, e2), ...(e1 || e2 ? [] : [r.growth_pct == null ? '—' : `${r.growth_pct >= 0 ? '▲' : '▼'} ${so(Math.abs(r.growth_pct))}%`])];
+    const o3 = (r) => [cu(r) && !e1 ? '—' : o(r.cur, e1), a.prev_coverage === 'none' && d.history ? '—' : o(r.prev, e2), ...(e1 || e2 ? [] : [r.growth_pct == null ? '—' : `${r.growth_pct >= 0 ? '▲' : '▼'} ${phanTram(Math.abs(r.growth_pct), 0)}`])];
     T.same(`${nhan}: tích luỹ từng khách, số ước có dấu ≈, khách chưa nối không link`, await bang(p, khungA), a.rows.length ? [['Khách hàng', `Năm nay${e1 ? ' (ước)' : ''}`,
         `Năm trước${e2 ? ' (ước)' : ''}`, ...(e1 || e2 ? [] : ['Tăng trưởng'])], ...a.rows.map((r) => [ten(r), ...o3(r), duong(r)]), ['TỔNG', ...o3(a.total)]] : []);
     if (a.rows.length) T.check(`${nhan}: nói vì sao tích luỹ không tính tăng trưởng`, e1 || e2
@@ -351,7 +352,7 @@ async function kiemChiTieu(p, nhan) {
     T.same(`${nhan}: 36 ô, thực bán cả tháng đó của năm trước`, await p.$$eval('.kd-matrix-cell', (l) => l.map((e) => `${e.dataset.thang} ${e.dataset.kenh} ${e.innerText.replace(/\s+/g, ' ').trim()}`)),
         Array.from({ length: 12 }, (_, i) => i + 1).flatMap((t) => ['npp', 'mt', 'dulich'].map((k) => {
             const r = d.matrix.find((x) => x.thang === t && x.kenh === k), trong = g.includes(`${nam}-${String(t).padStart(2, '0')}`);
-            return `${t} ${k} ${r.target == null ? '+ nhập' : `${tien(r.target)} TH ${trong || sau(r) ? '—' : tien(r.actual)} ${sau(r) ? 'chưa tới' : trong ? '—' : pt(r.attainment_pct, 0)}`}${r.ly == null ? '' : ` T${t}/${nam - 1}: ${tien(r.ly)}`}`;
+            return `${t} ${k} ${r.target == null ? '+ nhập' : `${tien(r.target)} Thực bán ${trong || sau(r) ? '—' : tien(r.actual)} ${sau(r) ? 'chưa tới' : trong ? '—' : pt(r.attainment_pct, 0)}`}${r.ly == null ? '' : ` T${t}/${nam - 1}: ${tien(r.ly)}`}`;
         })));
     T.same(`${nhan}: nguồn số, nghĩa của dòng nhỏ`, await cacChu(p, '#kd-tg-grid .kd-old-note'), nguon(d, `Dòng nhỏ trong mỗi ô: thực bán cả tháng đó của năm trước${
         chua ? ', để trống khi tháng đó chưa xong hoặc không hệ thống nào có đủ số' : ''}.`));
@@ -445,7 +446,7 @@ await chay({ ten: 'ui_reports', db: process.env.BC_TEST_DB || 'pkd_test_ui_a', c
                     return d;
                 } }), b = q.nhan.get_business_report, ten = chay ? 'cùng kỳ năm trước' : 'năm trước';
                 T.same(`${nhan}: ${chay ? 'năm đang chạy: so với năm trước tới cùng ngày này' : 'năm đã hết: so với cả năm trước'}`, [await cacChu(q, '#kd-bc-body .kd-stat-sub'), / · so sánh với (.*)$/.exec((await cacChu(q, '#kd-bc-body > .kd-text-muted'))[0])[1], [...new Set((await cacChu(q, '#kd-bc-body .kd-mini-row:last-child')))]],
-                    [[`▲ 100.0% so với ${ten}`, `${ten}: ${trieu(b.totals.returns / 2)}`, `▲ 100.0% so với ${ten} (${trieu(b.totals.net / 2)})`, `${ten}: ${chay ? 3 : 9}.00%`], chay ? '2025-2026, tới 24/12/2025' : '2025-2026', chay ? ['So cùng kỳ ▲ 100.0%'] : ['So năm trước —']]);
+                    [[`▲ 100,0% so với ${ten}`, `${ten}: ${trieu(b.totals.returns / 2)}`, `▲ 100,0% so với ${ten} (${trieu(b.totals.net / 2)})`, `${ten}: ${chay ? 3 : 9},00%`], chay ? '2025-2026, tới 24/12/2025' : '2025-2026', chay ? ['So cùng kỳ ▲ 100,0%'] : ['So năm trước —']]);
             }
         }
         if (x !== 'chitieu') continue;

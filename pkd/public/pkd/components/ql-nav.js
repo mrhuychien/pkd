@@ -15,7 +15,7 @@ const TABS = [
     ['/ql-target', 'tg', '🎯 Mục tiêu KH'],
     ['/ql-alert', 'al', '🔔 Cần xử lý'],
     ['/ql-debt', 'db', '💰 Công nợ'],
-    ['/ql-ds', 'ds', '📅 DS tháng'],
+    ['/ql-ds', 'ds', '📅 Doanh số tháng'],
 ];
 
 /** Chuẩn hoá kênh từ query (mặc định npp). */

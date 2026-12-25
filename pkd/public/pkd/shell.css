@@ -463,8 +463,11 @@
         font-size: 0.75rem;
         text-transform: uppercase;
     }
-    /* Nhãn không dính vào chữ dài; ô nhập mục tiêu và nút Lưu nằm dòng riêng dưới nhãn (chung dòng thì nút bị cắt) */
+    /* Nhãn không dính vào chữ dài và được xuống dòng, cả ở ô số (white-space: nowrap); tên ở cột đầu có chữ dài không dấu cách cũng
+       xuống dòng; ô nhập mục tiêu và nút Lưu nằm dòng riêng dưới nhãn (chung dòng thì nút bị cắt) */
     .kd-table td { column-gap: 12px; }
+    .kd-table td::before { white-space: normal; overflow-wrap: normal; }
+    .kd-table td:first-child:not(:has(*)) { overflow-wrap: anywhere; }
     .kd-table td:has(> .kd-tg2-input) { flex-wrap: wrap; justify-content: flex-end; }
     .kd-table td:has(> .kd-tg2-input)::before { flex: 1 0 100%; margin-bottom: 4px; }
 }
@@ -916,14 +919,15 @@
 /* Hàng đợi hành động */
 .kd-queue-list { display: flex; flex-direction: column; }
 .kd-queue-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
     padding: 9px 4px; border-bottom: 1px solid var(--kd-border);
     color: var(--kd-text); text-decoration: none;
 }
 .kd-queue-row:last-child { border-bottom: 0; }
 .kd-queue-row:active { background: var(--kd-surface-2); }
-.kd-queue-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kd-queue-val { font-weight: 700; color: var(--kd-text-2); flex-shrink: 0; font-size: .9rem; }
+/* Không đủ chỗ cho cả tên lẫn số thì số xuống dòng dưới, tên không bị cắt. */
+.kd-queue-name { font-weight: 600; overflow-wrap: anywhere; }
+.kd-queue-val { font-weight: 700; color: var(--kd-text-2); font-size: .9rem; margin-left: auto; text-align: right; }
 .kd-queue-more { padding-top: 6px; }
 
 /* Ma trận chỉ tiêu (P1) — đèn semantic trong ô */
@@ -1132,8 +1136,7 @@
 .kd-donut-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 48px; gap: 8px; align-items: baseline; padding: 3px 0;
     font-size: .8rem; font-variant-numeric: tabular-nums; }
 .kd-donut-row > :not(:first-child) { text-align: right; }
-.kd-donut-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kd-tet-split .kd-donut-name { white-space: normal; }
+.kd-donut-name { overflow-wrap: anywhere; }
 .kd-tet-split > .kd-card { display: flex; flex-direction: column; }
 .kd-tet-split .kd-donut { flex: 1; align-content: center; }
 @media (min-width: 992px) and (max-width: 1400px) { .kd-tet-split .kd-donut { grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr); } }
@@ -1344,7 +1347,6 @@ a.kd-ls-go, a.kd-ls-go:hover { width: auto; display: inline-flex; color: #fff; t
     .kd-table td:has(> .kd-old-tag)::before { float: left; line-height: 1.75; margin-right: 12px; }
 }
 /* Tab Tết: tên khách + nhãn trong danh sách cạnh biểu đồ tròn được xuống dòng; bảng khách có số hàng tỷ ở cả hai mùa không tràn khỏi khung; đủ 12 ô tháng trên một hàng */
-.kd-donut-name:has(.kd-old-tag) { white-space: normal; }
 @media (min-width: 768px) {
     .kd-old-fit :is(th, td) { padding-left: .5rem; padding-right: .5rem; }
     .kd-old-fit th.kd-num { white-space: normal; }

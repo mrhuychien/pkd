@@ -7,14 +7,14 @@ export async function render({ container }) {
         ['#/ql-ov?k=npp', '🛠', 'Quản lý kênh', 'Bộ phân tích sâu NPP · MT · Du lịch (tổng quan, sản phẩm, mục tiêu, công nợ...)'],
         ['#/npp-tt', '💳', 'Thanh toán NPP', 'Cảnh báo NPP quá hạn thanh toán + tác động thưởng 2% — kế toán xử lý'],
         ['#/khampha', '🔍', 'Khám phá', 'Bóc tách doanh số/sản lượng linh hoạt + tải CSV'],
-        ['#/chitieu', '🎯', 'Chỉ tiêu', 'Ma trận 12 tháng × 3 kênh, nhập ngay tại đây'],
-        ['#/trungbay', '🎁', 'Trưng bày', 'Chương trình trưng bày (đọc từ salep)'],
-        ['#/tet', '🧧', 'Tết', 'Theo dõi doanh số mùa Tết theo mốc D-N'],
+        ['#/chitieu', '🎯', 'Chỉ tiêu', 'Chỉ tiêu 12 tháng của từng kênh, nhập ngay tại đây'],
+        ['#/trungbay', '🎁', 'Trưng bày', 'Tiến độ và ngân sách các chương trình trưng bày'],
+        ['#/tet', '🧧', 'Tết', 'Doanh số hàng Tết theo kênh, khách, sản phẩm; so với cùng mốc mùa trước'],
     ];
     // Chỉ Administrator thấy mục quản trị (server vẫn guard mọi method).
     if (window.PKD_CONTEXT?.isAdmin) {
         items.push(['#/quan-tri', '👤', 'Quản trị người dùng',
-            'Tạo user portal (Trưởng phòng / Quản lý kênh) + QR đăng nhập ngay, chặn Desk']);
+            'Tạo tài khoản Trưởng phòng / Quản lý kênh kèm mã QR đăng nhập; chỉ vào được cổng này']);
     }
     container.innerHTML = html`
         ${banner({ title: 'Thêm', subtitle: 'Các chuyên đề khác' })}

@@ -2,6 +2,7 @@ import { html } from '../lib/dom.js';
 import { formatCurrency, formatDate, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
+import { percent } from '../lib/percent.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { paged } from '../components/data-table.js';
@@ -156,9 +157,9 @@ function renderTop(Chart, top) {
 function moverRow(x) {
     const up = (x.delta || 0) >= 0;
     const color = up ? 'var(--kd-success)' : 'var(--kd-danger)';
-    const pctTxt = x.growth_pct == null ? (x.prev_revenue ? '' : 'mới') : (up ? '▲' : '▼') + Math.abs(x.growth_pct).toFixed(0) + '%';
+    const pctTxt = x.growth_pct == null ? (x.prev_revenue ? '' : 'mới') : (up ? '▲' : '▼') + percent(Math.abs(x.growth_pct), 0);
     return `<div class="kd-flex kd-justify-between kd-text-sm" style="padding:6px 0;border-bottom:1px solid var(--kd-border);gap:8px;">
-        <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(x.item_name)}</span>
+        <span style="flex:1;min-width:0;overflow-wrap:anywhere;">${escapeHtml(x.item_name)}</span>
         <span style="color:${color};font-weight:700;white-space:nowrap;">${up ? '+' : ''}${formatVNDShort(x.delta)}${pctTxt ? ' · ' + pctTxt : ''}</span></div>`;
 }
 
@@ -198,7 +199,7 @@ function renderCoverage(cov, sold) {
         <thead><tr><th>SKU</th><th class="kd-text-end">Độ phủ</th><th class="kd-text-end">Thiếu</th><th class="kd-text-end">DS kỳ</th><th></th></tr></thead>
         <tbody>${slice.map((r) => `<tr>
             <td data-label="SKU">${escapeHtml(r.item_name)}</td>
-            <td data-label="Độ phủ" class="kd-text-end">${r.buyers}/${r.total_npp} (${(r.coverage_pct || 0).toFixed(0)}%)</td>
+            <td data-label="Độ phủ" class="kd-text-end">${r.buyers}/${r.total_npp} (${percent(r.coverage_pct || 0, 0)})</td>
             <td data-label="Thiếu" class="kd-text-end"><strong style="color:var(--kd-warning);">${r.missing}</strong></td>
             <td data-label="DS kỳ" class="kd-text-end">${formatCurrency(r.revenue)}</td>
             <td><a href="javascript:void(0)" class="kd-link kd-text-sm kd-sp-cov-drill" data-code="${escapeHtml(r.item_code)}" data-name="${escapeHtml(r.item_name)}">${noun} thiếu →</a></td>
@@ -235,7 +236,7 @@ function renderGroups(groups) {
                     <td data-label="Nhóm hàng">${escapeHtml(g.item_group)}</td>
                     <td data-label="Doanh số" class="kd-text-end">${formatCurrency(g.revenue)}</td>
                     <td data-label="Số thùng" class="kd-text-end">${g.qty === null ? '—' : formatNumber(g.qty)}</td>
-                    <td data-label="Độ phủ" class="kd-text-end">${g.buyers === null ? '—' : `${g.buyers}/${g.total_npp} (${(g.coverage_pct || 0).toFixed(0)}%)`}</td>
+                    <td data-label="Độ phủ" class="kd-text-end">${g.buyers === null ? '—' : `${g.buyers}/${g.total_npp} (${percent(g.coverage_pct || 0, 0)})`}</td>
                 </tr>`).join('') || '<tr><td colspan="4" class="kd-text-center kd-text-muted">Không có dữ liệu</td></tr>'}
             </tbody>
         </table>${erpOnly('<p class="kd-text-sm kd-text-muted kd-mt-2">Số thùng và độ phủ ', '.</p>')}
@@ -270,7 +271,7 @@ function renderSkuTable() {
             <td data-label="Nhóm">${escapeHtml(r.item_group || (r.old_only ? '—' : ''))}</td>
             <td data-label="DS" class="kd-text-end">${formatCurrency(r.revenue)}</td>
             <td data-label="Thùng" class="kd-text-end">${r.qty === null ? '—' : formatNumber(r.qty)}</td>
-            ${_cmp ? `<td data-label="${escapeHtml(prevLabel(_cmp))}" class="kd-text-end">${growthCell(r.compare, { oldOnly: r.old_only })}</td>` : `<td data-label="%Thay đổi" class="kd-text-end">${r.growth_pct == null ? '—' : (r.growth_pct >= 0 ? '▲' : '▼') + Math.abs(r.growth_pct).toFixed(0) + '%'}</td>`}
+            ${_cmp ? `<td data-label="${escapeHtml(prevLabel(_cmp))}" class="kd-text-end">${growthCell(r.compare, { oldOnly: r.old_only })}</td>` : `<td data-label="%Thay đổi" class="kd-text-end">${r.growth_pct == null ? '—' : (r.growth_pct >= 0 ? '▲' : '▼') + percent(Math.abs(r.growth_pct), 0)}</td>`}
         </tr>`).join('') || '<tr><td colspan="5" class="kd-text-center kd-text-muted">Không có SKU</td></tr>'}</tbody>
     </table></div>${erpOnly('<p class="kd-text-sm kd-text-muted kd-mt-2">Số thùng ', '.</p>')}`,
         onDraw: bindSort,
@@ -293,7 +294,7 @@ async function loadSlow() {
             rows: list,
             pageSize: 10,
             render: (slice) => `
-            <table class="kd-table"><thead><tr><th>SKU</th><th>Bán cuối</th><th class="kd-text-end">Số ngày</th><th class="kd-text-end">Thùng (12T)</th></tr></thead>
+            <table class="kd-table"><thead><tr><th>SKU</th><th>Bán cuối</th><th class="kd-text-end">Số ngày</th><th class="kd-text-end">Thùng (12 tháng)</th></tr></thead>
             <tbody>${slice.map((r) => `<tr><td data-label="SKU">${escapeHtml(r.item_name)}</td><td data-label="Bán cuối">${formatDate(r.last_sold)}</td><td data-label="Số ngày" class="kd-text-end">${r.days_since}</td><td data-label="Thùng" class="kd-text-end">${r.qty === null ? '—' : formatNumber(r.qty)}</td></tr>`).join('')}</tbody></table>`,
         }) + note;
     } catch (err) { if (fresh()) showError(root, err, loadSlow); }

@@ -3,6 +3,7 @@ import { formatVNDShort, formatNumber, formatCurrency, escapeHtml } from '../lib
 import * as api from '../lib/api.js';
 import * as store from '../lib/store.js';
 import { readMoney } from '../lib/money.js';
+import { percent } from '../lib/percent.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { showToast } from '../components/toast.js';
@@ -29,7 +30,7 @@ export async function render({ container }) {
     const now = new Date().getFullYear();
     _nam = now;
     container.innerHTML = html`
-        ${banner({ title: 'Chỉ tiêu', subtitle: 'Ma trận 12 tháng × 3 kênh — tap ô để nhập' })}
+        ${banner({ title: 'Chỉ tiêu', subtitle: 'Chỉ tiêu 12 tháng của từng kênh. Bấm vào ô để nhập' })}
         <div class="kd-card">
             <label class="kd-font-bold">Năm
                 <select id="kd-tg-year" style="margin-left:8px;padding:6px 12px;border-radius:10px;border:1px solid var(--kd-border);font-weight:700;">
@@ -77,12 +78,12 @@ function renderGrid(attMap) {
             const lc = lightClass(attain, pace), later = pace === 0 && !actual;
             const inner = target != null
                 ? `<div>${formatVNDShort(target)}</div>
-                   <div class="kd-text-sm kd-text-muted">TH ${gap || later ? '—' : formatVNDShort(actual)}</div>
-                   <span class="kd-cell-light ${lc}">${later ? 'chưa tới' : attain != null ? `${Math.round(attain) || 0}%` : '—'}</span>`
+                   <div class="kd-text-sm kd-text-muted">Thực bán ${gap || later ? '—' : formatVNDShort(actual)}</div>
+                   <span class="kd-cell-light ${lc}">${later ? 'chưa tới' : percent(attain, 0)}</span>`
                 : `<span class="kd-cell-light kd-cell-empty">+ nhập</span>`;
             tds += `<td data-label="${label}" class="kd-matrix-cell" data-thang="${thang}" data-kenh="${key}">${inner}${a.ly == null ? '' : `<div class="kd-old-ly">T${thang}/${_nam - 1}: ${formatVNDShort(a.ly)}</div>`}</td>`;
         });
-        rows += `<tr><td data-label="Tháng"><b>Th ${thang}</b></td>${tds}</tr>`;
+        rows += `<tr><td data-label="Tháng"><b>T${thang}</b></td>${tds}</tr>`;
     }
     document.getElementById('kd-tg-grid').innerHTML = `
         <div class="kd-card">
@@ -117,7 +118,7 @@ function openEditor(thang, kenh) {
             ly == null ? 'chưa có đủ số cả tháng' : `thực bán <b>${formatCurrency(ly)}</b>`}</div>` : ''}
         <div class="kd-mt-3 kd-flex kd-items-center kd-justify-between">
             <span class="kd-font-bold">Chi tiết theo nhóm hàng (tuỳ chọn)</span>
-            <button type="button" id="kd-tg-additem" class="kd-btn-primary" style="padding:4px 10px;"><i class="fas fa-plus"></i></button>
+            <button type="button" id="kd-tg-additem" class="kd-btn-primary" style="padding:4px 10px;"><i class="fas fa-plus"></i> Thêm nhóm hàng</button>
         </div>
         <div id="kd-tg-items" class="kd-mt-2"></div>
         <div id="kd-tg-nogroups" class="kd-text-sm kd-text-muted"></div>

@@ -4,6 +4,7 @@
 import { html } from '../lib/dom.js';
 import { formatNumber, formatVNDShort, formatDate, escapeHtml } from '../lib/format.js';
 import { routeHref } from '../lib/links.js';
+import { percent } from '../lib/percent.js';
 import { emptyState } from './empty-state.js';
 import { pagedTable } from './data-table.js';
 import { loadChartLib, CH_COLORS, TOP10, barValueLabels } from './chart.js';
@@ -12,7 +13,7 @@ import { customerName, gapMonths, insideOld, monthList, oldItemTag, oldTagNote, 
 const REST_COLOR = '#cbd5e1';
 const NGANH_COLORS = { 'Hàng Tết': '#7c3aed', 'Hàng truyền thống': '#f59e0b' };
 const trieu = (v) => formatNumber(Math.round((v || 0) / 1e6) || 0);   // || 0: bỏ "-0"
-const pct = (v, d = 2) => (v == null ? '—' : `${v.toFixed(d)}%`);
+const pct = (v, d = 2) => percent(v, d);
 const dot = (c) => `<span class="kd-dd-dot" style="background:${c};"></span>`;
 const link = (r, text) => `<a href="${routeHref(r.route)}" class="kd-link">${escapeHtml(text)}</a>`;
 const shareOf = (v, total) => (total ? v / total * 100 : null);
@@ -67,8 +68,8 @@ function customerTable(t, d) {
             columns: [
                 { key: 'customer_name', label: 'Khách hàng', render: (r) => (r.customer ? customerName(r.customer_name, r.route, r.old_only) : 'TỔNG') },
                 { key: 'prev_net', label: 'Năm trước', num: true, render: (r) => prev(r.prev_net) },
-                { key: 'prev_target', label: `Năm trước +${d.target_growth_pct}%`, num: true, render: (r) => prev(r.prev_target) },
-                { key: 'prev_gross', label: 'Năm trước đi', num: true, render: (r) => prev(r.prev_gross) },
+                { key: 'prev_target', label: `Năm trước +${percent(d.target_growth_pct, 1, 0)}`, num: true, render: (r) => prev(r.prev_target) },
+                { key: 'prev_gross', label: 'Tổng nhập năm trước', num: true, render: (r) => prev(r.prev_gross) },
                 { key: 'net', label: `Năm nay (Tết${d.history ? '\u00a0' : ' '}${y})`, num: true, render: (r) => cur(r, `<b>${n(r.net)}</b>`) },
                 { key: 'gross', label: 'Tổng nhập', num: true, render: (r) => cur(r, n(r.gross)) },
                 { key: 'returns', label: 'Tổng trả', num: true, render: (r) => cur(r, r.returns ? `<span style="color:var(--kd-danger);">${n(-r.returns)}</span>` : '0') },
@@ -223,13 +224,13 @@ export async function renderTetBusiness(body, d, registry) {
     const monthly = (id, src) => {
         const el = at(id);
         if (!el) return;
+        const neg = src === cm.returns;
         const keep = cm.labels.map((_, i) => Object.values(src).some((a) => a[i]));
         const pick = (a) => a.filter((_, i) => keep[i]);
         const sets = (d.channels || []).filter((c) => (src[c.key] || []).some((v) => v)).map((c) => ({
             label: c.label, data: pick(src[c.key]).map((v) => v / 1e6), backgroundColor: CH_COLORS[c.key], borderRadius: 4, maxBarThickness: 90,
         }));
-        if (!sets.length) { el.parentElement.outerHTML = emptyState({ icon: '📭', title: 'Chưa có số liệu' }); return; }
-        const neg = src === cm.returns;
+        if (!sets.length) { el.parentElement.outerHTML = emptyState({ icon: '📭', title: neg && d.totals?.gross ? 'Chưa có hàng Tết nào trả lại' : 'Chưa có số liệu hàng Tết' }); return; }
         registry.add(new Chart(el, {
             type: 'bar', data: { labels: pick(cm.labels), datasets: sets },
             options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },

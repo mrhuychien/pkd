@@ -3,6 +3,7 @@ import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/for
 import { customerHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
+import { percent } from '../lib/percent.js';
 import { banner } from '../components/banner.js';
 import { showToast } from '../components/toast.js';
 import { showError } from '../components/error-state.js';
@@ -14,14 +15,14 @@ let _data = null;
 function pctBadge(v) {
     if (v == null) return '<span class="kd-text-muted">—</span>';
     const up = v >= 0;
-    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:700;">${up ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%</span>`;
+    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:700;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
 }
 
-/** Dưới bảng chuỗi: cột YoY đem so các tháng nào, cột nào còn trống và vì sao. d.yoy trống = năm trước đã ở ERPNext, so như thường. */
+/** Dưới bảng chuỗi: cột "So năm trước" đem so các tháng nào, cột nào còn trống và vì sao. d.yoy trống = năm trước đã ở ERPNext, so như thường. */
 function chainNote({ yoy, history: h, chains = [], trailing_months: n }) {
     if (!yoy) return '';
-    return `<div class="kd-old-note">${yoy.ok ? `YoY chỉ so các tháng đã trọn: ${yoy.label} với ${yoy.prev_label}; dưới phần trăm là hai số đó.`
-        : `Chưa tính YoY: ${yoy.label} hoặc ${yoy.prev_label} có tháng chưa đủ số.`}${yoy.start.slice(0, 7) <= h.cutover ? ` Cột ${n} tháng gần nhất chỉ tính hoá đơn trên ERPNext, sau ${escapeHtml(h.label)}, nên chưa so được với kỳ trước.`
+    return `<div class="kd-old-note">${yoy.ok ? `“So năm trước” chỉ so các tháng đã trọn: ${yoy.label} với ${yoy.prev_label}; dưới phần trăm là hai số đó.`
+        : `Chưa so được với năm trước: ${yoy.label} hoặc ${yoy.prev_label} có tháng chưa đủ số.`}${yoy.start.slice(0, 7) <= h.cutover ? ` Cột ${n} tháng gần nhất chỉ tính hoá đơn trên ERPNext, sau ${escapeHtml(h.label)}, nên chưa so được với kỳ trước.`
         : chains.some((c) => c.growth_pct != null) ? '' : ` Chưa so được với kỳ trước: ${n} tháng trước đó chưa có đủ hoá đơn trên ERPNext.`}</div>`;
 }
 
@@ -73,21 +74,21 @@ function renderBody(d) {
     const silent = (d.chains || []).filter((c) => c.days_silent != null && c.days_silent >= (d.silence_days || 30));
     const hygieneWarn = !hy.addr_ok
         ? `<div class="kd-card" style="border-left:4px solid var(--kd-warning);background:rgba(245,158,11,.06);">
-             <b>⚠️ Dữ liệu địa chỉ giao chưa đủ (${hy.addr_pct != null ? hy.addr_pct.toFixed(0) : 0}%)</b>
+             <b>⚠️ Dữ liệu địa chỉ giao chưa đủ (${percent(hy.addr_pct || 0, 0)})</b>
              <div class="kd-text-sm">Bảng chi tiết siêu thị bị ẩn để tránh số liệu sai. Cần chọn địa chỉ giao hàng trên hoá đơn MT.</div></div>`
         : '';
 
     document.getElementById('kd-mt-body').innerHTML = html`
         ${hygieneWarn}
         <div class="kd-card kd-mt-3${yoy ? ' kd-old-tight' : ''}" id="kd-mt-chains">
-            <h3 class="kd-font-bold kd-mb-2">Chuỗi siêu thị <span class="kd-text-sm kd-text-muted">(${d.meta?.note || ''})</span></h3>
+            <h3 class="kd-font-bold kd-mb-2">Chuỗi siêu thị</h3>
             ${pagedTable({
                 columns: [
                     { key: 'customer_name', label: 'Chuỗi', render: chainCell },
                     { key: 'trailing_3m', label: `${d.trailing_months ?? 3} tháng gần nhất`, render: (r) => `<b>${formatVNDShort(r.trailing_3m)}</b>` },
-                    { key: 'mtd', label: 'MTD', render: (r) => formatVNDShort(r.mtd) },
-                    { key: 'growth_pct', label: 'vs kỳ trước', render: (r) => pctBadge(r.growth_pct) },
-                    { key: 'yoy_pct', label: yoy ? `YoY (${yoy.label})` : 'YoY', render: (r) => (yoy ? growthCell(r.yoy) : pctBadge(r.yoy_pct)) },
+                    { key: 'mtd', label: 'Tháng này', render: (r) => formatVNDShort(r.mtd) },
+                    { key: 'growth_pct', label: 'So kỳ trước', render: (r) => pctBadge(r.growth_pct) },
+                    { key: 'yoy_pct', label: yoy ? `So năm trước (${yoy.label})` : 'So năm trước', render: (r) => (yoy ? growthCell(r.yoy) : pctBadge(r.yoy_pct)) },
                     { key: 'outstanding', label: 'Nợ', render: (r) => formatVNDShort(r.outstanding) },
                     { key: 'days_silent', label: 'Im lặng', render: (r) => r.days_silent != null ? `${formatNumber(r.days_silent)} ngày` : '—' },
                 ], rows: d.chains || [],
@@ -137,7 +138,7 @@ async function loadOutlets(customer, name) {
                     columns: [
                         { key: 'shipping_address_name', label: 'Siêu thị', render: (r) => escapeHtml(r.shipping_address_name) },
                         { key: 'trailing_3m', label: `${d.trailing_months ?? 3} tháng gần nhất`, render: (r) => formatVNDShort(r.trailing_3m) },
-                        { key: 'mtd', label: 'MTD', render: (r) => formatVNDShort(r.mtd) },
+                        { key: 'mtd', label: 'Tháng này', render: (r) => formatVNDShort(r.mtd) },
                         { key: 'last_invoice', label: 'HĐ gần nhất', render: (r) => r.last_invoice ? formatDate(r.last_invoice) : '—' },
                     ], rows: outlets,
                 }) : '<div class="kd-text-sm kd-text-muted">Chưa có dữ liệu siêu thị.</div>'}

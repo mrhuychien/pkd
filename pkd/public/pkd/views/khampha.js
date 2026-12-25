@@ -2,6 +2,7 @@ import { html } from '../lib/dom.js';
 import { formatDate, formatVNDShort, formatNumber, escapeHtml, todayISO } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
+import { percent } from '../lib/percent.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { fillItemGroups } from '../components/item-groups.js';
@@ -175,7 +176,7 @@ function renderTable(data, f) {
                 const g = r.growth_pct;
                 if (g === null || g === undefined) return '<span class="kd-text-muted">—</span>';
                 const up = g >= 0;
-                return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:700;">${up ? '▲' : '▼'} ${Math.abs(g).toFixed(1)}%</span>`;
+                return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:700;">${up ? '▲' : '▼'} ${percent(Math.abs(g))}</span>`;
             },
         });
     }

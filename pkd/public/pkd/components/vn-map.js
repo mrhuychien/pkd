@@ -6,6 +6,7 @@
 // legend + tooltip hover; bảng tỉnh bên cạnh là secondary encoding (caller lo).
 
 import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
+import { percent } from '../lib/percent.js';
 
 // 6 bậc xanh dương, lightness giảm dần đều (một hue duy nhất — luật sequential).
 const SEQ = ['#eff6ff', '#bfdbfe', '#93c5fd', '#60a5fa', '#3b82f6', '#1d4ed8'];
@@ -69,7 +70,7 @@ export async function renderVnMap(container, provinces) {
     // Legend quantize: mốc trên của từng bậc + ô "chưa có DS".
     const legend = max ? SEQ.map((c, i) =>
         `<span class="kd-vnmap-leg"><i style="background:${c};"></i>≤ ${formatVNDShort(max * (i + 1) / SEQ.length)}</span>`
-    ).join('') + `<span class="kd-vnmap-leg"><i style="background:${NO_DATA};"></i>chưa có DS</span>` : '';
+    ).join('') + `<span class="kd-vnmap-leg"><i style="background:${NO_DATA};"></i>chưa có doanh số</span>` : '';
 
     container.innerHTML = `
         <div class="kd-vnmap-wrap">
@@ -87,7 +88,7 @@ export async function renderVnMap(container, provinces) {
         const n = t.getAttribute('data-n'), o = t.getAttribute('data-o');
         const p = val[n];
         tip.innerHTML = `<b>${escapeHtml(n)}</b>${o !== n ? `<span class="kd-text-muted"> · phần ${escapeHtml(o)} cũ</span>` : ''}<br>
-            Thực bán: <b>${p ? formatVNDShort(p.net) : '0'}</b>${p && p.share_pct != null ? ` (${p.share_pct.toFixed(1)}%)` : ''}<br>
+            Thực bán: <b>${p ? formatVNDShort(p.net) : '0'}</b>${p && p.share_pct != null ? ` (${percent(p.share_pct)})` : ''}<br>
             Khách mua: ${p ? (p.buyers == null ? '—' : formatNumber(p.buyers)) : 0}`;
         tip.hidden = false;
         const r = wrap.getBoundingClientRect();

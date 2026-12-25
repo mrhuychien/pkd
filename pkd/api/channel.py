@@ -179,7 +179,7 @@ def _npp(so) -> dict:
 		t["customer_name"] = tnames.get(t["customer"]) or t["customer"]
 		t["route"] = f"/khach/{t['customer']}"
 	sku_mix = {"du_nhom_pct": (round(sku_ok / len(sku_counts) * 100, 1) if sku_counts else None), "thieu": thieu,
-		"short": len(thieu), "min_groups": min_sku, "days": 90}
+		"short": len(thieu), "buyers": len(sku_counts), "min_groups": min_sku, "days": 90}
 
 	# Quá nhịp tái đặt.
 	overdue = [{"customer": c, "avg_cycle": round(s["avg_cycle"], 1), "days_since": s["days_since"], "route": f"/khach/{c}"}
@@ -368,7 +368,7 @@ def _mt(chain, so) -> dict:
 		"chains": chains,
 		"trailing_months": n,
 		"silence_days": silence,
-		"meta": {"note": f"số bán vào chuỗi, lên xuống theo từng đơn đặt nên hãy nhìn số {n} tháng"},
+		"meta": {"note": f"số bán vào chuỗi, lên xuống theo từng đơn đặt nên hãy nhìn số {n} tháng"},   # trang mở từ bản trước còn đọc
 	}
 	if so:
 		result["history"] = so.meta()

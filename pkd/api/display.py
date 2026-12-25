@@ -116,5 +116,5 @@ def get_display_summary():
 		"rank_npp": rank_npp_out,
 		"rank_staff": rank_staff,
 		"period": {"start": iso(period["start"]), "end": iso(period["end"])},
-		"note": "Doanh số ghép ở mức NPP — tham khảo, không phải nhân quả (điểm lẻ nằm dưới NPP).",
+		"note": "Doanh số là của cả NPP, gồm cả các điểm không trưng bày, nên chỉ để tham khảo.",
 	}

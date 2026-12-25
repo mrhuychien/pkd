@@ -3,6 +3,7 @@ import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
 import { customerHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
 import { daysText, monthText } from '../lib/days.js';
+import { percent } from '../lib/percent.js';
 import { banner } from '../components/banner.js';
 import { emptyState } from '../components/empty-state.js';
 import { showError } from '../components/error-state.js';
@@ -54,15 +55,15 @@ function renderBody(d) {
 
     document.getElementById('kd-dl-body').innerHTML = html`
         <div class="kd-kpi-grid">
-            <div class="kd-kpi-card"><div class="kd-kpi-label">Khách mới (MTD)</div>
+            <div class="kd-kpi-card"><div class="kd-kpi-label">Khách mới tháng này</div>
                 <div class="kd-kpi-value">${formatNumber(nc.count || 0)}</div>
                 <div class="kd-kpi-sub">Đơn đầu tiên rơi vào tháng này</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Tỷ lệ có đơn thứ 2</div>
-                <div class="kd-kpi-value">${sor != null ? sor.toFixed(0) + '%' : '—'}</div>
-                <div class="kd-kpi-sub">Khách đơn đầu ≤180 ngày</div></div>
+                <div class="kd-kpi-value">${percent(sor, 0)}</div>
+                <div class="kd-kpi-sub">${sor == null ? 'Chưa có khách mới nào trong 180 ngày qua' : 'trong số khách có đơn đầu 180 ngày qua'}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Khách quen im ắng</div>
                 <div class="kd-kpi-value warning">${formatNumber((d.quiet_regulars || []).length)}</div>
-                <div class="kd-kpi-sub">≥3 đơn & quá nhịp</div></div>
+                <div class="kd-kpi-sub">Đã mua từ 3 đơn, nay quá nhịp mua</div></div>
         </div>
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Doanh số 12 tháng</h3>
@@ -93,7 +94,7 @@ function renderBody(d) {
 async function renderChart(series) {
     const el = document.getElementById('kd-dl-12m');
     if (!el) return;
-    if (!series.length) { el.parentElement.outerHTML = emptyState({ title: 'Chưa có dữ liệu', message: 'Chưa chọn nhóm khách của kênh này trong PKD Settings.' }); return; }
+    if (!series.length) { el.parentElement.outerHTML = emptyState({ title: 'Chưa có dữ liệu', message: 'Kênh này chưa chọn nhóm khách. Nhờ quản trị chọn ở trang PKD Settings.' }); return; }
     const Chart = await loadChartLib(), ly = lastYearLine(series);
     charts.destroy();
     charts.add(new Chart(el, {

@@ -3,6 +3,7 @@ import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib
 import * as api from '../lib/api.js';
 import { readMoney, readPasted } from '../lib/money.js';
 import { turn } from '../lib/turn.js';
+import { percent } from '../lib/percent.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { showToast } from '../components/toast.js';
@@ -31,7 +32,7 @@ function attBadge(pct) {
     if (pct === null || pct === undefined) return '<span class="kd-text-muted">— chưa đặt</span>';
     const ref = _pace || 100;
     const color = pct >= ref ? 'var(--kd-success)' : (pct >= ref * 0.8 ? 'var(--kd-warning)' : 'var(--kd-danger)');
-    return `<strong style="color:${color};">${Math.round(pct) || 0}%</strong>`;
+    return `<strong style="color:${color};">${percent(pct, 0)}</strong>`;
 }
 
 const BTN = 'padding:8px 14px;font-size:.85rem;border:none;border-radius:10px;font-weight:700;cursor:pointer;';
@@ -46,7 +47,7 @@ export async function render({ container, query }) {
         ${banner({ title: 'Mục tiêu doanh số', subtitle: `% hoàn thành theo ${noun} · kênh ${CHANNEL_LABEL[_k]}` })}
         ${qlNav('tg', _k)}
         <div class="kd-flex kd-justify-between kd-items-center kd-flex-wrap" style="gap:10px;">
-            <h3 class="kd-font-bold">Mục tiêu vs Thực tế</h3>
+            <h3 class="kd-font-bold">Mục tiêu và thực tế</h3>
             <select id="kd-tg2-period" style="padding:8px 12px;border-radius:10px;border:1px solid var(--kd-border);background:var(--kd-surface);font-weight:600;color:var(--kd-text);">
                 <option value="1" selected>Tháng này</option><option value="3">3 tháng</option><option value="6">6 tháng</option><option value="12">12 tháng</option>
             </select>
@@ -64,7 +65,7 @@ export async function render({ container, query }) {
             </div>
             <details class="kd-mt-2" style="font-size:.85rem;">
                 <summary style="cursor:pointer;color:var(--kd-text-muted);">📋 Dán hàng loạt từ Excel/Sheets</summary>
-                <p class="kd-text-sm kd-text-muted kd-mt-2" style="margin-bottom:6px;">Mỗi dòng: <code>Tên (hoặc mã)</code> &lt;tab/phẩy&gt; <code>mục tiêu</code>, viết <code>150.000.000</code>, <code>150 tr</code> hay <code>1,5 tỷ</code> đều được. Bấm "Áp dụng" để điền vào bảng (chưa lưu), kiểm tra rồi "Lưu tất cả".</p>
+                <p class="kd-text-sm kd-text-muted kd-mt-2" style="margin-bottom:6px;">Chép hai cột tên (hoặc mã) và mục tiêu từ Excel rồi dán vào đây. Gõ tay thì mỗi ${noun} một dòng: <code>tên, mục tiêu</code>. Viết <code>150.000.000</code>, <code>150 tr</code> hay <code>1,5 tỷ</code> đều được. Bấm "Áp dụng" để điền vào bảng (chưa lưu), kiểm tra rồi "Lưu tất cả".</p>
                 <textarea id="kd-tg2-paste" rows="4" placeholder="NPP Hà Nội	150.000.000&#10;NPP Hải Phòng, 90 tr" style="width:100%;padding:8px;border:1px solid var(--kd-border);border-radius:8px;background:var(--kd-surface);color:var(--kd-text);font-family:monospace;font-size:.8rem;"></textarea>
                 <button id="kd-tg2-apply" type="button" class="kd-mt-2" style="${BTN}background:var(--kd-surface-2);color:var(--kd-text);border:1px solid var(--kd-border);">Áp dụng vào bảng</button>
                 <div id="kd-tg2-bad" class="kd-text-sm kd-mt-2" style="color:var(--kd-danger);overflow-wrap:anywhere;" aria-live="polite"></div>
@@ -96,7 +97,7 @@ async function load(months) {
             byId('kd-tg2-totals').innerHTML = '';
             table.innerHTML = emptyState({
                 icon: '🧩', title: 'Chưa có mục tiêu theo khách',
-                message: d.message || 'Mục tiêu từng khách do app NPP quản lý, site này chưa cài app đó. Chỉ tiêu theo kênh vẫn đặt được ở màn Chỉ tiêu.',
+                message: d.message || 'Mục tiêu từng khách nằm ở phần mềm NPP, hệ thống này chưa cài. Chỉ tiêu theo kênh vẫn đặt được ở màn Chỉ tiêu.',
             });
             return;
         }
@@ -121,7 +122,7 @@ function drawTotals() {
     byId('kd-tg2-totals').innerHTML = html`
         <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng mục tiêu</div><div class="kd-kpi-value">${formatVNDShort(target)}</div></div>
         <div class="kd-kpi-card"><div class="kd-kpi-label">Doanh số thực</div><div class="kd-kpi-value">${formatVNDShort(t.revenue || 0)}</div>${_ly ? `<div class="kd-kpi-sub">${_ly.label}: <span class="kd-old-nb">${t.ly == null ? '—' : formatVNDShort(t.ly)}</span></div>` : ''}</div>
-        <div class="kd-kpi-card"><div class="kd-kpi-label">% hoàn thành</div><div class="kd-kpi-value">${done === null ? '—' : `${Math.round(done) || 0}%`}</div><div class="kd-kpi-sub">Nhịp kỳ vọng ~${_pace.toFixed(0)}%</div></div>
+        <div class="kd-kpi-card"><div class="kd-kpi-label">% hoàn thành</div><div class="kd-kpi-value">${percent(done, 0)}</div><div class="kd-kpi-sub">Nhịp kỳ vọng ~${percent(_pace, 0)}</div></div>
     `;
 }
 

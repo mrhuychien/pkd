@@ -346,6 +346,11 @@ def explore_(w):
 		frappe.db.sql("UPDATE `tabSales Invoice Item` SET item_group = %s WHERE name = %s", (line[1], line[0]))
 		c("nhóm cha có mặt hàng, hay có dòng hoá đơn cũ, gắn thẳng vào thì vẫn chọn được", by_item == by_line == sorted([*leaves, "All Item Groups"])
 			and groups() == leaves, (by_item, by_line))
+		head = [call("customer", *x, compare=y, fmt="csv", hist=1)["csv"].splitlines()[0].replace('"', "") for *x, y in (("2026-11-01", "2026-12-24", "yoy"),
+			("2026-11-01", "2026-12-24", "prev"), ("2026-04-15", "2026-12-24", ""))]
+		c("tệp CSV: tiêu đề cột nói kỳ so sánh là những ngày nào, cột nào chưa đủ số", head == [f"Mã,Khách hàng,Doanh số chưa VAT (đồng){x}" for x in (
+			",Kỳ so sánh 01/11/2025 – 24/12/2025 (chưa đủ số trên ERPNext),Tăng trưởng (%)", ",Kỳ so sánh 01/09/2026 – 24/10/2026,Tăng trưởng (%)",
+			", chỉ hoá đơn trên ERPNext")], head)
 		csv = call("customer", "2026-11-01", "2026-12-24", compare="yoy", fmt="csv", hist=1)["csv"].splitlines()
 		full = call("customer", "2026-11-01", "2026-12-24", compare="prev", fmt="csv", hist=1)["csv"].splitlines()
 		c("tệp CSV: kỳ trước chưa đủ số thì để trống ô", len(csv) == len(full) > 2 and all(x.endswith(",,") for x in csv[1:]) and not any(

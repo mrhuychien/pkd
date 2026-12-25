@@ -19,16 +19,16 @@ export async function render({ container }) {
     if (!window.PKD_CONTEXT?.isAdmin) {
         container.innerHTML = html`<div class="kd-empty" style="min-height:50vh;">
             <div class="kd-empty-icon">🔒</div>
-            <div class="kd-empty-title">Chỉ Administrator</div>
-            <div class="kd-text-sm">Trang quản trị người dùng chỉ dành cho System Manager.</div></div>`;
+            <div class="kd-empty-title">Tài khoản chưa có quyền</div>
+            <div class="kd-text-sm">Trang quản trị người dùng chỉ dành cho quản trị hệ thống (vai trò System Manager).</div></div>`;
         return;
     }
 
     container.innerHTML = html`
-        ${banner({ title: 'Quản trị người dùng', subtitle: 'Tạo tài khoản portal · cấp quyền · QR đăng nhập ngay' })}
+        ${banner({ title: 'Quản trị người dùng', subtitle: 'Tạo tài khoản · cấp quyền · QR đăng nhập ngay' })}
 
         <div class="kd-card">
-            <h3 class="kd-font-bold kd-mb-2">➕ Tạo user portal mới</h3>
+            <h3 class="kd-font-bold kd-mb-2">➕ Tạo tài khoản mới</h3>
             <div class="kd-adm-form">
                 <label>Họ tên * <input id="kd-adm-name" type="text" placeholder="Nguyễn Văn A" autocomplete="off"></label>
                 <label>Số điện thoại * (dùng để đăng nhập) <input id="kd-adm-mobile" type="tel" placeholder="09xxxxxxxx" autocomplete="off"></label>
@@ -40,17 +40,17 @@ export async function render({ container }) {
             </div>
             <div class="kd-text-sm kd-text-muted kd-mt-2">
                 • Người dùng đăng nhập bằng <b>SỐ ĐIỆN THOẠI + mật khẩu</b> tại trang /login (email không cần).<br>
-                • User chỉ vào được <b>portal /kd</b> — Desk/ERPNext bị chặn hẳn (Website User).<br>
-                • <b>Trưởng phòng</b>: toàn quyền portal, kể cả sửa chỉ tiêu. <b>Quản lý kênh</b>: xem toàn bộ, <u>không sửa chỉ tiêu</u>.<br>
+                • Tài khoản này chỉ vào được <b>trang /kd</b>, không vào được ERPNext.<br>
+                • <b>Trưởng phòng</b>: toàn quyền trên trang này, kể cả sửa chỉ tiêu. <b>Quản lý kênh</b>: xem toàn bộ, <u>không sửa chỉ tiêu</u>.<br>
                 • Sau khi tạo sẽ hiện <b>mật khẩu (1 lần)</b> + <b>mã QR vào ngay</b> (1 lần, hạn 7 ngày).
             </div>
-            <button class="kd-btn kd-btn-primary kd-mt-3" id="kd-adm-create">Tạo user + QR</button>
+            <button class="kd-btn kd-btn-primary kd-mt-3" id="kd-adm-create">Tạo tài khoản + QR</button>
         </div>
 
         <div id="kd-adm-result"></div>
 
         <div class="kd-card kd-mt-3">
-            <h3 class="kd-font-bold kd-mb-2">Danh sách user portal</h3>
+            <h3 class="kd-font-bold kd-mb-2">Danh sách tài khoản</h3>
             <div id="kd-adm-list"><div class="kd-skeleton" style="height:160px;"></div></div>
         </div>
     `;
@@ -84,7 +84,7 @@ async function loadList() {
                     <button class="kd-btn kd-btn-sm" data-adm-toggle="${escapeHtml(r.user)}" data-to="${r.enabled ? 0 : 1}">${r.enabled ? 'Khoá' : 'Mở'}</button>` },
             ],
             rows,
-            emptyMessage: 'Chưa có user portal nào — tạo user đầu tiên ở form trên',
+            emptyMessage: 'Chưa có tài khoản nào. Tạo tài khoản đầu tiên ở khung trên',
         });
     } catch (err) {
         showError(root, err, loadList, 'Không tải được danh sách');
@@ -106,12 +106,12 @@ async function onCreate() {
             showToast(`Đã tạo tài khoản cho ${r.mobile}`, 'success');
             ['kd-adm-email', 'kd-adm-name', 'kd-adm-mobile', 'kd-adm-pass'].forEach((id) => { document.getElementById(id).value = ''; });
         }
-        await showQrPanel(r, 'Tạo user thành công');
+        await showQrPanel(r, 'Đã tạo tài khoản');
         await loadList();
     } catch (err) {
         showToast(`Lỗi tạo tài khoản ${mobile}: ${err.message}`, 'error');
     } finally {
-        btn.disabled = false; btn.textContent = 'Tạo user + QR';
+        btn.disabled = false; btn.textContent = 'Tạo tài khoản + QR';
     }
 }
 
@@ -160,7 +160,7 @@ async function showQrPanel(r, title) {
             <div class="kd-adm-qrwrap kd-mt-3">
                 <div id="kd-adm-qr" class="kd-adm-qr"></div>
                 <div>
-                    <div class="kd-font-bold kd-text-sm kd-mb-2">📱 Đưa người dùng quét mã này bằng camera điện thoại — vào thẳng dashboard, không cần mật khẩu.</div>
+                    <div class="kd-font-bold kd-text-sm kd-mb-2">📱 Đưa người dùng quét mã này bằng camera điện thoại — vào thẳng trang này, không cần mật khẩu.</div>
                     <div class="kd-text-sm kd-text-muted">Mã dùng <b>1 lần</b>, hạn <b>${formatNumber(r.expires_days || 7)} ngày</b>. Hết hạn/đã dùng → bấm "QR mới" ở danh sách dưới.
                         Sau lần đầu, người dùng đặt mật khẩu qua "Quên mật khẩu" trên trang đăng nhập nếu muốn tự đăng nhập lại.</div>
                     <div class="kd-mt-2" style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -206,6 +206,6 @@ async function drawQr(el, text) {
         el.innerHTML = '';
         new QRCode(el, { text, width: 220, height: 220, correctLevel: QRCode.CorrectLevel ? QRCode.CorrectLevel.M : undefined });
     } catch {
-        el.innerHTML = '<div class="kd-text-sm kd-text-muted" style="max-width:220px;">Không vẽ được QR (mạng chặn CDN) — dùng nút Copy link gửi cho người dùng.</div>';
+        el.innerHTML = '<div class="kd-text-sm kd-text-muted" style="max-width:220px;">Không vẽ được mã QR vì mạng chặn. Dùng nút Copy link để gửi cho người dùng.</div>';
     }
 }

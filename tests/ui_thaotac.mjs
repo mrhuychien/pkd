@@ -347,9 +347,9 @@ const NHOM = {
     /** Từng kiểu lỗi: câu nói gì, nút gì. */
     async cauloi() {
         const noi = (...cau) => ({ _server_messages: J(cau.map((message) => J({ message }))) });
-        const CAU = [[500, 'Máy chủ gặp lỗi (mã 500). Thử lại mà vẫn lỗi thì báo quản trị xem Error Log.'], [502, 'Máy chủ đang bận hoặc đang khởi động lại (mã 502). Thử lại sau ít phút.'],
+        const CAU = [[500, 'Máy chủ gặp lỗi (mã 500). Thử lại mà vẫn lỗi thì báo quản trị.'], [502, 'Máy chủ đang bận hoặc đang khởi động lại (mã 502). Thử lại sau ít phút.'],
             [429, 'Gửi quá nhiều yêu cầu. Chờ một phút rồi thử lại.'], [0, 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.'], [200, 'Máy chủ trả về nội dung không đọc được.', '<html>trang của nhà mạng</html>'],
-            [417, 'Kênh không hợp lệ: x', noi('Kênh không hợp lệ: x')], [417, 'Máy chủ chưa cập nhật xong. Thử lại sau ít phút.', noi("Failed to get method for command pkd.api.manager.receivables with module 'pkd.api.manager' has no attribute 'receivables'")], [417, 'Lỗi một Lỗi & hai', noi('<p>Lỗi <b>một</b></p>', 'Lỗi<br>&amp; hai<img src=x onerror="window.__xss=1">')], [417, 'Máy chủ gặp lỗi (mã 417). Thử lại mà vẫn lỗi thì báo quản trị xem Error Log.'],
+            [417, 'Kênh không hợp lệ: x', noi('Kênh không hợp lệ: x')], [417, 'Máy chủ chưa cập nhật xong. Thử lại sau ít phút.', noi("Failed to get method for command pkd.api.manager.receivables with module 'pkd.api.manager' has no attribute 'receivables'")], [417, 'Lỗi một Lỗi & hai', noi('<p>Lỗi <b>một</b></p>', 'Lỗi<br>&amp; hai<img src=x onerror="window.__xss=1">')], [417, 'Máy chủ gặp lỗi (mã 417). Thử lại mà vẫn lỗi thì báo quản trị.'],
             [403, 'Chỉ Phòng Kinh doanh truy cập được.', noi('Chỉ Phòng Kinh doanh truy cập được.')], [403, 'Tài khoản này không có quyền dùng phần này.'], [401, 'Phiên đăng nhập đã hết hạn. Tải lại trang để đăng nhập.', { session_expired: 1 }],
             [403, 'Phiên đăng nhập đã hết hạn. Tải lại trang để đăng nhập.', noi('Login to access'), 'Guest'], [400, 'Trang mở đã lâu, máy chủ không nhận nữa. Tải lại trang rồi làm tiếp.', noi('Invalid Request')]], ra = [];
         for (const [ma, , than, ai = 'kd@thu.local'] of CAU) {
@@ -395,7 +395,7 @@ const NHOM = {
         const mot = await toast(p);
         await T.bam(p, '#kd-tg2-saveall');
         T.same('Mục tiêu: lưu hỏng thì nói lý do của máy chủ, số vừa gõ còn nguyên', [mot, await toast(p), await triCua(p, oTien(A)), await p.evaluate(() => window.__hopFrappe)],
-            ['Lỗi lưu: Khách này đang bị khoá.', 'Lỗi lưu: Máy chủ gặp lỗi (mã 500). Thử lại mà vẫn lỗi thì báo quản trị xem Error Log.', '88.000.000', []]);
+            ['Lỗi lưu: Khách này đang bị khoá.', 'Lỗi lưu: Máy chủ gặp lỗi (mã 500). Thử lại mà vẫn lỗi thì báo quản trị.', '88.000.000', []]);
         await p.context().close();
 
         // Danh mục nhóm hàng hỏng: ba màn dùng nó vẫn chạy, và nói ra
@@ -414,7 +414,7 @@ const NHOM = {
         T.same('Chỉ tiêu, danh mục nhóm hàng hỏng: ma trận vẫn có, nhóm đã lưu còn nguyên, nói vì sao thiếu danh mục', [await c.locator('#kd-tg-grid .kd-matrix-cell').count(), await triCua(c, '.kd-tg-ig'), await chu(c, '#kd-tg-nogroups')],
             [36, 'Hàng Tết', 'Chưa tải được danh mục nhóm hàng: Tài khoản này không có quyền dùng phần này.']);
         await T.bam(c, '#kd-tg-save');
-        T.same('Chỉ tiêu: lưu hỏng thì hộp còn mở, bấm Lưu lại được', [await toast(c), await c.$eval('#kd-tg-save', (e) => e.disabled)], ['Lỗi lưu chỉ tiêu NPP T10/2026: Máy chủ gặp lỗi (mã 500). Thử lại mà vẫn lỗi thì báo quản trị xem Error Log.', false]);
+        T.same('Chỉ tiêu: lưu hỏng thì hộp còn mở, bấm Lưu lại được', [await toast(c), await c.$eval('#kd-tg-save', (e) => e.disabled)], ['Lỗi lưu chỉ tiêu NPP T10/2026: Máy chủ gặp lỗi (mã 500). Thử lại mà vẫn lỗi thì báo quản trị.', false]);
         hu = false;
         await T.bam(c, '#kd-modal-close'); await T.bam(c, o(10, 'npp'));
         T.check('… mở lại hộp thì tự tải lại danh mục', await c.locator('.kd-tg-ig option').count() > 2 && await chu(c, '#kd-tg-nogroups') === '');
@@ -436,7 +436,7 @@ const NHOM = {
         }
 
         // Đăng xuất
-        for (const [ma, cau] of [[200, null], [401, null], [500, 'Chưa đăng xuất được: Máy chủ gặp lỗi (mã 500). Thử lại mà vẫn lỗi thì báo quản trị xem Error Log.']]) {
+        for (const [ma, cau] of [[200, null], [401, null], [500, 'Chưa đăng xuất được: Máy chủ gặp lỗi (mã 500). Thử lại mà vẫn lỗi thì báo quản trị.']]) {
             const x = await w.mo('#/them', { chan: async (ten) => (ten === 'logout' ? (ma === 200 ? {} : hong(ma)) : undefined), truoc: (t) => t.route((u) => u.pathname === '/login', (r) => r.fulfill({ body: 'trang đăng nhập' })) });
             await x.click('#kd-btn-account'); await x.click('#kd-acct-logout'); await cho(400);
             T.same(`đăng xuất, máy chủ trả ${ma}`, [new URL(x.url()).pathname, cau && await toast(x)], [cau ? '/kd' : '/login', cau]);
@@ -538,6 +538,7 @@ const NHOM = {
         const tao = async () => { await p.fill('#kd-adm-name', 'Người Thử'); await p.fill('#kd-adm-mobile', '0900000001'); await p.click('#kd-adm-create'); await cho(100); };
         const xongRoi = async () => { tha(); await cho(150); await T.yen(p); };
         const thay = () => p.evaluate(() => ['#kd-adm-pw', '#kd-adm-url'].map((s) => document.querySelector(s)?.innerText ?? null));
+        T.same('màn Quản trị: không chữ của người viết phần mềm', (await chu(p, '#kd-view')).match(/\b(portal|user|server|site|toggle)\b/gi), null);
         await tao(); await xongRoi();
         T.same('tạo tài khoản, ở nguyên màn: hiện mật khẩu và đường dẫn, ô nhập trống lại', [await thay(), await triCua(p, '#kd-adm-name'), await toast(p)], [[KQ.password, KQ.quick_url], '', 'Đã tạo tài khoản cho 0900000001']);
         await tao(); await sang('#/them'); await xongRoi();
@@ -546,7 +547,7 @@ const NHOM = {
         const moLai = await thay();
         await sang('#/them'); await sang('#/quan-tri');
         T.same('sang màn khác lúc đang tạo: báo đã tạo, mở lại màn thì còn đủ mật khẩu và đường dẫn, chỉ một lần', [bao, moLai, await thay(), loi()],
-            ['Tạo user thành công: Người Thử. Mở lại màn Quản trị người dùng để lấy mật khẩu và mã QR.', [KQ.password, KQ.quick_url], [null, null], []]);
+            ['Đã tạo tài khoản: Người Thử. Mở lại màn Quản trị người dùng để lấy mật khẩu và mã QR.', [KQ.password, KQ.quick_url], [null, null], []]);
         await tao(); await sang('#/them'); await sang('#/quan-tri');
         await p.fill('#kd-adm-name', 'Người Khác'); await xongRoi();
         T.same('… mở lại màn trước khi tạo xong: hiện ngay ở đó, tên đang nhập cho người sau còn nguyên', [await thay(), await triCua(p, '#kd-adm-name')], [[KQ.password, KQ.quick_url], 'Người Khác']);

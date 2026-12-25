@@ -328,6 +328,9 @@ def npp_(w, days=(*DAYS, "2026-06-10", "2026-10-31"), note=""):
 				{(k, before[k], s) for k, s in seg.items() if k in before and before[k] != s}, d["segment_changes"])
 			bad("DSO", dso_ok(d["debt"]["dso"], d["debt"]["buckets"]["total"], w, t, "npp") and dso_ok(b["debt"]["dso"], b["debt"]["buckets"]["total"],
 				w, t, "npp", old=False), (d["debt"]["dso"], b["debt"]["dso"]))
+			groups = Counter(k for who in buyers(w, t - 90 * DAY, t, "group", ch="npp", mode="roster").values() for k in who)
+			bad("mua đủ nhóm hàng trong 90 ngày, tính trên bao nhiêu NPP", (d["sku_mix"]["buyers"], d["sku_mix"]["short"], {x["customer"]: x["groups_bought"]
+				for x in d["sku_mix"]["thieu"]}) == (len(groups), sum(n < 3 for n in groups.values()), {k: n for k, n in groups.items() if n < 3}), (d["sku_mix"], groups))
 			loose = {k for k, _, _ in old_lines(w, a, t, "npp", "old") if k.startswith("ls:")}
 			bad("mốc", d["history"] == {**META, "gap": [], "unlinked": len(loose), "partial": touches(t - 90 * DAY, t)}, (d["history"], loose))
 			bad("khoá khác giữ nguyên", all(d[k] == b[k] for k in ("coverage", "sku_mix", "overdue_reorder")) and "history" not in b
@@ -520,6 +523,7 @@ def ql_tongquan_(w):
 					bad(f"{at_} từng khách", {r["customer"] for r in d["customers"]} == names and
 						all(near(r["revenue"], who.get(r["customer"], 0)) and r["rank"] == rank(avg[r["customer"]]) for r in d["customers"]))
 					T = d["totals"]
+					bad(f"{at_} khách vừa có đơn", (T["active"], T["active_days"]) == (sum((t - own[k][-1]).days <= 14 for k in names if k in own), 14), T)
 					bad(f"{at_} tổng", near(T["revenue"], total) and T["unlinked"]["count"] == len(loose) and near(T["unlinked"]["revenue"],
 						sum(loose.values())), (T, float(total), loose))
 					p = pareto(who.values())
@@ -767,7 +771,7 @@ def groups_of_year(w, ch, t) -> set:
 
 def ql_khach_(w):
 	print("\n── Quản lý kênh › Khách ──")
-	tips = set()
+	tips, gone = set(), set()
 	for day in ("2026-05-20", "2026-08-10", "2026-12-24", "2027-06-15"):
 		with at(w, day) as (t, bad):
 			sp, own = spans(w), dates(w, t, sales=True)
@@ -819,7 +823,8 @@ def ql_khach_(w):
 							of_channel = groups_of_year(w, ch, t) if old and touches(t - 365 * DAY, t) else set(buyers(w, t - 365 * DAY, t, "group", ch=ch, mode="roster"))
 							bad(f"{at_} độ phủ nhóm, số cũ {old}", x["sales"]["groups_bought"] == g_["bought"] == len(groups & of_channel) and g_["total_groups"] ==
 								len(of_channel) and set(g_["not_bought"]) == of_channel - groups and ok_pct(g_["coverage_pct"], pc(len(groups & of_channel),
-									len(of_channel)) or 0), (g_, groups, of_channel))
+									len(of_channel)) or 0) and g_["stopped"] == sorted(groups - of_channel), (g_, groups, of_channel))
+							gone |= groups - of_channel
 							had = set(buyers(w, start, t, old=old, who=me))
 							sale = buyers(w, t - 365 * DAY, t, ch=ch, mode="roster")
 							tip = [y["item_code"] for y in x["products_not_bought"]]
@@ -854,6 +859,7 @@ def ql_khach_(w):
 			got = manager.customer_detail("npp", who, 3, 1)["item_groups"]
 		c("độ phủ nhóm hàng: kỳ xem không có số cũ vẫn đếm nhóm khách mua lẻ theo hộp", got["bought"] == had["bought"] + 1
 			and new[0] not in got["not_bought"] and got["total_groups"] == had["total_groups"], (new, had, got))
+	c("có gặp nhóm hàng khách từng mua mà kênh không còn bán", gone == {"Hộp", "Sản phẩm"}, gone)
 	c("khách chỉ mua ở hệ thống cũ: gợi ý nêu tháng mua gần nhất, không ghi số ngày trống", tips and all("None" not in x and "T" in x for x in tips), tips)
 
 

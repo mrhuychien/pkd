@@ -17,7 +17,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, getdate
 
-from pkd.api._history import with_history
+from pkd.api._history import month_label, with_history
 from pkd.api.utils import (
 	BOX_UOMS,
 	CHANNEL_KEYS,
@@ -99,7 +99,7 @@ def _series(cfg, measure, date_from, date_to, channel, item_group, forward=None)
 
 
 def _labels(dimension, cfg, keys) -> dict:
-	"""Nhãn hiển thị cho các key (lookup customer/item; còn lại = chính key)."""
+	"""Nhãn hiển thị cho các key (lookup customer/item; tháng "2026-12" → "T12/2026"; còn lại = chính key)."""
 	if cfg.get("special") == "channel":
 		return {k: CHANNEL_LABELS.get(k, k) for k in keys}
 	lookup = cfg.get("lookup")
@@ -111,6 +111,8 @@ def _labels(dimension, cfg, keys) -> dict:
 		rows = frappe.get_all("Item", filters={"name": ["in", list(keys)]}, fields=["name", "item_name"])
 		m = {r.name: r.item_name for r in rows}
 		return {k: m.get(k) or k or "(trống)" for k in keys}
+	if dimension == "month":
+		return {k: month_label(k) for k in keys}
 	return {k: (k if k not in (None, "") else "(trống)") for k in keys}
 
 
@@ -141,18 +143,28 @@ def _build_rows(dimension, cfg, measure, date_from, date_to, channel, item_group
 	return rows, totals
 
 
-def _to_csv(rows, dimension, measure, has_compare) -> str:
-	def num(v):
-		"""Số tròn viết không có phần lẻ: Excel đặt kiểu Việt Nam đọc "5400000.0" thành chữ, không cộng được."""
-		v = v if v is None else round(v, 0 if measure == "amount" else 2)
-		return int(v) if v is not None and v == int(v) else v
+def _to_csv(rows, meta) -> str:
+	"""Tệp mở bằng Excel. meta của báo cáo: tiêu đề cột nói kỳ so sánh là những ngày nào, cột nào thiếu số."""
+	def num(v, digits):
+		"""Excel đặt kiểu Việt Nam: phần lẻ sau dấu phẩy; "5400000.0" hay "-2.6" bị đọc thành chữ, không cộng được."""
+		v = v if v is None else round(v, digits)
+		return v if v is None else int(v) if v == int(v) else str(v).replace(".", ",")
+
+	history, before = meta.get("history") or {}, meta["compare_period"]
+	digits = 0 if meta["measure"] == "amount" else 2
+	code = "lookup" in DIMS[meta["dimension"]]   # khoá của kênh, tháng… không phải mã người dùng biết
+	head = [*(["Mã"] if code else []), meta["dimension_label"],
+		("Số thùng" if digits else "Doanh số chưa VAT (đồng)") + (", chỉ hoá đơn trên ERPNext" if history.get("partial") else "")]
+	if before:
+		days = " – ".join(getdate(before[k]).strftime("%d/%m/%Y") for k in ("from", "to"))
+		head += [f"Kỳ so sánh {days}" + (" (chưa đủ số trên ERPNext)" if history.get("prev_partial") else ""), "Tăng trưởng (%)"]
 
 	buf = io.StringIO()
 	w = csv.writer(buf)
-	w.writerow(["Mã", DIMS[dimension]["label"], "Doanh số chưa VAT (đồng)" if measure == "amount" else "Số thùng",
-		*(["Kỳ so sánh", "Tăng trưởng (%)"] if has_compare else [])])
+	w.writerow(head)
 	for r in rows:
-		w.writerow([r["key"], r["label"], num(r["value"]), *([num(r.get("prev_value")), r.get("growth_pct")] if has_compare else [])])
+		w.writerow([*([r["key"]] if code else []), r["label"], num(r["value"], digits),
+			*([num(r["prev_value"], digits), num(r["growth_pct"], 1)] if before else [])])
 	return buf.getvalue()
 
 
@@ -247,6 +259,6 @@ def _breakdown(dimension, cfg, measure, date_from, date_to, channel, item_group,
 
 	if fmt == "csv":
 		filename = f"pkd_{dimension}_{measure}_{date_from}_{date_to}.csv"
-		return {"filename": filename, "csv": _to_csv(rows, dimension, measure, compare is not None)}
+		return {"filename": filename, "csv": _to_csv(rows, meta)}
 
 	return {"rows": rows, "meta": meta}

@@ -6,6 +6,7 @@ import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
 import { routeHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
+import { percent } from '../lib/percent.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
@@ -19,7 +20,7 @@ const DD_CHANNELS = ['', 'npp', 'mt', 'dulich', 'showroom', 'khac'];
 function pctBadge(v) {
     if (v === null || v === undefined) return '<span class="kd-text-muted">—</span>';
     const up = v >= 0;
-    return `<span class="kd-delta" style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;">${up ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%</span>`;
+    return `<span class="kd-delta" style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
 }
 
 export async function render({ container, query }) {
@@ -147,7 +148,7 @@ function refLine(d) {
     const r = d.ref || {}, v = r.prev, s = [];
     if (v) s.push(`Cùng tháng năm trước (${escapeHtml(v.label)}, cả tháng): bán ra <b>${formatVNDShort(v.gross)}</b> · trả về ${formatVNDShort(Math.abs(v.returns))} · thực bán <b>${formatVNDShort(v.net)}</b>.`);
     if (r.growth_pct != null) s.push(`Bán ra so với tháng đó ${pctBadge(r.growth_pct)}.`);
-    else if (r.reached_pct != null) s.push(`Bán ra đến nay bằng <b>${r.reached_pct.toFixed(1)}%</b> của cả tháng đó.`);
+    else if (r.reached_pct != null) s.push(`Bán ra đến nay bằng <b>${percent(r.reached_pct)}</b> của cả tháng đó.`);
     if (prevMissing(d)) s.push(prevMissing(d));
     return s.length ? `
         <div class="kd-text-sm kd-mt-2">${s.join(' ')}</div>` : '';
@@ -169,7 +170,7 @@ function renderDaily(body, d) {
     const filtered = d.channel ? ` · kênh <b>${escapeHtml(CH_LABEL[d.channel] || d.channel)}</b>` : '';
     const nCmp = p.cmp_days != null ? p.cmp_days : (p.days_passed || 0);   // số ngày backend thật sự so
     const noPrev = !!prevMissing(d), noLine = noPrev || (d.history && !d.cum.prev);
-    const cmpNote = noPrev ? `so với ${escapeHtml(p.prev_label)}` : p.days_passed ? `vs ${escapeHtml(p.prev_label)} (cùng ${nCmp} ngày đầu)` : '';
+    const cmpNote = `so với ${escapeHtml(p.prev_label)}${noPrev ? '' : ` (cùng ${nCmp} ngày đầu)`}`;
     const growth = (v) => (old || none ? '' : `${pctBadge(noPrev ? null : v)} ${cmpNote}`);
     const best = t.best_day;
 
@@ -192,7 +193,7 @@ function renderDaily(body, d) {
                 <div class="kd-stat-sub">${growth(t.gross_growth_pct)}</div></div>
             <div class="kd-stat-tile kd-stat-danger"><div class="kd-stat-label">Trả về</div>
                 <div class="kd-stat-value" style="font-size:1.6rem;">${money(t.returns)}</div>
-                <div class="kd-stat-sub">tỷ lệ trả ${t.return_rate_pct != null ? t.return_rate_pct.toFixed(2) + '%' : '—'}${old || none ? '' : ` · ${formatNumber(t.ret_invoices || 0)} HĐ trả`}</div></div>
+                <div class="kd-stat-sub">tỷ lệ trả ${percent(t.return_rate_pct, 2)}${old || none ? '' : ` · ${formatNumber(t.ret_invoices || 0)} HĐ trả`}</div></div>
             <div class="kd-stat-tile kd-stat-success"><div class="kd-stat-label">Thực bán</div>
                 <div class="kd-stat-value" style="font-size:1.6rem;">${money(t.net)}</div>
                 <div class="kd-stat-sub">${growth(t.net_growth_pct)}</div></div>
@@ -214,13 +215,13 @@ function renderDaily(body, d) {
                     { key: 'gross', label: 'Bán ra', render: (c) => formatVNDShort(c.gross) },
                     { key: 'returns', label: 'Trả về', render: (c) => c.returns ? `<span style="color:var(--kd-danger);">${formatVNDShort(c.returns)}</span>` : '—' },
                     { key: 'net', label: 'Thực bán', render: (c) => `<b>${formatVNDShort(c.net)}</b>` },
-                    { key: 'share_pct', label: 'Tỷ trọng', render: (c) => c.share_pct != null ? c.share_pct.toFixed(1) + '%' : '—' },
+                    { key: 'share_pct', label: 'Tỷ trọng', render: (c) => percent(c.share_pct) },
                 ],
                 rows: d.channel_totals || [],
             })}</div>
         </div>
 
-        <div class="kd-card kd-mt-2"><h3 class="kd-font-bold">Luỹ kế thực bán${noLine ? ' trong tháng' : ` — tháng này vs ${escapeHtml(p.prev_label)}`}</h3>
+        <div class="kd-card kd-mt-2"><h3 class="kd-font-bold">Luỹ kế thực bán${noLine ? ' trong tháng' : ` — tháng này và ${escapeHtml(p.prev_label)}`}</h3>
             <div class="kd-chart-wrap"><canvas id="kd-dd-cum"></canvas></div></div>
 
         <div class="kd-card kd-mt-2">

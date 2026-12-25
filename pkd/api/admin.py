@@ -45,7 +45,7 @@ def _admin_guard():
 	if frappe.session.user == "Guest":
 		frappe.throw(_("Vui lòng đăng nhập"), frappe.PermissionError)
 	if "System Manager" not in frappe.get_roles():
-		frappe.throw(_("Chỉ Administrator được quản trị người dùng."), frappe.PermissionError)
+		frappe.throw(_("Chỉ quản trị hệ thống mới được quản trị người dùng."), frappe.PermissionError)
 
 
 def _is_portal_user(email: str) -> bool:
@@ -149,7 +149,7 @@ def create_portal_user(full_name, mobile, level, email=None, password=None):
 	else:
 		email = f"{mobile}@{_SYNTH_DOMAIN}"
 	if frappe.db.exists("User", email):
-		frappe.throw(_("User đã tồn tại: {0}").format(email))
+		frappe.throw(_("Tài khoản đã tồn tại: {0}").format(email))
 
 	password = (password or "").strip() or "".join(secrets.choice(_PW_ALPHABET) for _ in range(10))
 
@@ -183,7 +183,7 @@ def renew_qr(user):
 	"""Phát hành lại QR đăng nhập cho 1 user portal (token cũ hết hạn/đã dùng)."""
 	_admin_guard()
 	if not _is_portal_user(user):
-		frappe.throw(_("Không phải user portal hợp lệ: {0}").format(user))
+		frappe.throw(_("Không phải tài khoản của trang này: {0}").format(user))
 	full_name = frappe.db.get_value("User", user, "full_name")
 	return {"user": user, "full_name": full_name, **_issue_token(user)}
 
@@ -193,7 +193,7 @@ def set_enabled(user, enabled):
 	"""Bật / tắt 1 user portal (không đụng tài khoản quản trị)."""
 	_admin_guard()
 	if not _is_portal_user(user):
-		frappe.throw(_("Không phải user portal hợp lệ: {0}").format(user))
+		frappe.throw(_("Không phải tài khoản của trang này: {0}").format(user))
 	frappe.db.set_value("User", user, "enabled", 1 if frappe.utils.cint(enabled) else 0)
 	return {"user": user, "enabled": frappe.utils.cint(enabled)}
 

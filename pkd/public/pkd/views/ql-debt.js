@@ -2,7 +2,8 @@ import { html } from '../lib/dom.js';
 import { formatCurrency, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
-import { agingNote } from '../components/aging.js';
+import { percent } from '../lib/percent.js';
+import { agingNote, some } from '../components/aging.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { paged } from '../components/data-table.js';
@@ -12,7 +13,7 @@ import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-
 let _k = 'npp';
 
 const BUCKETS = [
-    ['current', 'Trong hạn', 'success'], ['d1_30', '1–30 ngày', 'muted'],
+    ['current', 'Trong hạn', ''], ['d1_30', '1–30 ngày', ''],
     ['d31_60', '31–60 ngày', 'warning'], ['d61_90', '61–90 ngày', 'warning'], ['over_90', '> 90 ngày', 'danger'],
 ];
 
@@ -47,7 +48,7 @@ function renderDebt(d) {
                 <div class="kd-kpi-value">${formatVNDShort(t.debt || 0)}</div>
                 <div class="kd-kpi-sub">Theo sổ cái · kênh ${escapeHtml(CHANNEL_LABEL[_k])}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Nợ quá hạn</div>
-                <div class="kd-kpi-value danger">${formatVNDShort(t.overdue || 0)}</div>
+                <div class="kd-kpi-value ${some(t.overdue) ? 'danger' : ''}">${formatVNDShort(t.overdue || 0)}</div>
                 <div class="kd-kpi-sub">${t.npp_with_debt || 0} ${escapeHtml(noun)} có nợ quá hạn</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Trong hạn</div>
                 <div class="kd-kpi-value">${formatVNDShort(t.current || 0)}</div></div>
@@ -58,7 +59,7 @@ function renderDebt(d) {
             ${BUCKETS.map(([k, label, color]) => html`
                 <div class="kd-kpi-card">
                     <div class="kd-kpi-label">${label}</div>
-                    <div class="kd-kpi-value ${color === 'danger' ? 'danger' : (color === 'warning' ? 'warning' : '')}">${formatVNDShort(b[k] || 0)}</div>
+                    <div class="kd-kpi-value ${some(b[k]) ? color : ''}">${formatVNDShort(b[k] || 0)}</div>
                 </div>`).join('')}
         </div>${agingNote(t, true)}
 
@@ -90,7 +91,7 @@ function renderDebt(d) {
                         <td data-label="${noun}">${r.usage_pct >= 100 ? '🔴 ' : (r.usage_pct >= 80 ? '🟠 ' : '')}<a href="#/ql-khach?k=${_k}&c=${encodeURIComponent(r.customer)}" class="kd-link">${escapeHtml(r.customer_name)}</a>${closedTag(r)}</td>
                         <td data-label="Hạn mức" class="kd-text-end">${formatCurrency(r.credit_limit)}</td>
                         <td data-label="Dư nợ" class="kd-text-end">${formatCurrency(r.outstanding)}</td>
-                        <td data-label="% dùng" class="kd-text-end"><strong style="color:${r.usage_pct >= 100 ? 'var(--kd-danger)' : (r.usage_pct >= 80 ? 'var(--kd-warning)' : 'var(--kd-text)')};">${r.usage_pct.toFixed(0)}%</strong></td>
+                        <td data-label="% dùng" class="kd-text-end"><strong style="color:${r.usage_pct >= 100 ? 'var(--kd-danger)' : (r.usage_pct >= 80 ? 'var(--kd-warning)' : 'var(--kd-text)')};">${percent(r.usage_pct, 0)}</strong></td>
                     </tr>`).join('')}
                 </tbody>
             </table>`,

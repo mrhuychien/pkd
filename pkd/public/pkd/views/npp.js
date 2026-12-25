@@ -3,7 +3,8 @@ import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
 import { customerHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
 import { daysText, monthText } from '../lib/days.js';
-import { agingNote } from '../components/aging.js';
+import { percent } from '../lib/percent.js';
+import { agingNote, some } from '../components/aging.js';
 import { banner } from '../components/banner.js';
 import { emptyState } from '../components/empty-state.js';
 import { showError } from '../components/error-state.js';
@@ -27,8 +28,9 @@ function agingBar(b) {
     const parts = [
         ['Trong hạn', b.current, '#10b981'], ['1–30', b.d1_30, '#84cc16'],
         ['31–60', b.d31_60, '#f59e0b'], ['61–90', b.d61_90, '#f97316'], ['>90', b.d90p, '#ef4444'],
+        ...(some(b.unknown) ? [['Không rõ tuổi', b.unknown, '#94a3b8']] : []),   // thiếu phần này thì thanh toàn màu xanh dù phần lớn nợ không biết tuổi
     ];
-    const total = parts.reduce((s, p) => s + (p[1] || 0), 0) || 1;   // b.total còn gồm phần không biết tuổi, trừ khách trả trước
+    const total = parts.reduce((s, p) => s + (p[1] || 0), 0) || 1;   // khác b.total: số đó đã trừ khách trả trước
     const bar = parts.map(([, v, c]) => `<span style="width:${((v || 0) / total * 100).toFixed(1)}%;background:${c};"></span>`).join('');
     const legend = parts.map(([l, v, c]) => `<div class="kd-flex kd-items-center" style="gap:6px;"><span style="width:10px;height:10px;border-radius:3px;background:${c};display:inline-block;"></span><span class="kd-text-sm">${l}: <b>${formatVNDShort(v || 0)}</b></span></div>`).join('');
     return `<div class="kd-aging-bar" style="display:flex;height:14px;border-radius:7px;overflow:hidden;">${bar}</div>
@@ -62,7 +64,8 @@ function renderBody(d) {
     const cov = d.coverage || {};
     const par = d.pareto || {};
     const sku = d.sku_mix || {};
-    const debt = d.debt || {}, duNhom = `${sku.min_groups ?? 3} nhóm trong ${sku.days ?? 90} ngày`;
+    const debt = d.debt || {}, owed = debt.buckets?.total || 0, min = sku.min_groups ?? 3, days = sku.days ?? 90;
+    const buyers = sku.buyers ?? cov.active ?? 0;   // tỷ lệ đủ nhóm hàng tính trên những NPP này, không phải cả kênh
     const erpOnly = (tag, cls) => (d.history?.partial ? `<${tag} class="${cls}">Chỉ tính hoá đơn trên ERPNext</${tag}>` : '');   // 90 ngày qua còn tháng của hệ thống cũ
     const segChips = (d.segments || []).map((s) =>
         `<span class="kd-badge ${SEG_BADGE[s.segment] || 'kd-badge-muted'}">${escapeHtml(s.segment)}: ${s.count}</span>`).join(' ');
@@ -71,16 +74,17 @@ function renderBody(d) {
         <div class="kd-kpi-grid">
             <div class="kd-kpi-card"><div class="kd-kpi-label">NPP còn mua hàng</div>
                 <div class="kd-kpi-value">${formatNumber(cov.active || 0)}<span style="font-size:.8rem;">/${formatNumber(cov.total || 0)}</span></div>
-                <div class="kd-kpi-sub">${cov.pct != null ? cov.pct.toFixed(0) + '%' : '—'} có mua trong ${cov.days ?? 90} ngày qua · tháng này: ${formatNumber(cov.bought_mtd || 0)}</div>${erpOnly('div', 'kd-kpi-sub')}</div>
-            <div class="kd-kpi-card"><div class="kd-kpi-label">Pareto (12 tháng)</div>
-                <div class="kd-kpi-value">${par.top5_pct != null ? par.top5_pct.toFixed(0) + '%' : '—'}</div>
-                <div class="kd-kpi-sub">Top5 · Top10 ${par.top10_pct != null ? par.top10_pct.toFixed(0) + '%' : '—'} · ${par.npp_for_80 ?? '—'} KH tạo 80%</div></div>
-            <div class="kd-kpi-card"><div class="kd-kpi-label">Mua đủ nhóm hàng</div>
-                <div class="kd-kpi-value">${sku.du_nhom_pct != null ? sku.du_nhom_pct.toFixed(0) + '%' : '—'}</div>
-                <div class="kd-kpi-sub">Từ ${duNhom} trở lên · ${formatNumber(sku.short ?? (sku.thieu || []).length)} NPP chưa đủ</div>${erpOnly('div', 'kd-kpi-sub')}</div>
+                <div class="kd-kpi-sub">${percent(cov.pct, 0)} có mua trong ${cov.days ?? 90} ngày qua · tháng này: ${formatNumber(cov.bought_mtd || 0)}</div>${erpOnly('div', 'kd-kpi-sub')}</div>
+            <div class="kd-kpi-card"><div class="kd-kpi-label">5 NPP lớn nhất chiếm</div>
+                <div class="kd-kpi-value">${percent(par.top5_pct, 0)}</div>
+                <div class="kd-kpi-sub">doanh số 12 tháng · 10 NPP lớn nhất ${percent(par.top10_pct, 0)} · ${par.npp_for_80 ?? '—'} NPP tạo 80%</div></div>
+            <div class="kd-kpi-card"><div class="kd-kpi-label">Mua từ ${min} nhóm hàng trở lên</div>
+                <div class="kd-kpi-value">${percent(sku.du_nhom_pct, 0)}</div>
+                <div class="kd-kpi-sub">${buyers ? `Trong ${formatNumber(buyers)} NPP có mua ${days} ngày qua · ${formatNumber(sku.short ?? (sku.thieu || []).length)} NPP chưa đủ`
+                    : `Chưa NPP nào mua trong ${days} ngày qua`}</div>${erpOnly('div', 'kd-kpi-sub')}</div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng nợ NPP</div>
-                <div class="kd-kpi-value danger">${formatVNDShort(debt.buckets?.total || 0)}</div>
-                <div class="kd-kpi-sub">DSO ${dsoText(debt.dso)}</div></div>
+                <div class="kd-kpi-value ${some(owed) ? 'danger' : ''}">${formatVNDShort(owed)}</div>
+                <div class="kd-kpi-sub">DSO ${dsoText(debt.dso)}${some(debt.buckets?.advance) ? ` · đã trừ ${formatVNDShort(debt.buckets.advance)} khách trả trước` : ''}</div></div>
         </div>
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Doanh số 12 tháng</h3>
@@ -103,7 +107,7 @@ function renderBody(d) {
                 { key: 'avg_cycle', label: 'Nhịp TB', render: (r) => daysText(r.avg_cycle) },
             ])}</div>
 
-        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Mua chưa đủ ${duNhom}</h3>
+        <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Mua chưa đủ ${min} nhóm hàng trong ${days} ngày</h3>
             ${renderCustTable(sku.thieu, [{ key: 'groups_bought', label: 'Số nhóm', render: (r) => formatNumber(r.groups_bought) }])}${erpOnly('div', 'kd-old-note')}</div>
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Công nợ theo tuổi nợ</h3>
@@ -115,7 +119,7 @@ function renderBody(d) {
                     { key: 'oldest_days', label: 'Nợ lâu nhất', render: (r) => (r.oldest_days == null ? 'không rõ' : r.oldest_days > 0 ? `quá hạn ${formatNumber(r.oldest_days)} ngày` : 'trong hạn') },
                 ], rows: debt.top || [],
             })}</div></div>${sourceNote(d.history, d.history?.unlinked
-                ? `Biểu đồ 12 tháng và Pareto có cả ${formatNumber(d.history.unlinked)} khách của hệ thống cũ chưa nối với khách trên ERPNext.` : '')}
+                ? `Biểu đồ 12 tháng và ô 5 NPP lớn nhất có cả ${formatNumber(d.history.unlinked)} khách của hệ thống cũ chưa nối với khách trên ERPNext.` : '')}
     `;
 }
 
@@ -130,7 +134,7 @@ function renderCustTable(rows, extraCols) {
 async function renderChart(series) {
     const el = document.getElementById('kd-npp-12m');
     if (!el) return;
-    if (!series.length) { el.parentElement.outerHTML = emptyState({ title: 'Chưa có dữ liệu', message: 'Chưa chọn nhóm khách của kênh này trong PKD Settings.' }); return; }
+    if (!series.length) { el.parentElement.outerHTML = emptyState({ title: 'Chưa có dữ liệu', message: 'Kênh này chưa chọn nhóm khách. Nhờ quản trị chọn ở trang PKD Settings.' }); return; }
     const Chart = await loadChartLib(), ly = lastYearLine(series, { order: -1 });
     charts.destroy();
     charts.add(new Chart(el, {

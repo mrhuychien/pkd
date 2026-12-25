@@ -198,7 +198,8 @@ def _meta(channel: str) -> dict:
 @frappe.whitelist()
 def overview(channel: str, months: int = 3, hist=None) -> dict:
 	"""Dashboard điều hành kênh + bảng phân tích từng khách (so-kỳ period-aligned). totals.debt, required_payment, risk gồm cả khách đã
-	ngừng còn số dư (totals.closed_debt {count, debt}), họ không có trong customers. dso: 12 tháng gần nhất (debt.dso), không theo kỳ.
+	ngừng còn số dư (totals.closed_debt {count, debt}), họ không có trong customers. totals.advance: tiền khách trả trước, debt đã trừ.
+	totals.active: khách có đơn trong active_days ngày gần nhất. dso: 12 tháng gần nhất (debt.dso), không theo kỳ.
 
 	hist=1 và có số hệ thống cũ → doanh số, tập trung, DSO, phân khúc, tháng của năm trước tính cả hệ thống cũ; thêm:
 	  growth.prev / ly {label, closed, start, end, prev_start, prev_end, cur, prev, pct} | None, growth.ly_full (_growth_block);
@@ -405,11 +406,11 @@ def _overview(channel, months, so) -> dict:
 		"territory_clean": (resolved_ok / len(rows) >= 0.9) if rows else False,
 		"totals": {
 			"revenue": t_rev, "qty": t_qty, "debt": t_debt, "required_payment": t_req,
-			"npp_count": len(rows), "active": n_active, "dormant": n_dormant, "new": n_new,
+			"npp_count": len(rows), "active": n_active, "active_days": DORMANT_DAYS, "dormant": n_dormant, "new": n_new,
 			"orders": sum(ord_map.values()),
 			"aov": (inv_rev / sum(ord_map.values())) if sum(ord_map.values()) else 0.0,
 			"run_rate": run_rate, "dso": days_owed,
-			"closed_debt": {"count": len(closed), "debt": closed_debt},
+			"closed_debt": {"count": len(closed), "debt": closed_debt}, "advance": sum(max(0.0, -v["balance"]) for v in cd.values()),
 			**({"back": n_back, "unlinked": {"count": len(unlinked), "revenue": sum(unlinked)}} if so else {}),
 		},
 		"growth": growth_block,
@@ -631,7 +632,7 @@ def targets(channel: str, months: int = 1, hist=None) -> dict:
 	_check_channel(channel)
 	if not _has_target_field():
 		return {"meta": _meta(channel), "available": False,
-			"message": "Mục tiêu từng khách do app NPP quản lý, site này chưa cài app đó. Chỉ tiêu theo kênh vẫn đặt được ở màn Chỉ tiêu."}
+			"message": "Mục tiêu từng khách nằm ở phần mềm NPP, hệ thống này chưa cài. Chỉ tiêu theo kênh vẫn đặt được ở màn Chỉ tiêu."}
 	months = max(1, min(cint(months) or 1, 36))
 	return with_history(hist, lambda so: _targets(channel, months, so))
 
@@ -713,7 +714,7 @@ def set_target(customer: str | None = None, amount=None) -> dict:
 	_guard()
 	guard_target_write()   # cấp Quản lý kênh chỉ xem
 	if not _has_target_field():
-		frappe.throw(_("Site này chưa cài app NPP nên chưa đặt được mục tiêu cho từng khách."))
+		frappe.throw(_("Hệ thống này chưa cài phần mềm NPP nên chưa đặt được mục tiêu cho từng khách."))
 	if not customer or not frappe.db.exists("Customer", customer):
 		frappe.throw(_("Khách không tồn tại: {0}").format(customer or "—"))
 	amount = posted_money(amount, _("Mục tiêu của {0}").format(customer))
@@ -728,7 +729,7 @@ def set_targets_bulk(data=None) -> dict:
 	_guard()
 	guard_target_write()   # cấp Quản lý kênh chỉ xem
 	if not _has_target_field():
-		frappe.throw(_("Site này chưa cài app NPP nên chưa đặt được mục tiêu cho từng khách."))
+		frappe.throw(_("Hệ thống này chưa cài phần mềm NPP nên chưa đặt được mục tiêu cho từng khách."))
 	amounts = {}
 	for row in posted(data, list):
 		customer = str(row.get("customer") or "").strip()
@@ -1187,7 +1188,8 @@ def _customer_detail(channel, customer, months, so) -> dict:
 		sold = so.roster_rows(channel, names, year_ago, today, by="group")
 		gone = {g for g, v in sold.items() if not v["linked"]} - set(chan_groups)
 		chan_groups = [r["item_group"] for r in _groups_merged(on_sale, sold) if r["revenue"] > 0 and r["item_group"] not in gone]
-	bought_groups &= set(chan_groups)   # nhóm kênh không còn bán: không tính vào độ phủ
+	stopped = sorted(g for g in bought_groups - set(chan_groups) if g)   # nhóm kênh không còn bán: không tính vào độ phủ
+	bought_groups &= set(chan_groups)
 	total_groups = len(chan_groups)
 	coverage_pct = (len(bought_groups) / total_groups * 100) if total_groups else 0
 	not_bought = [g for g in chan_groups if g not in bought_groups]
@@ -1286,7 +1288,7 @@ def _customer_detail(channel, customer, months, so) -> dict:
 		"products_not_bought": products_not_bought,
 		"item_groups": {"by_group": by_group, "coverage_pct": coverage_pct,
 			"bought": len(bought_groups), "total_groups": total_groups,
-			"not_bought": not_bought[:12]},
+			"not_bought": not_bought[:12], "stopped": stopped},
 		"recommendations": recs,
 		**({"years": yearly_sales(customer, so, today), "products_compare": pair_meta(pair) if pair else None,
 			"history": {**customer_history(customer, so), "partial": partial, "gap": so.window(start, end)["gap"]}} if so else {}),

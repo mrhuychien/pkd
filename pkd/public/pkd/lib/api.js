@@ -25,14 +25,14 @@ function failure(xhr) {
             403: 'Tài khoản này không có quyền dùng phần này.',
             429: 'Gửi quá nhiều yêu cầu. Chờ một phút rồi thử lại.',
         }[status] || ([502, 503, 504].includes(status) ? `Máy chủ đang bận hoặc đang khởi động lại (mã ${status}). Thử lại sau ít phút.`
-            : `Máy chủ gặp lỗi (mã ${status}). Thử lại mà vẫn lỗi thì báo quản trị xem Error Log.`);
+            : `Máy chủ gặp lỗi (mã ${status}). Thử lại mà vẫn lỗi thì báo quản trị.`);
     return Object.assign(new Error(text), { status });
 }
 
 function call(method, args = {}) {
     return new Promise((resolve, reject) => {
         if (typeof window.frappe?.call !== 'function') {
-            return reject(new Error('Frappe API không khả dụng — bạn đã đăng nhập chưa?'));
+            return reject(new Error('Trang chưa tải xong. Tải lại trang rồi thử lại.'));
         }
         // frappe.call của trang web chỉ gọi callback khi mã 200 và error khi 417; mã khác hay mất mạng thì im, nên nghe thẳng jqXHR.
         // statusCode, error_msg: thay hộp thoại của Frappe, vì màn tự báo lỗi ở đúng chỗ (template: nội dung nhận vào không chạy).

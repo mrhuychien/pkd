@@ -6,6 +6,7 @@
 import { html } from '../lib/dom.js';
 import { formatDate, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import { routeHref } from '../lib/links.js';
+import { percent } from '../lib/percent.js';
 import { pagedTable } from './data-table.js';
 import { loadChartLib } from './chart.js';
 import { agingNote } from './aging.js';
@@ -15,12 +16,11 @@ import { oldMonthFooter, sourceNote } from './old-figures.js';
 // xanh lục, rời = đỏ, tỷ lệ trả = cam, tham chiếu = xám trung tính.
 const C = { buyers: '#3b82f6', new: '#10b981', lost: '#ef4444', rate: '#f97316', spike: '#ef4444' };
 
-const pctTxt = (v, digits = 1) => (v == null ? '—' : v.toFixed(digits) + '%');
 
 function deltaBadge(v) {
     if (v === null || v === undefined) return '<span class="kd-text-muted">—</span>';
     const up = v >= 0;
-    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;">${up ? '▲' : '▼'} ${Math.abs(v).toFixed(1)}%</span>`;
+    return `<span style="color:${up ? 'var(--kd-success)' : 'var(--kd-danger)'};font-weight:800;">${up ? '▲' : '▼'} ${percent(Math.abs(v))}</span>`;
 }
 
 /** Lúc mới chuyển sang ERPNext (history.partial_90): 90 ngày liền trước có phần nằm ở hệ thống cũ nên không so được.
@@ -41,8 +41,8 @@ function moverTable(rows, tone, emptyMessage) {
             { key: 'customer_name', label: 'Khách', render: (r) =>
                 `<a href="${routeHref(r.route)}" class="kd-link">${escapeHtml(r.customer_name)}</a>${r.is_new ? ' <span class="kd-badge kd-badge-success">Mới</span>' : ''}${
                     r.is_back ? ' <span class="kd-badge kd-badge-primary" title="Khách của hệ thống cũ, đã nghỉ mua rồi mua lại">Quay lại</span>' : ''}` },
-            { key: 'prev90', label: '90N trước', render: (r) => formatVNDShort(r.prev90) },
-            { key: 'cur90', label: '90N này', render: (r) => formatVNDShort(r.cur90) },
+            { key: 'prev90', label: '90 ngày trước', render: (r) => formatVNDShort(r.prev90) },
+            { key: 'cur90', label: '90 ngày này', render: (r) => formatVNDShort(r.cur90) },
             { key: 'delta', label: 'Chênh', render: (r) =>
                 `<span style="color:var(--kd-${tone});font-weight:700;">${formatVNDShort(r.delta)}</span>` },
             { key: 'pct', label: '%', render: (r) => deltaBadge(r.pct) },
@@ -68,7 +68,7 @@ export function governanceHtml(d, { source = true } = {}) {
         const cls = !c.target ? 'kd-badge' :
             c.below ? 'kd-badge kd-badge-danger' :
             (att != null && pace.pace_pct != null && att < pace.pace_pct) ? 'kd-badge kd-badge-warning' : 'kd-badge kd-badge-success';
-        const txt = c.target ? `đạt ${pctTxt(att, 0)} / nhịp ${pctTxt(pace.pace_pct, 0)}` : 'chưa đặt chỉ tiêu';
+        const txt = c.target ? `đạt ${percent(att, 0)} / nhịp ${percent(pace.pace_pct, 0)}` : 'chưa đặt chỉ tiêu';
         return `<span class="${cls}" style="font-size:12px;">${escapeHtml(c.label)}: ${txt}${c.below ? ' ⚠' : ''}</span>`;
     }).join(' ');
 
@@ -82,27 +82,27 @@ export function governanceHtml(d, { source = true } = {}) {
         <div class="kd-stat-grid">
             <div class="kd-stat-tile"><div class="kd-stat-label">Khách mua 90 ngày</div>
                 <div class="kd-stat-value">${formatNumber(h.active_90)}</div>
-                <div class="kd-stat-sub">có hoá đơn trong 90N</div></div>
-            <div class="kd-stat-tile kd-stat-success"><div class="kd-stat-label">Khách mới 90N</div>
+                <div class="kd-stat-sub">có hoá đơn trong 90 ngày qua</div></div>
+            <div class="kd-stat-tile ${h.new_90 > 0 ? 'kd-stat-success' : ''}"><div class="kd-stat-label">Khách mới 90 ngày</div>
                 <div class="kd-stat-value">${formatNumber(h.new_90)}</div>
-                <div class="kd-stat-sub">đơn đầu tiên trong 90N${h.back_90 ? ` · ${formatNumber(h.back_90)} khách cũ quay lại` : ''}</div></div>
-            <div class="kd-stat-tile kd-stat-danger"><div class="kd-stat-label">Khách rời bỏ 90N</div>
+                <div class="kd-stat-sub">đơn đầu tiên trong 90 ngày qua${h.back_90 ? ` · ${formatNumber(h.back_90)} khách cũ quay lại` : ''}</div></div>
+            <div class="kd-stat-tile ${h.lost_90 > 0 ? 'kd-stat-danger' : ''}"><div class="kd-stat-label">Khách rời bỏ 90 ngày</div>
                 <div class="kd-stat-value">${formatNumber(h.lost_90)}</div>
-                <div class="kd-stat-sub">ròng: ${h.net_90 >= 0 ? '+' : ''}${formatNumber(h.net_90)} khách</div></div>
-            <div class="kd-stat-tile"><div class="kd-stat-label">Giữ chân 90N</div>
-                <div class="kd-stat-value">${pctTxt(h.retention_pct)}</div>
-                <div class="kd-stat-sub">khách 90N trước còn mua 90N này</div></div>
-            <div class="kd-stat-tile"><div class="kd-stat-label">DS 90 ngày</div>
+                <div class="kd-stat-sub">${h.net_90 ? `mới trừ rời bỏ: ${h.net_90 > 0 ? '+' : ''}${formatNumber(h.net_90)} khách` : 'số khách không đổi'}</div></div>
+            <div class="kd-stat-tile"><div class="kd-stat-label">Giữ chân 90 ngày</div>
+                <div class="kd-stat-value">${percent(h.retention_pct)}</div>
+                <div class="kd-stat-sub">khách của 90 ngày trước còn mua 90 ngày này</div></div>
+            <div class="kd-stat-tile"><div class="kd-stat-label">Doanh số 90 ngày</div>
                 <div class="kd-stat-value" style="font-size:20px;">${formatVNDShort(h.rev90)}</div>
-                <div class="kd-stat-sub">${deltaBadge(h.growth90_pct)} so 90N liền trước</div></div>
-            <div class="kd-stat-tile"><div class="kd-stat-label">DS / khách mua</div>
+                <div class="kd-stat-sub">${deltaBadge(h.growth90_pct)} so 90 ngày liền trước</div></div>
+            <div class="kd-stat-tile"><div class="kd-stat-label">Doanh số / khách mua</div>
                 <div class="kd-stat-value" style="font-size:20px;">${h.rev_per_active != null ? formatVNDShort(h.rev_per_active) : '—'}</div>
-                <div class="kd-stat-sub">bình quân 90N</div></div>
+                <div class="kd-stat-sub">bình quân 90 ngày</div></div>
             <div class="kd-stat-tile ${debt.dso != null && debt.dso > 60 ? 'kd-stat-warning' : ''}"><div class="kd-stat-label">DSO</div>
                 <div class="kd-stat-value">${debt.dso != null ? formatNumber(debt.dso) : '—'}</div>
-                <div class="kd-stat-sub">ngày thu tiền bình quân (nợ ÷ DS/ngày 12T)</div></div>
-            <div class="kd-stat-tile ${(debt.overdue_pct || 0) >= 50 ? 'kd-stat-danger' : 'kd-stat-warning'}"><div class="kd-stat-label">Nợ quá hạn</div>
-                <div class="kd-stat-value">${pctTxt(debt.overdue_pct, 0)}</div>
+                <div class="kd-stat-sub">số ngày thu tiền bình quân (nợ ÷ doanh số một ngày, 12 tháng)</div></div>
+            <div class="kd-stat-tile ${debt.overdue_pct >= 50 ? 'kd-stat-danger' : debt.overdue_pct > 0 ? 'kd-stat-warning' : ''}"><div class="kd-stat-label">Nợ quá hạn</div>
+                <div class="kd-stat-value">${percent(debt.overdue_pct, 0)}</div>
                 <div class="kd-stat-sub">${formatVNDShort(debt.overdue)} / ${formatVNDShort(debt.owed ?? debt.balance)}</div></div>
         </div>
 
@@ -124,7 +124,7 @@ export function governanceHtml(d, { source = true } = {}) {
         </div>
 
         <div class="kd-grid-2 kd-mt-2">
-            <div class="kd-card"><h3 class="kd-font-bold kd-mb-2">🔻 Giảm sút mạnh nhất (90N vs 90N trước)</h3>
+            <div class="kd-card"><h3 class="kd-font-bold kd-mb-2">🔻 Giảm sút mạnh nhất (90 ngày này so 90 ngày trước)</h3>
                 ${moverTable((d.movers || {}).down, 'danger', noMover)}</div>
             <div class="kd-card"><h3 class="kd-font-bold kd-mb-2">🔺 Tăng trưởng mạnh nhất</h3>
                 ${moverTable((d.movers || {}).up, 'success', noMover)}</div>
@@ -132,10 +132,10 @@ export function governanceHtml(d, { source = true } = {}) {
 
         <div class="kd-grid-2 kd-mt-2">
             <div class="kd-card"><h3 class="kd-font-bold">Mức độ tập trung (12 tháng)</h3>
-                <div class="kd-gov-row"><span>Top 5 khách chiếm</span><b>${pctTxt(cc.top5_pct)}</b></div>
-                <div class="kd-gov-row"><span>Top 10 khách chiếm</span><b>${pctTxt(cc.top10_pct)}</b></div>
+                <div class="kd-gov-row"><span>Top 5 khách chiếm</span><b>${percent(cc.top5_pct)}</b></div>
+                <div class="kd-gov-row"><span>Top 10 khách chiếm</span><b>${percent(cc.top10_pct)}</b></div>
                 <div class="kd-gov-row"><span>Số khách tạo 80% doanh số</span><b>${formatNumber(cc.n_for_80)}</b></div>
-                <div class="kd-gov-row"><span>Tổng khách có doanh số 12T</span><b>${formatNumber(cc.buyers_12m)}</b></div>
+                <div class="kd-gov-row"><span>Tổng khách có doanh số 12 tháng</span><b>${formatNumber(cc.buyers_12m)}</b></div>
                 <div class="kd-text-sm kd-text-muted kd-mt-2">Tập trung càng cao → rủi ro phụ thuộc càng lớn.</div>
             </div>
             <div class="kd-card"><h3 class="kd-font-bold">Tín hiệu công nợ (theo sổ cái)</h3>
@@ -182,9 +182,9 @@ function renderCharts(Chart, registry, d, root) {
         }] },
         options: { responsive: true, maintainAspectRatio: false,
             plugins: { legend: { display: false },
-                tooltip: { callbacks: { label: (c) => `Tỷ lệ trả: ${pctTxt(c.parsed.y)}${flow[c.dataIndex]?.return_spike ? ' ⚠ đột biến' : ''}`,
+                tooltip: { callbacks: { label: (c) => `Tỷ lệ trả: ${percent(c.parsed.y)}${flow[c.dataIndex]?.return_spike ? ' ⚠ đột biến' : ''}`,
                     ...(d.history ? { footer: oldMonthFooter(flow) } : {}) } } },
-            scales: { y: { ticks: { callback: (v) => v + '%' } } } },
+            scales: { y: { ticks: { callback: (v) => percent(v, 1, 0) } } } },
     }));
 }
 
