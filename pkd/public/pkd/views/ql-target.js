@@ -202,7 +202,7 @@ function drawTable() {
         onDraw: (el) => {
             el.querySelectorAll('.kd-tg2-input').forEach((inp) => {
                 show(inp, inp.value);
-                inp.addEventListener('input', () => { _pending.set(inp.dataset.c, draft(typed(inp))); tell(inp); paint(rowOf(inp.dataset.c)); });
+                inp.addEventListener('input', (e) => { _pending.set(inp.dataset.c, draft(typed(inp, e))); tell(inp); paint(rowOf(inp.dataset.c)); });
                 inp.addEventListener('change', () => settle(inp));   // rời ô: viết lại số đã hiểu ("150 tr" → 150.000.000) cho người gõ đối chiếu
             });
             el.querySelectorAll('.kd-tg2-save').forEach((b) => b.addEventListener('click', () => saveTarget(b.dataset.c)));

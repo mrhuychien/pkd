@@ -171,7 +171,7 @@ function openEditor(thang, kenh) {
     /** Ô tiền: đọc lại sau mỗi phím; rời ô thì viết lại số đã hiểu ("900 tr" → 900.000.000) cho người gõ đối chiếu. take: nhận chữ theo ý người gõ. */
     function onMoney(el, take) {
         show(el, el.value);
-        el.addEventListener('input', () => { take(typed(el)); validate(); });
+        el.addEventListener('input', (e) => { take(typed(el, e)); validate(); });
         el.addEventListener('change', () => {
             const { value } = readMoney(typed(el));
             if (value !== null) show(el, written(value));

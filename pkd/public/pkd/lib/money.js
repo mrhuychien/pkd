@@ -25,6 +25,7 @@ function digits(text, unit) {
     if (groups) {
         const [, , cents = ''] = groups;
         if (cents.length === 3 || (unit && /^\d+,\d{3}$/.test(s))) return null;
+        if (!unit && / (?!000)\d{3}(?:[.,]\d+)?$/.test(s)) return null;   // "150 200 300": ba ô của bảng tính bằng triệu dán chung vào một chỗ
         return Number(`${(cents ? s.slice(0, -cents.length - 1) : s).replace(/\D/g, '')}.${cents || 0}`);
     }
     // Một dấu lẻ: "1,5 tỷ", "150000000.00". Không có đơn vị mà sau dấu đúng ba chữ số thì có thể là hàng nghìn viết sót dấu: "150000.000".
@@ -88,14 +89,14 @@ export function readPasted(text, rows) {
     const find = (s) => exact.get(squash(s)) || loose.get(loosen(squash(s))) || [];   // chữ vừa là mã của khách này vừa là tên của khách kia thì ra cả hai
 
     /** Các ô của một dòng → { who: các khách khớp, amount: chữ của số tiền, … } | { why }.
-     *  Nhiều ô thì thêm at: cột có tên hay mã, other: chữ ở các ô còn lại. Một ô thì thêm blank: tên và số chỉ cách nhau dấu cách, pair: dòng có hai số tiền. */
+     *  Nhiều ô thì thêm at: cột có tên hay mã. Một ô thì thêm blank: tên và số chỉ cách nhau dấu cách, pair: dòng có hai số tiền. */
     function split(cells) {
         if (cells.length > 1) {   // nhiều cột: ô cuối là số tiền; mã, tên nằm ở ô nào phía trước cũng được
             const amount = cells[cells.length - 1], front = cells.slice(0, -1), hit = front.map(find), found = hit.filter((x) => x.length);
             const who = found.length ? found.reduce((x, y) => x.filter((c) => y.includes(c))) : find(front.join(' '));
             if (!who.length) return { why: found.length ? 'dòng này có tên của hai khách khác nhau' : NOBODY };
             const coded = found.length > 1 ? who.filter((c) => front.some((s) => squash(s) === squash(c))) : [];   // hai khách cùng tên "X", một khách có mã cũng là "X": dòng đủ mã và tên thì theo mã
-            return { who: coded.length ? coded : who, amount, at: hit.lastIndexOf(found[found.length - 1]), other: front.filter((x, i) => x && !hit[i].length && !numeric(x)).map(squash).join(' ') };
+            return { who: coded.length ? coded : who, amount, at: hit.lastIndexOf(found[found.length - 1]) };
         }
         // Một cột: tên có thể có dấu phẩy, dấu cách, chữ số; số tiền cũng vậy → thử từng chỗ ngắt, chỉ nhận khi đúng một chỗ hợp lệ.
         const [s, end = ''] = cells[0].split(/\s*([;,])$/), cuts = [];   // "khách X: 150 tr;" bỏ dấu cuối câu
@@ -138,20 +139,22 @@ export function readPasted(text, rows) {
         if (l.pair || more.some(({ value, why }) => (l.who ? why !== NO_MONEY : value >= 1000))) two[n] = two[n] || l.line;   // dấu "-" có thể là ô tỉnh bỏ trống
     });
     lines.forEach((l) => { l.see = l.blank === false ? 0 : two[l.cells.length]; });   // "khách X: 150 tr" thì rõ, dù dòng khác có hai số
-    // Một khách nằm ở nhiều dòng khác nhau (mỗi nhóm hàng một dòng; ô tên gộp lại thì các dòng dưới trống tên): số của một dòng chưa phải mục tiêu của khách đó.
+    // Một khách nằm ở nhiều dòng (mỗi nhóm hàng một dòng; ô tên gộp lại thì các dòng dưới trống tên): số của một dòng chưa phải mục tiêu của khách đó.
+    // Các dòng cùng số cũng vậy: chép riêng cột tên và cột mục tiêu của bảng chia nhóm thì không còn thấy nhóm nào.
     const first = new Map();   // mã khách → dòng đầu tiên của khách đó
     let own = null;            // dòng gần nhất có tên
     lines.filter((l) => !l.two && !l.see).forEach((l) => {
         const n = l.cells.length, below = !l.who && own && n === own.cells.length && own.at >= 0 && !l.cells[own.at]
-            && l.cells.slice(own.at + 1, -1).some(Boolean) && readMoney(l.cells[n - 1]).value >= 1000 && !/^(?:tổng|cộng|total)/.test(squash(l.raw));
+            && l.cells.slice(own.at + 1, -1).some(Boolean) && !/^(?:tổng|cộng|total)/.test(squash(l.raw));
+        const last = l.cells[n - 1], { value, why } = readMoney(last);
+        if (below && (value === 0 || why === NO_MONEY || !numeric(last))) return;   // nhóm hàng chưa có số: "-", "chờ duyệt"; chữ ký dưới bảng cũng vậy
         if (!below) own = l.who?.length === 1 ? l : null;
         if (!own) return;
-        const old = first.get(own.who[0]), a = readMoney(old?.amount).value, b = readMoney(l.amount).value;
-        if (!old) first.set(own.who[0], l);
-        else if (below || a !== b || (l.other && old.other && l.other !== old.other)) {
-            l.rows = `khách này nằm ở nhiều dòng (${old.line}, ${l.line}): chỉ để một dòng có tổng mục tiêu`;
-            old.rows = old.rows || l.rows;
-        }
+        const top = first.get(own.who[0]) || l;
+        first.set(own.who[0], top);
+        if (top === l) return;
+        l.rows = `khách này nằm ở nhiều dòng (${top.line}, ${l.line}): chỉ để một dòng có tổng mục tiêu`;
+        top.rows = top.rows || l.rows;
     });
     const head = lines.find((l) => l.why === NOBODY && SCALE.test(squash(l.raw)));   // dòng tiêu đề ghi đơn vị
     lines.forEach((l) => {
@@ -161,13 +164,12 @@ export function readPasted(text, rows) {
         if (!l.amount) return miss(l.two ? BLANK : NO_MONEY);
         if (l.two) return miss(numeric(l.amount) ? TWO : `cột cuối không phải số tiền: ${JUST}`);
         if (l.see) return miss(`có hai cột số (xem dòng ${l.see}): ${JUST}`);
-        const { rows } = first.get(l.who[0]);   // hai dòng khác số là đủ để hỏi lại mọi dòng của khách đó: 60 tr, 40 tr, 60 tr thì dòng thứ ba cũng chưa phải mục tiêu
-        if (rows) return miss(l.rows || rows);
+        if (l.rows) return miss(l.rows);
         if (head && /^[\d., ]+$/.test(squash(l.amount))) return miss(`dòng ${head.line} ghi số tính bằng ${SCALE.exec(squash(head.raw)).slice(1).find(Boolean)}: đổi ra đủ số đồng rồi bỏ dòng đó, hoặc thêm "k", "tr", "tỷ" vào từng số`);
         const { value, why } = readMoney(l.amount), [customer] = l.who;
         if (value === null) return miss(why);
         if (!value) return miss('số 0: muốn bỏ mục tiêu thì sửa ngay trong bảng');
-        if (!hits.has(customer)) hits.set(customer, { amount: value, line: l.line });
+        hits.set(customer, { amount: value, line: l.line });
     });
     return { hits, bad };
 }

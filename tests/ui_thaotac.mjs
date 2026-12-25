@@ -25,6 +25,13 @@ async function go(p, sel, v) {
     await p.keyboard.type(v);
     await p.keyboard.press('Tab');
 }
+/** Dán đè cả ô rồi rời ô. ho: bàn phím điện thoại dán hộ, trình duyệt không báo là dán. */
+async function danDe(p, sel, v, ho) {
+    if (!ho) await p.evaluate((x) => { const t = document.body.appendChild(document.createElement('textarea')); t.value = x; t.select(); document.execCommand('copy'); t.remove(); }, v);
+    await p.locator(sel).press('Control+a');
+    await (ho ? p.keyboard.insertText(v) : p.keyboard.press('Control+v'));
+    await p.keyboard.press('Tab');
+}
 
 const NHOM = {
     /** lib/money.js: mỗi cách viết một số, hoặc một lý do. */
@@ -36,12 +43,12 @@ const NHOM = {
         }, [ham, a]);
         const DUNG = { 15e7: ['150.000.000', '150,000,000', '150 000 000', '150\u00a0000\u00a0000', '150000000', ' 150.000.000 đ', '150.000.000 VNĐ', '₫150.000.000', '150.000.000 đồng', '150.000.000,00', '150,000,000.00',
             '150000000.00', '150 tr', '150tr', '150 triệu', '150 TRIỆU', '150000k', '0,15 tỷ', '0.15 tỷ', '0,150 tỷ', '0.150 tỷ', '0150.000.000', '0150000000',
-            '150 trieu', '150.000 nghìn', '150.000 ngàn', '150.000.000 vnd', '150.000.000 dong', '150.000.000₫'], 15e8: ['1,5 tỷ', '1,5 tỷ'.normalize('NFD'), '1,5 tỉ', '1,5 ty', '1,5 ti', '1.5 tỷ', '1.500.000.000', '1.500 tr'], 1500: ['1.500', '1,500', '1500'], 0: ['', '  ', '0', '0 đ'], 999999999999: ['999.999.999.999'] };
+            '150 trieu', '150.000 nghìn', '150.000 ngàn', '150.000.000 vnd', '150.000.000 dong', '150.000.000₫'], 15e8: ['1,5 tỷ', '1,5 tỷ'.normalize('NFD'), '1,5 tỉ', '1,5 ty', '1,5 ti', '1.5 tỷ', '1.500.000.000', '1.500 tr', '1 500 tr'], 1500: ['1.500', '1,500', '1500'], 0: ['', '  ', '0', '0 đ'], 999999999999: ['999.999.999.999'] };
         const sai = [], DIEN_THOAI = 'giống số điện thoại, không phải số tiền', NHIEU = (a, b) => `khách này nằm ở nhiều dòng (${a}, ${b}): chỉ để một dòng có tổng mục tiêu`, CHI_CO = (dai, ten) => `không có khách nào tên “${dai}” trong bảng, chỉ có “${ten}”`;
         for (const [n, viet] of Object.entries(DUNG)) for (const v of viet) { const r = await doc('readMoney', v); if (r.value !== Number(n) || r.why) sai.push([v, r]); }
         T.same('đọc số tiền: mọi cách viết quen dùng', sai, []);
         const HONG = { 'số âm': ['-5000000', '(150.000)', '−5 tr'], [KHONG_DOC]: ['abc', 'tr', '150.000.000đ/tháng', '1 tỷ 5', '12a', '(Hà Nội) 150 tr'], 'không có số tiền': [' -   ', '- ₫', '(chưa chốt)'],
-            [KHONG_RO]: ['1.50.000', '150..000', '150000.000', '1,250 tỷ', '150.000,000', '150,000.000', '150 000.000', '0.150.000', '1.500,500 tr', '98000000,150000000', '150.000.000,1200'],
+            [KHONG_RO]: ['1.50.000', '150..000', '150000.000', '1,250 tỷ', '150.000,000', '150,000.000', '150 000.000', '0.150.000', '1.500,500 tr', '98000000,150000000', '150.000.000,1200', '150 200 300', '150\t200\t300', '150 200', '150 200 300,5'],
             [QUA_NHO]: ['150', '1', '999', '150.5', '1,5', '999,9'], 'số quá lớn': ['1.000.000.000.000', '1000 tỷ'], [DIEN_THOAI]: ['0912345678', '0912.345.678', '024 3825 1234'] };
         for (const [why, viet] of Object.entries(HONG)) for (const v of viet) { const r = await doc('readMoney', v); if (r.value !== null || r.why !== why) sai.push([v, r]); }
         T.same('đọc số tiền: không chắc thì nói lý do, không đoán', sai, []);
@@ -49,9 +56,9 @@ const NHOM = {
             .map(([customer, customer_name]) => ({ customer, customer_name }));
         const TAB = '\t', dan = (s) => doc('readPasted', s, KH);
         T.same('dán: tab, phẩy, dấu cách; tên có phẩy, có số; mã kèm tên; ô có dấu nháy', await dan([`đại lý thử một${TAB}150.000.000`, 'Cty A, chi nhánh B, 90,000,000', `KH-3${TAB}Trùng Tên${TAB}7 tr`, '',
-            'Đại lý Số 5 150 000 000', `"Siêu thị 123"${TAB}1,5 tỷ`, `KH-1${TAB}150 tr`].join('\r\n')),
-        { hits: [['KH-1', 15e7], ['KH-2', 9e7], ['KH-3', 7e6], ['KH-7', 15e7], ['KH-6', 15e8]], bad: [] });
-        T.same('dán: dòng không chắc thì nêu số dòng và lý do', await dan(['Khách hàng\tMục tiêu', 'KH-1\t150.00.000', 'Khách Lạ\t5 tr', 'Trùng Tên\t5 tr', 'KH-2', 'KH-2\t0', 'KH-7\t5 tr', 'KH-7\t6 tr', 'Siêu thị 123 456 789'].join('\n')),
+            'Đại lý Số 5 150 000 000', `"Siêu thị 123"${TAB}1,5 tỷ`, `KH-5${TAB}150 tr`].join('\r\n')),
+        { hits: [['KH-1', 15e7], ['KH-2', 9e7], ['KH-3', 7e6], ['KH-7', 15e7], ['KH-6', 15e8], ['KH-5', 15e7]], bad: [] });
+        T.same('dán: dòng không chắc thì nêu số dòng và lý do', await dan(['Khách hàng\tMục tiêu', 'KH-1\t150.00.000', 'Khách Lạ\t5 tr', 'Trùng Tên\t5 tr', 'KH-2', 'KH-2\t0', 'KH-7\t5 tr', 'KH-7\t6 tr', 'Siêu thị 123 456 000'].join('\n')),
             { hits: [], bad: [[1, 'không có khách nào tên hay mã này trong bảng'], [2, KHONG_RO], [3, 'không có khách nào tên hay mã này trong bảng'],
                 [4, 'có 2 khách cùng tên này (KH-3, KH-4): dùng mã khách hoặc nhập thẳng trong bảng'], [5, 'không có số tiền'], [6, 'số 0: muốn bỏ mục tiêu thì sửa ngay trong bảng'], [7, NHIEU(7, 8)], [8, NHIEU(7, 8)],
                 [9, 'không rõ chỗ ngắt giữa tên và số tiền: ngăn hai phần bằng dấu hai chấm']] });
@@ -99,11 +106,15 @@ const NHOM = {
         for (const o of ['Mục tiêu (đồng)', 'Đại lý Thử Triệu\t150 triệu đồng', 'Đại lý Lạ (Triệu Thử)\t90 tr', 'Khách Lạ\t150.000đ', 'Khách Lạ\t1.000.000đ', 'Khách Lạ\t2 tỷ đồng', 'ĐVT: kg']) if ((await dan(`${o}\nKH-1\t5.000.000`)).hits.length !== 1) sai.push(o);
         T.same('… chữ "triệu", "000đ" của tên và của số tiền thì không phải đơn vị của cột', sai.splice(0), []);
         T.same('dán: mỗi nhóm hàng một dòng, ô tên gộp lại thì không lấy số của một dòng; dòng tổng không ghi chữ không tính vào khách cuối', await cot(['KH-1', 'Bánh', '100.000.000'], ['', 'Bột', '50.000.000'], ['KH-2', 'Bánh', '40.000.000'], ['', '', '190.000.000'],
-            ['KH-5', 'Bánh', '5 tr'], ['KH-5', 'Bột', '5 tr'], ['1', 'KH-7', 'Hà Nội', '6 tr'], ['8', 'Đại lý Số 5', 'Hà Nội', '6.000.000']), { hits: [['KH-2', 4e7], ['KH-7', 6e6]], bad: [[1, NHIEU(1, 2)], [2, NHIEU(1, 2)], [4, LA], [5, NHIEU(5, 6)], [6, NHIEU(5, 6)]] });
-        T.same('… hai dòng của một khách không khớp nhau thì không điền, kể cả khi một dòng là số 0, trống hay chưa đọc được', await cot(['KH-1', '5 tr'], ['KH-1', '0'], ['KH-2', '#N/A'], ['KH-2', '6 tr'], ['KH-5', '7 tr'], ['KH-5', '']),
-            { hits: [], bad: [[1, NHIEU(1, 2)], [2, NHIEU(1, 2)], [3, NHIEU(3, 4)], [4, NHIEU(3, 4)], [5, NHIEU(5, 6)], [6, 'không có số tiền']] });
+            ['KH-5', 'Bánh', '5 tr'], ['KH-5', 'Bột', '5 tr']), { hits: [['KH-2', 4e7]], bad: [[1, NHIEU(1, 2)], [2, NHIEU(1, 2)], [4, LA], [5, NHIEU(5, 6)], [6, NHIEU(5, 6)]] });
+        T.same('… nhóm ở giữa chưa có số thì nhóm sau vẫn là của khách đó, kể cả khi số của nhóm sau chưa đọc được', await cot(['KH-1', 'Bánh', '60 tr'], ['', 'Kẹo', '-'], ['', 'Bột', 'chờ duyệt'], ['', 'Mứt', '40 tr'], ['KH-2', 'Bánh', ''], ['', 'Kẹo', '7 tr'], ['KH-5', 'Bánh', '9 tr'], ['', 'Kẹo', '1 tỷ 200 triệu']),
+            { hits: [], bad: [[1, NHIEU(1, 4)], [2, LA], [3, LA], [4, NHIEU(1, 4)], [5, THIEU], [6, NHIEU(5, 6)], [7, NHIEU(7, 8)], [8, NHIEU(7, 8)]] });
+        T.same('… chỉ một dòng có tiền thì điền; dòng ký tên dưới bảng không tính vào khách cuối', await cot(['KH-1', 'Bánh', '60 tr'], ['', 'Kẹo', '-'], ['', 'Mứt', '0'], ['', 'Bột', ''], ['KH-7', 'Hà Nội', '8 tr'], ['', 'Người lập', 'Giám đốc']),
+            { hits: [['KH-1', 6e7], ['KH-7', 8e6]], bad: [[2, LA], [3, LA], [4, LA], [6, LA]] });
+        T.same('… một khách nằm ở hai dòng thì không điền, kể cả khi hai dòng cùng số, hay một dòng là số 0, trống, chưa đọc được', await cot(['KH-1', '5 tr'], ['KH-1', '0'], ['KH-2', '#N/A'], ['KH-2', '6 tr'], ['KH-5', '7 tr'], ['KH-5', ''], ['KH-7', '6 tr'], ['Đại lý Số 5', '6.000.000']),
+            { hits: [], bad: [[1, NHIEU(1, 2)], [2, NHIEU(1, 2)], [3, NHIEU(3, 4)], [4, NHIEU(3, 4)], [5, NHIEU(5, 6)], [6, THIEU], [7, NHIEU(7, 8)], [8, NHIEU(7, 8)]] });
         T.same('… ba dòng mà hai dòng cùng số thì dòng nào cũng hỏi lại', await cot(['KH-1', '60 tr'], ['KH-1', '40 tr'], ['KH-1', '60 tr'], ['KH-2', '5 tr'], ['KH-2', '5 tr'], ['KH-2', '9 tr']),
-            { hits: [], bad: [[1, NHIEU(1, 2)], [2, NHIEU(1, 2)], [3, NHIEU(1, 2)], [4, NHIEU(4, 6)], [5, NHIEU(4, 6)], [6, NHIEU(4, 6)]] });
+            { hits: [], bad: [[1, NHIEU(1, 2)], [2, NHIEU(1, 2)], [3, NHIEU(1, 3)], [4, NHIEU(4, 5)], [5, NHIEU(4, 5)], [6, NHIEU(4, 6)]] });
         const DOI = [['Trùng Tên', 'Trùng Tên'], ['Trùng Tên - 1', 'Trùng Tên'], ['KH-9', 'Đại lý "Thử" - Kho 1']].map(([customer, customer_name]) => ({ customer, customer_name }));
         T.same('dán: hai khách cùng tên mà mã của một khách chính là tên đó thì hỏi lại, đủ mã và tên thì điền; nháy cong, gạch dài của Word vẫn nhận ra', await doc('readPasted', 'Trùng Tên\t5 tr\nTrùng Tên\tTrùng Tên\t6 tr\nTrùng Tên - 1\tTrùng Tên\t7 tr\nĐại lý “Thử” – Kho 1\t8 tr', DOI),
             { hits: [['Trùng Tên', 6e6], ['Trùng Tên - 1', 7e6], ['KH-9', 8e6]], bad: [[1, 'có 2 khách cùng tên này (Trùng Tên, Trùng Tên - 1): dùng mã khách hoặc nhập thẳng trong bảng']] });
@@ -222,9 +233,22 @@ const NHOM = {
         T.same('… tự gõ thiếu một số 0 thì vẫn hỏi lại', [await triCua(r, oTien(C)), await cau(C)], ['200.000.00', KHONG_RO]);
         await go(r, oTien(C), '150 tr'); await cuoi(C, '.5000');
         T.same('… tự gõ thêm dấu chấm vào số màn đã viết: đọc đúng như đã gõ, hỏi lại', [await triCua(r, oTien(C)), await cau(C)], ['150.000.000.5000', KHONG_RO]);
-        await go(r, oTien(C), '150 tr');
-        await r.locator(oTien(C)).press('Control+a'); await r.keyboard.insertText('150.5'); await r.keyboard.press('Tab');
-        T.same('dán "150.5" đè lên 150.000.000: hỏi lại, không thành 1.505đ', [await triCua(r, oTien(C)), await cau(C)], ['150.5', QUA_NHO]);
+        await go(r, oTien(C), '100 tr'); await r.locator(oTien(C)).press('End');
+        const boGo = await r.context().newCDPSession(r);
+        for (const text of ['.', '.5', '.50']) await boGo.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+        await r.keyboard.press('Tab');
+        T.same('… gõ qua bộ gõ (bàn phím Android, Telex: trình duyệt báo là đang ghép chữ) cũng vậy', [await triCua(r, oTien(C)), await cau(C)], ['100.000.000.50', KHONG_RO]);
+        await go(r, oTien(C), '150 tr'); await r.locator(oTien(C)).press('End'); await r.keyboard.insertText('000'); await r.keyboard.press('Tab');
+        const phim000 = await triCua(r, oTien(C));
+        await go(r, oTien(C), '5 tr'); await r.locator(oTien(C)).press('End'); await r.keyboard.press('Backspace'); await r.keyboard.press('Tab');
+        T.same('… phím "000" là gõ, không phải dán; xoá còn dưới 1 triệu thì hỏi lại', [phim000, await triCua(r, oTien(C)), await cau(C)], ['150.000.000.000', '5.000.00', KHONG_RO]);
+        const saiDan = [];
+        for (const [so, chuDan, ho, ra, vi] of [['150 tr', '150.5', 1, '150.5', QUA_NHO], ['1,5 tỷ', '1.833333', 0, '1.833333', QUA_NHO], ['1,5 tỷ', '1.833333', 1, '1.833333', QUA_NHO], ['1,5 tỷ', '1.500000', 0, '1.500000', QUA_NHO], ['1,5 tỷ', '1.500000', 1, '1.500000', QUA_NHO], ['150 tr', '172096194.000', 0, '172096194.000', KHONG_RO], ['150 tr', '120.000.000', 0, '120.000.000', '']]) {
+            await go(r, oTien(C), so); await danDe(r, oTien(C), chuDan, ho);
+            const duoc = [await triCua(r, oTien(C)), await cau(C)];
+            if (J(duoc) !== J([ra, vi])) saiDan.push([so, chuDan, ho, ...duoc]);
+        }
+        T.same('dán đè cả ô mà trùng vài chữ số với số cũ: đọc như đã dán, không ghép vào số cũ', saiDan, []);
         await r.context().close();
     },
 
@@ -399,6 +423,8 @@ const NHOM = {
         const giua = await bao();
         await p.keyboard.press('Backspace'); await p.keyboard.press('Tab');
         T.same('… xoá, thêm chữ số trong số màn đã viết: đọc đúng, không chê dấu chấm của màn', [giua, await triCua(p, '.kd-tg-amt'), await bao()], ['Tổng chi tiết 9.000.000.000 ≠ chỉ tiêu tháng 900.000.000', '900.000.000', '']);
+        await danDe(p, '.kd-tg-amt', '900.000000');
+        T.same('… dán số có phần lẻ đè lên, trùng chữ số với số cũ: đọc như đã dán', [await triCua(p, '.kd-tg-amt'), await bao()], ['900.000000', `Dòng 1: ${QUA_NHO}`]);
         await go(p, '.kd-tg-amt', '900.00.000');
         T.same('số không rõ ở nhóm hàng: nói lý do, chưa cho lưu', [await bao(), await khoa()], [`Dòng 1: ${KHONG_RO}`, true]);
         await p.click('#kd-tg-additem');
