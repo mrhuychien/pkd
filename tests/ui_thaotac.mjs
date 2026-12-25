@@ -436,6 +436,11 @@ const NHOM = {
         const haiCho = [await giua(`.kd-tg2-use[data-c="${ma(1)}"]`), await giua(`.kd-tg2-use[data-c="${ma(3)}"]`)];
         await p.mouse.click(...haiCho[0]); await p.mouse.move(...haiCho[1]); await nhanNha(2);   // điện thoại có thể đếm cả hai lần chạm ở hai nút gần nhau
         T.same('… bấm "dùng" của hai dòng liền tay: điền cả hai', [await triCua(p, oTien(ma(1))), await triCua(p, oTien(ma(3)))], ['6.000.000', '6.000.000']);
+        const oMep = await p.locator(oTien(ma(3))).boundingBox(), nutKe = await p.locator(nutLuu(ma(3))).boundingBox();
+        gui.length = 0;
+        await p.mouse.click(oMep.x + oMep.width - 4, oMep.y + oMep.height / 2); await cho(120);
+        await p.mouse.move(nutKe.x + 5, nutKe.y + nutKe.height / 2); await nhanNha(2); await cho(100); await T.yen(p);
+        T.same('… bấm trượt vào mép ô rồi bấm lại ngay nút "Lưu" kế bên: vẫn lưu', gui, [[[ma(3), 6e6]]]);
         await cho(600);
         await p.locator(oTien(ma(0))).fill('750.000');
         const choBam = await giua(oTien(ma(4)));
@@ -493,6 +498,9 @@ const NHOM = {
         khac[ma(3)] = 0;
         await T.chonO(p, '#kd-tg2-period', '1');
         T.same(`${rong}px, bỏ mục tiêu một khách: ô tổng thấp đi thì giữ chỗ, bảng không nhích; tải lại thì trả chỗ`, [...sau3, await choThua()], [true, true, 0]);
+        await go(p, oTien(ma(1)), '11 tr'); await T.bam(p, nutLuu(ma(1)));
+        hu = true; await T.chonO(p, '#kd-tg2-period', '3'); hu = false;
+        T.same('đổi kỳ mà tải hỏng: không còn ô tổng của kỳ trước, không chừa chỗ trống', await p.$eval('#kd-tg2-totals', (e) => [e.innerText, e.offsetHeight]), ['', 0]);
         await p.context().close();
     },
 
