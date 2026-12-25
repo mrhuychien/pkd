@@ -1,6 +1,7 @@
 // Thao tác trên cổng /kd: gõ và dán số tiền, hộp nhập chỉ tiêu, máy chủ báo lỗi, nút sang trang. Trang + view thật, API thật trên MariaDB.
 //
-//	node tests/ui_thaotac.mjs [nhóm …]     nhóm = tien muctieu luucho chitieu loi cauloi luuhong bieudo bang giuchon duongdan; không ghi = tất cả
+//	node tests/ui_thaotac.mjs [nhóm …]     nhóm = tien muctieu luucho chitieu loi cauloi luuhong bieudo bang giuchon dangtai taikhoan thanhduoi duongdan;
+//	                                       không ghi = tất cả
 //
 // DB = BC_TEST_DB (mặc định pkd_test_ui_thaotac) + "_<cổng>", bị XOÁ và dựng lại; cổng = UI_PORTS, mặc định 8224.
 import { chay, cho, coSieuThi, haiSieuThi, J, chu, hong, man, oSo, tien } from './ui_lib.mjs';
@@ -280,6 +281,15 @@ const NHOM = {
         T.same('gửi kèm dấu giờ của ô lúc mở; máy chủ bản cũ không cho biết thì không gửi', [gui.map((x) => ('modified' in x ? x.modified : 'không gửi')), gui[0].items.map((x) => x.chi_tieu)], [['2026-12-24 08:00:00.000001', '2026-12-24 08:00:00.000001', 'không gửi'], [333333333, 566666667]]);
         T.same('nút làm mới ở đầu trang nói đang tải, chưa nói đã xong', await (async () => { await q.click('#kd-btn-refresh'); return toast(q); })(), 'Đang tải lại dữ liệu…');
         await q.context().close();
+
+        // Tổng quan giữ số 2 phút trong trang: vừa lưu chỉ tiêu thì phải đọc lại
+        const goi = [], x = await w.mo('#/', { chan: async (ten) => { goi.push(ten); return ten === 'save_target' ? { ok: 1 } : undefined; } });
+        const sang = async (r) => { goi.length = 0; await x.evaluate((h) => { location.hash = h; }, r); await cho(100); await T.yen(x); return goi.filter((t) => t === 'get_overview').length; };
+        await sang('#/chitieu');
+        const chuaLuu = await sang('#/');
+        await sang('#/chitieu'); await T.bam(x, o(9, 'npp')); await go(x, '#kd-tg-total', '77 tr'); await T.bam(x, '#kd-tg-save');
+        T.same('lưu chỉ tiêu xong về Tổng quan là số mới; không lưu gì thì không đọc lại', [chuaLuu, await sang('#/')], [0, 1]);
+        await x.context().close();
     },
 
     /** Mỗi lời gọi của mỗi màn hỏng riêng lẻ, rồi cả màn hỏng: phải báo lỗi ở đúng chỗ, bấm Thử lại (Làm mới) thì màn đủ như mở lúc bình thường. */
@@ -463,6 +473,21 @@ const NHOM = {
         await q.evaluate(() => { location.hash = '#/ql-sp?k=npp'; }); await cho(100); await T.yen(q);
         T.same('Tăng mạnh: quay lại màn thì nút đang tô khớp với bảng', [gia[0], pt[0], await xem()], [['Giá trị'], ['%'], pt]);
         await q.context().close();
+
+        // Bảng chuỗi MT dài hơn một trang: bấm tên chuỗi ở trang sau
+        const m = await w.mo('#/mt', { chan: async (ten, a, that) => {
+            const d = await coSieuThi(ten, a, that);
+            if (d && !a.chain) d.chains = Array.from({ length: 24 }, (_, i) => ({ ...d.chains[i % d.chains.length], customer: `CH-${i}`, customer_name: `Siêu thị thử ${i}` }));
+            return d;
+        } }), mo = [];
+        for (const trang2 of [false, true, true]) {
+            if (trang2) await m.click('#kd-mt-chains [data-pt-next]');
+            const o = m.locator('.kd-mt-chain').nth(3), ten = await o.innerText();
+            await o.click(); await cho(50); await T.yen(m);
+            mo.push([ten, await m.evaluate(() => location.hash), (await chu(m, '#kd-mt-outlets h3'))?.replace('🏬 Siêu thị của: ', ''), (await chu(m, '#kd-mt-outlets tbody'))?.split(' 5')[0]]);
+        }
+        T.same('chuỗi MT: bấm tên chuỗi ở trang 1, 2, 3 đều ra siêu thị của đúng chuỗi đó, vẫn ở màn MT', [mo, m.loi], [[3, 13, 23].map((i) => [`Siêu thị thử ${i}`, '#/mt', `Siêu thị thử ${i}`, `Điểm giao của CH-${i}`]), []]);
+        await m.context().close();
     },
 
     /** Đổi kỳ thì ô chọn khác trên màn giữ nguyên. */
@@ -472,6 +497,78 @@ const NHOM = {
         for (const n of ['3', '6']) { await T.chonO(p, '#kd-sp-period', n); sau.push([await triCua(p, O), await chu(p, '#kd-sp-ws-list')]); }
         const dung = []; for (const n of [3, 6]) dung.push((await w.api('pkd.api.manager.white_space', { channel: 'npp', item_group: co[1], months: n })).length);
         T.same('Phân tích sản phẩm: đổi kỳ vẫn xem nhóm hàng đang chọn, danh sách của đúng nhóm đó', [co.length > 1, sau.map(([v]) => v), sau.map(([, c], i) => (dung[i] ? !c.includes('đều đã có') : c.includes(`đều đã có "${co[1]}"`)))], [true, [co[1], co[1]], [true, true]]);
+        await p.context().close();
+    },
+
+    /** Sang kênh khác, phản hồi của kênh mới chưa về mà đã gõ tìm, chọn lọc, bấm nút: không được hiện bảng của kênh trước. */
+    async dangtai() {
+        const VIEC = [['ql-ov', 'overview', '#kd-ql-table', async (p) => { await p.fill('#kd-ql-search', 'npp'); await p.selectOption('#kd-ql-f-rank', 'C'); await p.selectOption('#kd-ql-f-rank', ''); }],
+            ['ql-sp', 'products', '#kd-sp-skutable', async (p) => { await p.fill('#kd-sp-skusearch', 'b'); await p.click('.kd-sp-upmode[data-mode="pct"]'); await p.click('.kd-sp-upmode[data-mode="abs"]'); }]];
+        for (const [man_, ham, cham, viec] of VIEC) {
+            let giu = false, tha;
+            const cua = new Promise((ok) => { tha = ok; });
+            const p = await w.mo(`#/${man_}?k=npp`, { chan: async (ten) => { if (ten === ham && giu) await cua; return undefined; } }), truoc = await p.locator(`${cham} tbody tr`).count();
+            giu = true;
+            await p.evaluate((r) => { location.hash = r; }, `#/${man_}?k=mt`);
+            await p.waitForFunction(() => /MT/.test(document.querySelector('.kd-view-banner').innerText));
+            await viec(p); await cho(100);
+            const giua = await p.evaluate(() => [document.querySelectorAll('#kd-view tbody tr').length, /NPP Thử Nghiệm|Không có/.test(document.getElementById('kd-view').innerText)]);
+            tha(); await cho(50); await T.yen(p);
+            const o = man_ === 'ql-ov' ? '#kd-ql-search' : '#kd-sp-skusearch', chu1 = await triCua(p, o), tim = await chu(p, cham), q = await w.mo(`#/${man_}?k=mt`);
+            await q.fill(o, chu1); await cho(50);
+            T.same(`${man_}: kênh MT chưa tải xong thì chưa có bảng nào, tải xong thì lọc theo chữ đã gõ`, [truoc > 0, giua, tim === await chu(q, cham) && tim.length > 10, p.loi], [true, [0, false], true, []]);
+            await p.context().close(); await q.context().close();
+        }
+    },
+
+    /** Quản trị người dùng: mật khẩu và mã QR chỉ có một lần, về lúc người tạo đã sang màn khác thì cũng không được mất. */
+    async taikhoan() {
+        const KQ = { user: '0900000001@pkd.local', full_name: 'Người Thử', mobile: '0900000001', password: 'mk-thu-<b>1', level: 'quan_ly_kenh', level_label: 'Quản lý kênh', quick_url: `${w.goc}/dang-nhap?token=abc`, expires_days: 7 };
+        let tha, tra = KQ;
+        const p = await w.mo('#/quan-tri', {
+            truoc: (x) => x.addInitScript(() => { let c; Object.defineProperty(window, 'PKD_CONTEXT', { get: () => c, set: (v) => { c = { ...v, isAdmin: 1 }; } }); }),
+            chan: async (ten) => {
+                if (ten === 'list_portal_users') return { users: [{ user: 'a@x', full_name: 'Tài khoản cũ', level: 'truong_phong', level_label: 'Trưởng phòng', enabled: 1 }] };
+                if (!['create_portal_user', 'renew_qr'].includes(ten)) return undefined;
+                await new Promise((ok) => { tha = ok; });
+                return ten === 'renew_qr' ? { user: 'a@x', full_name: 'Tài khoản cũ', quick_url: 'https://thu.local/qr-moi' } : tra;
+            },
+        });
+        const sang = async (r) => { await p.evaluate((h) => { location.hash = h; }, r); await cho(100); await T.yen(p); }, loi = () => p.loi.filter((x) => /^(JS|console)/.test(x));
+        const tao = async () => { await p.fill('#kd-adm-name', 'Người Thử'); await p.fill('#kd-adm-mobile', '0900000001'); await p.click('#kd-adm-create'); await cho(100); };
+        const xongRoi = async () => { tha(); await cho(150); await T.yen(p); };
+        const thay = () => p.evaluate(() => ['#kd-adm-pw', '#kd-adm-url'].map((s) => document.querySelector(s)?.innerText ?? null));
+        await tao(); await xongRoi();
+        T.same('tạo tài khoản, ở nguyên màn: hiện mật khẩu và đường dẫn, ô nhập trống lại', [await thay(), await triCua(p, '#kd-adm-name'), await toast(p)], [[KQ.password, KQ.quick_url], '', 'Đã tạo tài khoản cho 0900000001']);
+        await tao(); await sang('#/them'); await xongRoi();
+        const bao = await toast(p);
+        await sang('#/quan-tri');
+        const moLai = await thay();
+        await sang('#/them'); await sang('#/quan-tri');
+        T.same('sang màn khác lúc đang tạo: báo đã tạo, mở lại màn thì còn đủ mật khẩu và đường dẫn, chỉ một lần', [bao, moLai, await thay(), loi()],
+            ['Tạo user thành công: Người Thử. Mở lại màn Quản trị người dùng để lấy mật khẩu và mã QR.', [KQ.password, KQ.quick_url], [null, null], []]);
+        await tao(); await sang('#/them'); await sang('#/quan-tri');
+        await p.fill('#kd-adm-name', 'Người Khác'); await xongRoi();
+        T.same('… mở lại màn trước khi tạo xong: hiện ngay ở đó, tên đang nhập cho người sau còn nguyên', [await thay(), await triCua(p, '#kd-adm-name')], [[KQ.password, KQ.quick_url], 'Người Khác']);
+        await p.click('[data-adm-qr]'); await sang('#/them'); await xongRoi();
+        const baoQr = await toast(p);
+        await sang('#/quan-tri');
+        T.same('mã QR mới cũng vậy', [baoQr, await thay()], ['QR đăng nhập mới: Tài khoản cũ. Mở lại màn Quản trị người dùng để lấy mã QR.', [null, 'https://thu.local/qr-moi']]);
+        tra = hong(417, { _server_messages: J([J({ message: 'Số điện thoại đã có tài khoản: 0900000001' })]) });
+        await tao(); await sang('#/them'); await xongRoi();
+        T.same('tạo hỏng lúc đã sang màn khác: nói rõ tài khoản nào', [await toast(p), loi()], ['Lỗi tạo tài khoản 0900000001: Số điện thoại đã có tài khoản: 0900000001', []]);
+        await p.context().close();
+    },
+
+    /** Thanh dưới trên điện thoại: màn nào cũng sáng đúng một mục; màn mở từ "Thêm" thì sáng "Thêm". */
+    async thanhduoi() {
+        const p = await w.mo('#/them', { dt: true }), MUC = { '/': 'Tổng quan', '/theongay': 'Theo ngày', '/npp': 'NPP', '/mt': 'MT', '/dulich': 'Du lịch' }, thay = [], dung = [];
+        for (const r of MAN.filter((x) => !x.startsWith('/khach/'))) {
+            await p.evaluate((h) => { location.hash = h; }, `#${r}`); await cho(60);
+            thay.push([r, await p.$$eval('#kd-bottom-nav .kd-active', (l) => l.map((e) => e.innerText.trim()))]);
+            dung.push([r, [MUC[r] || 'Thêm']]);
+        }
+        T.same('thanh dưới: mỗi màn sáng đúng một mục', thay, dung);
         await p.context().close();
     },
 

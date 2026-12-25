@@ -1,6 +1,7 @@
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatCurrency, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
+import * as store from '../lib/store.js';
 import { readMoney } from '../lib/money.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
@@ -217,6 +218,7 @@ function openEditor(thang, kenh) {
         busy(true);
         try {
             const { modified } = await api.saveTarget(payload);
+            store.invalidate('overview');   // Tổng quan giữ số 2 phút: về đó phải thấy chỉ tiêu vừa lưu
             if (nam === _nam) _cells[cellKey(thang, kenh)] = { ...cell, ...payload, modified };   // mở lại ô này trước khi lưới tải xong
             if (saveBtn.isConnected) closeModal();   // trong lúc lưu người dùng có thể đã mở hộp của ô khác: không đóng hộp đó
             showToast(`Đã lưu chỉ tiêu ${label} T${thang}/${nam}`, 'success');

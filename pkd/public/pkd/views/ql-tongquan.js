@@ -16,7 +16,7 @@ import { dsoText, gridNote, growthNote, growthSubs } from '../components/ql-grow
 // ─── Tổng quan QUẢN LÝ KÊNH (port từ npp quan-ly.js, channel-aware ?k=) ─────
 const charts = chartRegistry();
 const govCharts = chartRegistry();   // panel giám sát — re-render riêng
-let _rows = [];
+let _rows = null;   // null = kênh này chưa tải xong
 let _old = false;   // có số hệ thống cũ: số lớn hơn, giữ mỗi số trên một dòng
 let _k = 'npp';
 
@@ -25,6 +25,7 @@ const SEGMENT_BADGE = { 'Mới': 'primary', 'Tăng trưởng': 'success', 'Ổn 
 
 export async function render({ container, query }) {
     _k = channelOf(query);
+    _rows = null;
     const noun = CHANNEL_NOUN[_k];
     container.innerHTML = html`
         ${banner({ title: `Quản lý kênh ${CHANNEL_LABEL[_k]}`, subtitle: `Phân tích doanh số & sức khỏe ${noun} toàn kênh` })}
@@ -234,6 +235,7 @@ function renderCharts(Chart, d) {
 }
 
 function applyFilters() {
+    if (!_rows) return;   // danh sách kênh trước không được hiện dưới tên kênh này
     const q = (document.getElementById('kd-ql-search').value || '').toLowerCase().trim();
     const fRank = document.getElementById('kd-ql-f-rank').value;
     const fSeg = document.getElementById('kd-ql-f-seg').value;

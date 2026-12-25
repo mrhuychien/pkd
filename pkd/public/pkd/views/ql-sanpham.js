@@ -12,13 +12,15 @@ import { moverLine, oldItemHint, prevLabel, prevNote } from '../components/ql-gr
 
 // ─── Phân tích SẢN PHẨM theo kênh (port từ npp quan-ly-sanpham, KHÔNG margin) ─
 const charts = chartRegistry();
-let _k = 'npp', _groups = [], _months = 3, _top = [], _movers = {}, _upMode = 'abs';
+let _k = 'npp', _groups = [], _months = 3, _upMode = 'abs';
+let _top = null, _movers = null;   // null = kênh này chưa tải xong
 // Có số hệ thống cũ: _h = history; _mixed = kỳ này hoặc kỳ trước có tháng của hệ thống cũ; _cmp = cặp kỳ đem so | null (chưa so được)
 let _h = null, _mixed = false, _cmp = null;
 const _skuSort = { key: 'revenue', dir: -1 };
 
 export async function render({ container, query }) {
     _k = channelOf(query);
+    _top = _movers = _h = _cmp = null;   // bảng của kênh trước không được hiện dưới tên kênh này
     const noun = CHANNEL_NOUN[_k];
     container.innerHTML = html`
         ${banner({ title: 'Phân tích sản phẩm', subtitle: `Kênh ${CHANNEL_LABEL[_k]}` })}
@@ -82,7 +84,7 @@ export async function render({ container, query }) {
     document.querySelectorAll('.kd-sp-upmode').forEach((b) => b.addEventListener('click', () => {
         _upMode = b.dataset.mode;
         paintUpMode();
-        renderMovers(_movers);
+        if (_movers) renderMovers(_movers);
     }));
     paintUpMode();   // _upMode còn nguyên từ lần xem trước: nút phải khớp với bảng
     await loadData(3);
@@ -111,7 +113,7 @@ async function loadData(months) {
         _mixed = !!_h && (!!_cmp || (d.top || []).some((r) => 'compare' in r));
         renderOldNote();
         renderMovers(d.movers || {});
-        renderCoverage(d.coverage || []);
+        renderCoverage(d.coverage || [], _groups.some((g) => g.buyers > 0));
         renderGroups(_groups);
         _top = d.top || [];
         renderSkuTable();
@@ -183,11 +185,12 @@ function renderMovers(m) {
         back.map((x) => `<span class="kd-badge kd-badge-muted" style="display:inline-block;margin:2px;">${escapeHtml(x.item_name)} · ${formatVNDShort(x.revenue)} · lần trước ${escapeHtml(x.last)}</span>`).join('')}`);
 }
 
-function renderCoverage(cov) {
+/** sold: kỳ này có khách mua hàng trên ERPNext. Không ai mua gì thì bảng trống không có nghĩa là đã phủ hết. */
+function renderCoverage(cov, sold) {
     const root = document.getElementById('kd-sp-coverage');
     if (!root) return;
     const noun = CHANNEL_NOUN[_k];
-    if (!cov.length) { root.innerHTML = `<div class="kd-text-muted">Mọi SKU đã phủ toàn bộ ${noun} 🎉</div>`; return; }
+    if (!cov.length) { root.innerHTML = `<div class="kd-text-muted">${sold ? `Mọi SKU đã phủ toàn bộ ${noun} 🎉` : _h?.partial ? 'Kỳ này kênh chưa có hoá đơn trên ERPNext nên chưa tính được độ phủ.' : 'Kỳ này kênh chưa bán mã nào.'}</div>`; return; }
     root.innerHTML = `<p class="kd-text-sm kd-text-muted">Sắp theo độ phủ thấp nhất — ưu tiên đẩy phân phối${erpOnly(' (', ')')}:</p>` + paged({
         rows: cov,
         pageSize: 10,
@@ -241,7 +244,7 @@ function renderGroups(groups) {
 
 function renderSkuTable() {
     const root = document.getElementById('kd-sp-skutable');
-    if (!root) return;
+    if (!root || !_top) return;
     const q = (document.getElementById('kd-sp-skusearch')?.value || '').toLowerCase().trim();
     const { key, dir } = _skuSort;
     let rows = _top.filter((r) => !q || (r.item_name || '').toLowerCase().includes(q) || (!r.old_only && (r.item_code || '').toLowerCase().includes(q)));

@@ -277,6 +277,14 @@ const NHOM = {
             await T.sach(p, `${h}, kênh chưa có nhóm khách`);
             await p.context().close();
         }
+        // Độ phủ sản phẩm: bảng trống vì chưa bán gì khác với bảng trống vì đã phủ hết
+        const nhom = (buyers) => [{ item_group: 'Hàng Tết', revenue: 1e6, qty: 1, buyers, total_npp: 2, coverage_pct: 50 }], cau = [];
+        for (const [groups, partial] of [[[], false], [nhom(null), true], [nhom(2), false], [nhom(2), true]]) {
+            const p = await w.mo('#/ql-sp?k=npp', sua('products', (d) => { d.coverage = []; d.groups = groups; d.history.partial = partial; }));
+            cau.push(await chu(p, '#kd-sp-coverage'));
+            await p.context().close();
+        }
+        T.same('Phân tích sản phẩm, bảng độ phủ trống: nói đúng vì sao', cau, ['Kỳ này kênh chưa bán mã nào.', 'Kỳ này kênh chưa có hoá đơn trên ERPNext nên chưa tính được độ phủ.', 'Mọi SKU đã phủ toàn bộ NPP 🎉', 'Mọi SKU đã phủ toàn bộ NPP 🎉']);
     },
 
     /** Mọi màn: tiền viết một kiểu, ngày viết một kiểu, không lộ tên cột, chữ lập trình. */

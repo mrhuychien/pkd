@@ -138,6 +138,6 @@ Python thật của `pkd` trên Frappe giả + MariaDB thật (bộ giả của 
   sau, kỳ so sánh, tham số sai; `test_targets.py`: số tiền gửi lên ghi đúng, số không rõ thì từ chối, hai người cùng sửa.
 - `ui_*.mjs`: trang `/kd` thật trong Chromium, chữ trên màn so với phản hồi thật. `ui_layout.mjs`: mọi màn ở sáu bề rộng không tràn, không cắt chữ;
   `ui_late.mjs`: rời màn, đổi kênh / khách / kỳ khi lượt trước chưa tải xong thì màn cuối vẫn đúng; `ui_thaotac.mjs`: gõ và dán số tiền, máy chủ báo lỗi, hộp
-  thoại, sang trang; `ui_figures.mjs`: nợ, luỹ kế, chỉ tiêu tháng chưa tới, màn Tết đầu năm, Khám phá, cách viết số và chữ trên mọi màn.
+  thoại, sang trang, bấm khi kênh mới chưa tải xong, tạo tài khoản; `ui_figures.mjs`: nợ, luỹ kế, chỉ tiêu tháng chưa tới, màn Tết đầu năm, Khám phá, cách viết số và chữ trên mọi màn.
 
 **Repo công khai: không đưa tên khách, tên hàng hay số liệu thật vào đây.**

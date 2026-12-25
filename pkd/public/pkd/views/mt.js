@@ -79,7 +79,7 @@ function renderBody(d) {
 
     document.getElementById('kd-mt-body').innerHTML = html`
         ${hygieneWarn}
-        <div class="kd-card kd-mt-3${yoy ? ' kd-old-tight' : ''}">
+        <div class="kd-card kd-mt-3${yoy ? ' kd-old-tight' : ''}" id="kd-mt-chains">
             <h3 class="kd-font-bold kd-mb-2">Chuỗi siêu thị <span class="kd-text-sm kd-text-muted">(${d.meta?.note || ''})</span></h3>
             ${pagedTable({
                 columns: [
@@ -106,18 +106,17 @@ function renderBody(d) {
             }) : '<div class="kd-text-sm kd-text-muted">Không có chuỗi im lặng.</div>'}</div>${goneCard(d)}${yoy ? sourceNote(d.history) : ''}
     `;
 
-    // Tap tên chuỗi → tải bảng siêu thị (nếu hygiene đạt).
-    document.querySelectorAll('.kd-mt-chain').forEach((a) => {
-        a.addEventListener('click', (e) => {
-            e.preventDefault();
-            if (!hy.addr_ok) { showToast('Địa chỉ giao chưa đủ — không hiển thị chi tiết siêu thị', 'warning'); return; }
-            loadOutlets(a.dataset.customer, a.dataset.name);
-        });
+    // Bấm tên chuỗi → tải bảng siêu thị (nếu địa chỉ giao đủ). Nghe ở khung bảng: sang trang là dòng mới, gắn vào từng tên thì từ trang 2 bấm không ăn.
+    document.getElementById('kd-mt-chains').addEventListener('click', (e) => {
+        const a = e.target.closest('.kd-mt-chain');
+        if (!a) return;
+        if (!hy.addr_ok) { showToast('Địa chỉ giao chưa đủ — không hiển thị chi tiết siêu thị', 'warning'); return; }
+        loadOutlets(a.dataset.customer, a.dataset.name);
     });
 }
 
 function chainCell(r) {
-    return `<a href="#" class="kd-mt-chain" data-customer="${escapeHtml(r.customer)}" data-name="${escapeHtml(r.customer_name)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>
+    return `<a href="javascript:void(0)" class="kd-mt-chain" data-customer="${escapeHtml(r.customer)}" data-name="${escapeHtml(r.customer_name)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>
             <a href="${customerHref(r.customer)}" title="Chi tiết khách" style="margin-left:6px;">👤</a>`;
 }
 

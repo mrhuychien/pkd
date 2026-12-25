@@ -13,6 +13,7 @@ import { showToast } from '../components/toast.js';
 import { pagedTable } from '../components/data-table.js';
 
 let _levels = [{ key: 'truong_phong', label: 'Trưởng phòng' }, { key: 'quan_ly_kenh', label: 'Quản lý kênh' }];
+let _unseen = null;   // {r, title}: mật khẩu, mã QR về khi người tạo đã sang màn khác. Chỉ có một lần nên giữ lại, mở lại màn này thì hiện.
 
 export async function render({ container }) {
     if (!window.PKD_CONTEXT?.isAdmin) {
@@ -58,6 +59,7 @@ export async function render({ container }) {
     // Delegation trên #kd-adm-list (node TẠO MỚI mỗi render) — KHÔNG gắn vào
     // container (#kd-view được router tái sử dụng → listener tích tụ, 1 click bắn N lần).
     document.getElementById('kd-adm-list').addEventListener('click', onListAction);
+    if (_unseen) { const { r, title } = _unseen; _unseen = null; showQrPanel(r, title); }
     await loadList();
 }
 
@@ -100,12 +102,14 @@ async function onCreate() {
     btn.disabled = true; btn.textContent = 'Đang tạo...';
     try {
         const r = await api.admin.createUser(name, mobile, level, email || null, pass || null);
-        showToast(`Đã tạo tài khoản cho ${r.mobile}`, 'success');
-        ['kd-adm-email', 'kd-adm-name', 'kd-adm-mobile', 'kd-adm-pass'].forEach((id) => { document.getElementById(id).value = ''; });
+        if (btn.isConnected) {   // đã rời màn thì ô nhập không còn, hoặc là ô của lần mở sau
+            showToast(`Đã tạo tài khoản cho ${r.mobile}`, 'success');
+            ['kd-adm-email', 'kd-adm-name', 'kd-adm-mobile', 'kd-adm-pass'].forEach((id) => { document.getElementById(id).value = ''; });
+        }
         await showQrPanel(r, 'Tạo user thành công');
         await loadList();
     } catch (err) {
-        showToast('Lỗi: ' + err.message, 'error');
+        showToast(`Lỗi tạo tài khoản ${mobile}: ${err.message}`, 'error');
     } finally {
         btn.disabled = false; btn.textContent = 'Tạo user + QR';
     }
@@ -135,7 +139,11 @@ async function onListAction(e) {
 
 async function showQrPanel(r, title) {
     const root = document.getElementById('kd-adm-result');
-    if (!root) return;
+    if (!root) {
+        _unseen = { r, title };
+        showToast(`${title}: ${r.full_name || r.user}. Mở lại màn Quản trị người dùng để lấy ${r.password ? 'mật khẩu và ' : ''}mã QR.`, 'success', 10000);
+        return;
+    }
     const creds = r.password ? `
         <div class="kd-mt-2" style="background:var(--kd-bg);border:1px dashed var(--kd-border);border-radius:10px;padding:10px 12px;">
             <div class="kd-font-bold kd-text-sm">🔑 Đăng nhập thủ công (trang /login):</div>
