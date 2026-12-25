@@ -1,5 +1,6 @@
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
+import { customerHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
 import { daysText } from '../lib/days.js';
 import { agingNote } from '../components/aging.js';
@@ -18,8 +19,7 @@ const SEG_BADGE = {
 };
 
 function custLink(r) {
-    const route = r.route || `/khach/${r.customer}`;
-    return `<a href="#${escapeHtml(route)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name || r.customer)}</a>`;
+    return `<a href="${customerHref(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name || r.customer)}</a>`;
 }
 
 function agingBar(b) {

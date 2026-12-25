@@ -67,6 +67,11 @@ export function debounce(fn, wait = 300) {
     };
 }
 
+/** Giải mã một phần của đường dẫn. Dấu "%" viết thẳng ("Quà 5% A") không phải ký tự đã mã hoá: chừa ra trước. */
+export function decodePart(s) {
+    try { return decodeURIComponent(s.replace(/%(?![0-9a-f]{2})/gi, '%25')); } catch { return s; }
+}
+
 export function parseQuery(qs) {
     const out = {};
     if (!qs) return out;
@@ -74,7 +79,7 @@ export function parseQuery(qs) {
     for (const pair of s.split('&')) {
         if (!pair) continue;
         const [k, v = ''] = pair.split('=');
-        out[decodeURIComponent(k)] = decodeURIComponent(v.replace(/\+/g, ' '));
+        out[decodePart(k)] = decodePart(v.replace(/\+/g, ' '));
     }
     return out;
 }

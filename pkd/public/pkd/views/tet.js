@@ -6,6 +6,7 @@
 
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
+import { routeHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
@@ -217,7 +218,7 @@ function renderBody(body, d) {
             : mt ? `<div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Chuỗi MT trong cửa sổ Tết — đã đơn ${mt.ordered_count} · chưa ${mt.pending_count}</h3>
             <h4 class="kd-font-bold kd-text-sm kd-mt-2">Chưa có đơn (${mt.pending_count})</h4>
             ${(mt.pending || []).length ? pagedTable({
-                columns: [{ key: 'customer_name', label: 'Chuỗi', render: (r) => `<a href="#${escapeHtml(r.route)}" class="kd-link">${escapeHtml(r.customer_name)}</a>` }],
+                columns: [{ key: 'customer_name', label: 'Chuỗi', render: (r) => `<a href="${routeHref(r.route)}" class="kd-link">${escapeHtml(r.customer_name)}</a>` }],
                 rows: mt.pending,
             }) : '<div class="kd-text-sm kd-text-muted">Mọi chuỗi đã có đơn ✓</div>'}</div>` : ''}
     `;

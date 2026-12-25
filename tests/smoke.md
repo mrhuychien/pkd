@@ -35,9 +35,14 @@ Sau `migrate → build --app pkd → restart → refresh`, đăng nhập user c�
 - [ ] So kỳ cùng số ngày (MTD với tháng trước tới cùng ngày; YoY dịch 12 tháng).
 - [ ] Công nợ lấy từ sổ cái: khớp Accounts Receivable của ERPNext, gồm số dư đầu kỳ, bút toán, tiền trả chưa gắn vào hoá đơn. Tuổi nợ tính từ ngày đến hạn.
 - [ ] Cùng một khách: công nợ ở `#/khach/<id>`, Quản lý kênh › Khách hàng và Công nợ như nhau; tổng nợ kênh ở `#/npp`, Tổng quan kênh, Giám sát như nhau.
-- [ ] Quản lý kênh › Mục tiêu: dán `150.000.000` hoặc gõ `150 tr` → lưu đúng 150 triệu đồng.
+- [ ] DSO của một kênh như nhau ở `#/npp`, Tổng quan kênh (mọi kỳ đang chọn) và Giám sát.
+- [ ] Khách đã ngừng dùng mà còn nợ: có ở Công nợ, Cần xử lý với nhãn "đã ngừng"; bấm vào mở được chi tiết, đổi kỳ vẫn giữ khách đó.
+- [ ] Khám phá theo khách: dòng "Tổng" trên bảng khớp doanh số kỳ; bảng quá dài thì tiêu đề ghi "500 dòng đầu trong …", file CSV đủ mọi dòng.
+- [ ] Quản lý kênh › Mục tiêu: dán `150.000.000` hoặc gõ `150 tr` → lưu đúng 150 triệu đồng; dán dòng có hai cột số → nêu lý do, không điền.
+- [ ] Chỉ tiêu: hai người mở cùng một ô, người lưu sau được báo "vừa được người khác sửa", số của người trước còn nguyên.
 - [ ] Không có cột giá vốn/margin ở bất kỳ số nào (grep `incoming_rate` = 0).
 
 ## Chặn quyền
 - [ ] User KHÔNG có `Sales Dashboard` mở `/kd` → trang 403 (server chặn, không chỉ ẩn nút).
+- [ ] Cấp Quản lý kênh: xem được Mục tiêu, Chỉ tiêu nhưng không lưu được.
 - [ ] Tài khoản tạo từ `/kd` › Quản trị người dùng mở được Chỉ tiêu, Khám phá, Tết (danh sách nhóm hàng không báo lỗi quyền).

@@ -12,6 +12,7 @@
 
 import * as api from '../lib/api.js';
 import { debounce, escapeHtml, formatCurrency, formatNumber } from '../lib/format.js';
+import { customerHref } from '../lib/links.js';
 import { calcGrowth, fmtDate, fmtMoney, fmtPct, growthClass, growthText } from '../lib/figures.js';
 import { banner } from '../components/banner.js';
 import { loadChartLib, chartRegistry, CH_COLORS } from '../components/chart.js';
@@ -620,7 +621,7 @@ function openRow(ov, mt, dim, m, r) {
     const page = dim === 'khach' && !r.old_only && liveId(r);
     openModal({
         title: d.of(r),
-        footer: page ? `<a class="kd-btn-primary kd-ls-go" href="#/khach/${encodeURIComponent(r.customer_id)}">Mở trang khách</a>` : '',
+        footer: page ? `<a class="kd-btn-primary kd-ls-go" href="${customerHref(r.customer_id)}">Mở trang khách</a>` : '',
         body: `${about.length ? `<div class="kd-ls-about">${escapeHtml(about.join(' · '))}</div>` : ''}
             <div id="kd-ls-row-years">${sortTable({
                 rows: rows.slice().reverse(), pageSize: 20, scrollButtons: false,

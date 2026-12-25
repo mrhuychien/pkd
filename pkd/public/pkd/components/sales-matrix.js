@@ -6,6 +6,7 @@
 
 import { html } from '../lib/dom.js';
 import { formatCurrency, formatVNDShort, formatDate, escapeHtml } from '../lib/format.js';
+import { customerHref } from '../lib/links.js';
 import { paged } from './data-table.js';
 import { compareNote, customerName, gapMonths, growthCell, growthLabel, insideOld, monthSpan, oldTagNote, sourceNote } from './old-figures.js';
 
@@ -29,7 +30,7 @@ export function salesMatrixHtml(d, opts = {}) {
     const noun = (d.meta && d.meta.noun) || 'KH';
     // detailHref === null → hàng không phải link (vd siêu thị theo địa chỉ giao).
     const detailHref = opts.detailHref === null ? null
-        : (opts.detailHref || ((c) => `#/khach/${encodeURIComponent(c)}`));
+        : (opts.detailHref || customerHref);
     const months = d.months || [];
     const rows = d.rows || [];
     const t = d.totals || {};

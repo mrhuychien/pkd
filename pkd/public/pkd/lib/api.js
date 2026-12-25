@@ -6,7 +6,11 @@ import * as store from './store.js';
 /** Câu máy chủ nói với người dùng (frappe.throw), đã bỏ thẻ HTML. '' = không nói gì. */
 function said(body) {
     const plain = (m) => new DOMParser().parseFromString(String(JSON.parse(m).message || '').replace(/<(br|\/p|\/li|\/div|\/tr)\b/gi, ' $&'), 'text/html').body.textContent;
-    try { return JSON.parse(body._server_messages).map(plain).join(' ').replace(/\s+/g, ' ').trim().slice(0, 500); } catch (e) { return ''; }
+    try {
+        const text = JSON.parse(body._server_messages).map(plain).join(' ').replace(/\s+/g, ' ').trim();
+        // Trang mới, máy chủ chưa khởi động lại: Frappe báo tên hàm nó chưa có, "Failed to get method for command pkd.api…".
+        return /\bpkd\.api\./.test(text) ? 'Máy chủ chưa cập nhật xong. Thử lại sau ít phút.' : text.slice(0, 500);
+    } catch (e) { return ''; }
 }
 
 /** Lời gọi hỏng → Error có câu người dùng hiểu được. status: mã HTTP, 0 = không tới được máy chủ. */

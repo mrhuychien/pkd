@@ -18,8 +18,10 @@ import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-
 let _k = 'npp';
 let _months = 1;
 let _pace = 0;
-let _rows = [];                 // toàn bộ dòng (mọi trang)
+let _rows = [];                 // toàn bộ dòng (mọi trang); [] = chưa tải xong: chưa điền, dán, lưu được
+let _totals = {};               // doanh số và số năm trước của cả bảng; mục tiêu thì cộng từ _rows
 let _ly = null;                 // có số hệ thống cũ: {label "Cả T12/2025", note}, để đối chiếu khi đặt mục tiêu
+let _saving = null;             // lượt ghi đang chạy (Promise)
 const _pending = new Map();     // customer → bản nháp {text, value, why} chưa lưu — sống sót khi chuyển trang, đổi kỳ, lưu khách khác
 const draft = (text) => ({ text, ...readMoney(text) });   // value null = chưa đọc được số: không lưu, không coi là 0
 const amountDraft = (n) => draft(formatNumber(n));
@@ -33,6 +35,9 @@ function attBadge(pct) {
 }
 
 const BTN = 'padding:8px 14px;font-size:.85rem;border:none;border-radius:10px;font-weight:700;cursor:pointer;';
+const byId = (id) => document.getElementById(id);
+/** Ba nút làm trên cả danh sách: chỉ mở khi danh sách của đúng kênh, đúng kỳ đã về. */
+const lock = (on) => ['kd-tg2-fill', 'kd-tg2-saveall', 'kd-tg2-apply'].forEach((id) => { byId(id).disabled = on; byId(id).style.opacity = on ? 0.5 : 1; });
 
 export async function render({ container, query }) {
     _k = channelOf(query);
@@ -67,42 +72,57 @@ export async function render({ container, query }) {
             <div id="kd-tg2-table" class="kd-mt-3"><div class="kd-skeleton" style="height:240px;"></div></div>
         </div>
     `;
-    document.getElementById('kd-tg2-period').addEventListener('change', (e) => load(parseInt(e.target.value, 10) || 1));
-    document.getElementById('kd-tg2-fill').addEventListener('click', fillSuggestions);
-    document.getElementById('kd-tg2-saveall').addEventListener('click', saveAll);
-    document.getElementById('kd-tg2-apply').addEventListener('click', applyPaste);
+    byId('kd-tg2-period').addEventListener('change', (e) => load(parseInt(e.target.value, 10) || 1));
+    byId('kd-tg2-fill').addEventListener('click', fillSuggestions);
+    byId('kd-tg2-saveall').addEventListener('click', saveAll);
+    byId('kd-tg2-apply').addEventListener('click', applyPaste);
     _pending.clear();   // vào lại màn / đổi kênh: khách khác
     await load(1);
 }
 
 async function load(months) {
     _months = months;
-    const fresh = turn('kd-tg2-totals');
+    const fresh = turn('kd-tg2-totals'), table = byId('kd-tg2-table');
+    const wait = (on) => { table.inert = on; table.style.opacity = on ? 0.5 : ''; };   // gõ vào bảng sắp bị thay thì số bị cụt
+    _rows = [];
+    lock(true);
+    wait(true);
     try {
+        await _saving;   // đọc trước khi ghi xong thì bảng hiện lại mục tiêu cũ
         const d = await api.mgr.targets(_k, months);
         if (!fresh()) return;
+        wait(false);
         if (d.available === false) {
-            document.getElementById('kd-tg2-totals').innerHTML = '';
-            document.getElementById('kd-tg2-table').innerHTML = emptyState({
+            byId('kd-tg2-totals').innerHTML = '';
+            table.innerHTML = emptyState({
                 icon: '🧩', title: 'Chưa có mục tiêu theo khách',
                 message: d.message || 'Mục tiêu từng khách do app NPP quản lý, site này chưa cài app đó. Chỉ tiêu theo kênh vẫn đặt được ở màn Chỉ tiêu.',
             });
             return;
         }
+        const h = d.history;
         _pace = d.expected_pace_pct || 0;
-        const t = d.totals || {}, h = d.history;
-        _ly = h?.ly_label ? { label: `Cả ${escapeHtml(h.ly_label)}`, note: sourceNote(h, lyNote(h, t.ly)) } : null;
-        document.getElementById('kd-tg2-totals').innerHTML = html`
-            <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng mục tiêu</div><div class="kd-kpi-value">${formatVNDShort(t.target || 0)}</div></div>
-            <div class="kd-kpi-card"><div class="kd-kpi-label">Doanh số thực</div><div class="kd-kpi-value">${formatVNDShort(t.revenue || 0)}</div>${_ly ? `<div class="kd-kpi-sub">${_ly.label}: <span class="kd-old-nb">${t.ly == null ? '—' : formatVNDShort(t.ly)}</span></div>` : ''}</div>
-            <div class="kd-kpi-card"><div class="kd-kpi-label">% hoàn thành</div><div class="kd-kpi-value">${t.attainment_pct === null || t.attainment_pct === undefined ? '—' : t.attainment_pct.toFixed(0) + '%'}</div><div class="kd-kpi-sub">Nhịp kỳ vọng ~${_pace.toFixed(0)}%</div></div>
-        `;
-        renderTable(d.rows || []);
+        _totals = d.totals || {};
+        _ly = h?.ly_label ? { label: `Cả ${escapeHtml(h.ly_label)}`, note: sourceNote(h, lyNote(h, _totals.ly)) } : null;
+        _rows = d.rows || [];
+        drawTotals();
+        drawTable();
+        lock(false);
     } catch (err) {
         if (!fresh()) return;
-        document.getElementById('kd-tg2-totals').innerHTML = '';
-        showError(document.getElementById('kd-tg2-table'), err, () => load(months));
+        wait(false);
+        byId('kd-tg2-totals').innerHTML = '';
+        showError(table, err, () => load(months));
     }
+}
+
+function drawTotals() {
+    const t = _totals, target = _rows.reduce((n, r) => n + (r.target || 0), 0), done = target ? (t.revenue || 0) / target * 100 : null;
+    byId('kd-tg2-totals').innerHTML = html`
+        <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng mục tiêu</div><div class="kd-kpi-value">${formatVNDShort(target)}</div></div>
+        <div class="kd-kpi-card"><div class="kd-kpi-label">Doanh số thực</div><div class="kd-kpi-value">${formatVNDShort(t.revenue || 0)}</div>${_ly ? `<div class="kd-kpi-sub">${_ly.label}: <span class="kd-old-nb">${t.ly == null ? '—' : formatVNDShort(t.ly)}</span></div>` : ''}</div>
+        <div class="kd-kpi-card"><div class="kd-kpi-label">% hoàn thành</div><div class="kd-kpi-value">${done === null ? '—' : `${done.toFixed(0)}%`}</div><div class="kd-kpi-sub">Nhịp kỳ vọng ~${_pace.toFixed(0)}%</div></div>
+    `;
 }
 
 /** Hai số tổng chưa gồm khách nào, hay vì sao năm trước chưa có số. */
@@ -117,17 +137,23 @@ function lyNote(h, ly) {
     return out.join(' ');
 }
 
-function renderTable(rows) {
-    _rows = rows || [];
-    const root = document.getElementById('kd-tg2-table');
-    const noun = CHANNEL_NOUN[_k];
-    if (!_rows.length) { root.innerHTML = `<div class="kd-text-center kd-text-muted" style="padding:1rem;">Không có ${noun}</div>`; return; }
-    // Mục tiêu 150đ là "150.000.000" mà bản trước đọc dấu chấm thành dấu thập phân rồi lưu: % đạt vọt lên nên nằm tít trang cuối.
+const isDraft = (r) => _pending.has(r.customer) && _pending.get(r.customer).value !== (r.monthly_target || 0);
+const draftBadge = (r) => (isDraft(r) ? ' <span class="kd-badge kd-badge-warning">nháp</span>' : '');
+
+/** Mục tiêu 150đ là "150.000.000" mà bản trước đọc dấu chấm thành dấu thập phân rồi lưu: % đạt vọt lên nên nằm tít trang cuối. */
+function tinyNote() {
     const tiny = _rows.filter((r) => r.monthly_target > 0 && r.monthly_target < 1000).map((r) => r.customer_name);
+    return tiny.length ? `<p class="kd-text-sm" id="kd-tg2-tiny" style="color:var(--kd-danger);">⚠️ ${tiny.length} khách đang có mục tiêu dưới 1.000đ, nhiều khả năng do bản trước đọc nhầm số dán vào: ${
+        escapeHtml(tiny.slice(0, 5).join(', '))}${tiny.length > 5 ? '…' : ''}. Nhập lại rồi lưu.</p>` : '';
+}
+
+function drawTable() {
+    const root = byId('kd-tg2-table'), noun = CHANNEL_NOUN[_k];
+    if (!_rows.length) { root.innerHTML = `<div class="kd-text-center kd-text-muted" style="padding:1rem;">Không có ${noun}</div>`; return; }
     // Giá trị ô = bản nháp (_pending) nếu có, không thì giá trị server — nhờ vậy
     // chuyển trang không mất dữ liệu đang nhập; "Lưu tất cả" gom nháp MỌI trang.
-    root.innerHTML = (tiny.length ? `<p class="kd-text-sm" id="kd-tg2-tiny" style="color:var(--kd-danger);">⚠️ ${tiny.length} khách đang có mục tiêu dưới 1.000đ, nhiều khả năng do bản trước đọc nhầm số dán vào: ${
-        escapeHtml(tiny.slice(0, 5).join(', '))}${tiny.length > 5 ? '…' : ''}. Nhập lại rồi lưu.</p>` : '') + paged({
+    root.onmousedown = pressed;
+    root.innerHTML = `<div id="kd-tg2-warn">${tinyNote()}</div>` + paged({
         rows: _rows,
         pageSize: 10,
         render: (slice) => html`
@@ -135,9 +161,9 @@ function renderTable(rows) {
             <thead><tr><th>${noun}</th><th>Tỉnh</th><th>Mục tiêu/tháng</th><th>Gợi ý</th><th class="kd-text-end">Doanh số kỳ</th><th class="kd-text-end">% đạt</th></tr></thead>
             <tbody>
                 ${slice.map((r) => {
-                    const p = _pending.get(r.customer), dirty = p && p.value !== (r.monthly_target || 0);
+                    const p = _pending.get(r.customer);
                     return html`<tr>
-                    <td data-label="${noun}"><strong>${escapeHtml(r.customer_name)}</strong>${dirty ? ' <span class="kd-badge kd-badge-warning">nháp</span>' : ''}</td>
+                    <td data-label="${noun}"><strong>${escapeHtml(r.customer_name)}</strong><span class="kd-tg2-draft">${draftBadge(r)}</span></td>
                     <td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td>
                     <td data-label="Mục tiêu/tháng" style="white-space:nowrap;">
                         <input type="text" inputmode="decimal" autocomplete="off" class="kd-tg2-input" data-c="${escapeHtml(r.customer)}" data-sug="${r.suggested || 0}" value="${escapeHtml(p ? p.text : formatNumber(r.monthly_target || 0))}"
@@ -150,7 +176,7 @@ function renderTable(rows) {
                     </td>
                     <td data-label="Doanh số" class="kd-text-end">${_ly ? `<span class="kd-old-cell">${formatCurrency(r.revenue)}<span class="kd-old-pair">${_ly.label}: ${
                         r.ly == null ? '—' : formatVNDShort(r.ly)}</span></span>` : formatCurrency(r.revenue)}</td>
-                    <td data-label="% đạt" class="kd-text-end">${attBadge(r.attainment_pct)}</td>
+                    <td data-label="% đạt" class="kd-text-end kd-tg2-pct">${attBadge(r.attainment_pct)}</td>
                 </tr>`;
                 }).join('')}
             </tbody>
@@ -160,24 +186,43 @@ function renderTable(rows) {
                 inp.addEventListener('input', () => { _pending.set(inp.dataset.c, draft(inp.value)); why(inp, ''); });
                 inp.addEventListener('change', () => settle(inp));   // rời ô: viết lại số đã hiểu ("150 tr" → 150.000.000) cho người gõ đối chiếu
             });
-            el.querySelectorAll('.kd-tg2-save').forEach((b) => b.addEventListener('click', () => saveTarget(b.dataset.c, el)));
+            el.querySelectorAll('.kd-tg2-save').forEach((b) => b.addEventListener('click', () => saveTarget(b.dataset.c)));
             el.querySelectorAll('.kd-tg2-use').forEach((b) => b.addEventListener('click', () => {
-                const inp = el.querySelector(`.kd-tg2-input[data-c="${CSS.escape(b.dataset.c)}"]`);
+                const inp = inputOf(b.dataset.c);
                 if (inp) { inp.value = formatNumber(inp.dataset.sug || 0); settle(inp); inp.focus(); }
             }));
         },
     }) + (_ly ? _ly.note : '');
 }
 
+/** Ô nhập của một khách; không có gì khi khách ở trang khác của bảng, hay đã rời màn. */
+const inputOf = (customer) => byId('kd-tg2-table')?.querySelector(`.kd-tg2-input[data-c="${CSS.escape(customer)}"]`);
 const why = (inp, text) => { inp.parentElement.querySelector('.kd-tg2-why').textContent = text; };
+
+// Gõ xong ô này rồi bấm nút của dòng dưới: trình duyệt báo "rời ô" ngay lúc nhấn xuống, câu lý do hay nhãn nháp hiện ra lúc đó đẩy cái
+// nút đi và cú bấm trượt. Nên đang nhấn chuột trong bảng thì chờ nhả ra mới vẽ (chạm tay cũng có mousedown, mouseup).
+let _press = null;
+function pressed() {
+    const up = new Promise((ok) => { document.addEventListener('mouseup', ok, { once: true, capture: true }); setTimeout(ok, 1000); });
+    const now = _press = up.then(() => new Promise((ok) => setTimeout(ok))).then(() => { if (_press === now) _press = null; });
+}
+const afterPress = (draw) => { if (_press) _press.then(draw); else draw(); };
 
 /** Chốt chữ trong ô thành bản nháp: đọc được thì viết lại theo kiểu 150.000.000, không thì ghi lý do dưới ô. */
 function settle(inp) {
     const d = draft(inp.value);
     if (d.value !== null) inp.value = d.text = formatNumber(d.value);
     _pending.set(inp.dataset.c, d);
-    why(inp, d.why);
+    afterPress(() => { why(inp, d.why); paint(_rows.find((r) => r.customer === inp.dataset.c)); });
     return d;
+}
+
+/** Ghi lại nhãn nháp và % đạt của một dòng đang hiện, không đụng ô nhập. */
+function paint(r) {
+    const row = r && inputOf(r.customer)?.closest('tr');
+    if (!row) return;
+    row.querySelector('.kd-tg2-draft').innerHTML = draftBadge(r);
+    row.querySelector('.kd-tg2-pct').innerHTML = attBadge(r.attainment_pct);
 }
 
 /** Điền gợi ý (TB 3 tháng × 1.1) vào MỌI dòng chưa có mục tiêu — TẤT CẢ các trang. */
@@ -187,7 +232,7 @@ function fillSuggestions() {
         const cur = _pending.has(r.customer) ? _pending.get(r.customer).value : (r.monthly_target || 0);
         if (cur === 0 && (r.suggested || 0) > 0) { _pending.set(r.customer, amountDraft(r.suggested)); n++; }
     });
-    if (n) renderTable(_rows);   // vẽ lại để thấy giá trị + badge nháp
+    if (n) drawTable();   // vẽ lại để thấy giá trị + badge nháp
     showToast(n ? `Đã điền gợi ý cho ${n} khách (mọi trang) — kiểm tra rồi "Lưu tất cả"` : 'Tất cả đã có mục tiêu', n ? 'info' : 'success');
 }
 
@@ -205,39 +250,60 @@ async function saveAll() {
         return;
     }
     if (!changed.length) { showToast('Không có thay đổi để lưu', 'info'); return; }
+    await save(changed, api.mgr.setTargetsBulk);
+}
+
+/** Ghi [{customer, amount}] rồi báo. Mỗi lúc một lượt: hai lượt chồng nhau thì không biết lượt nào tới máy chủ sau. */
+async function save(list, send) {
+    if (_saving) { showToast('Đang lưu lượt trước, chờ một chút rồi bấm lại', 'info'); return; }
+    const nameOf = Object.fromEntries(_rows.map((r) => [r.customer, r.customer_name]));
+    const goal = (l) => `mục tiêu ${l.length === 1 ? `của ${nameOf[l[0].customer]}` : `${l.length} khách`}`;
+    let end;
+    _saving = new Promise((ok) => { end = ok; });
     try {
-        const r = await api.mgr.setTargetsBulk(changed);
-        changed.forEach((x) => { if (_pending.get(x.customer)?.value === x.amount) _pending.delete(x.customer); });
-        const gone = r.missing?.length || 0;
-        showToast(`Đã lưu ${r.updated} khách${gone ? `, ${gone} khách không còn trên hệ thống` : ''}`, gone ? 'warning' : 'success');
-        load(_months);
+        const gone = (await send(list)).missing || [], done = list.filter((x) => !gone.includes(x.customer)), set = done.filter((x) => x.amount), off = done.filter((x) => !x.amount);
+        applySaved(done);
+        const say = [set.length && `lưu ${goal(set)}`, off.length && `bỏ ${goal(off)}`].filter(Boolean).join(', ');
+        showToast(`${say ? `Đã ${say}` : 'Chưa lưu được'}${gone.length ? `, ${gone.length} khách không còn trên hệ thống` : ''}`, gone.length ? 'warning' : 'success');
     } catch (err) {
-        showToast('Lỗi lưu: ' + (err.message || ''), 'error');
+        showToast(`Lỗi lưu: ${err.message}`, 'error');
     }
+    _saving = null;
+    end();
+}
+
+/** Ghi xong thì sửa ngay trên danh sách đang có. Tải lại rồi vẽ lại cả bảng thì ô đang gõ mất con trỏ, số bị cụt, bảng về trang 1. */
+function applySaved(done) {
+    done.forEach(({ customer, amount }) => {
+        if (_pending.get(customer)?.value === amount) _pending.delete(customer);
+        const r = _rows.find((x) => x.customer === customer);
+        if (!r) return;   // đã sang kênh khác
+        r.monthly_target = amount;
+        r.target = amount * _months;
+        r.attainment_pct = r.target ? (r.revenue || 0) / r.target * 100 : null;
+        paint(r);
+    });
+    const warn = byId('kd-tg2-warn');
+    if (!warn || !_rows.length) return;   // đã rời màn, hay bảng đang tải lại
+    drawTotals();
+    warn.innerHTML = tinyNote();
 }
 
 /** Dán từ Excel/Sheets — khớp trên TOÀN BỘ danh sách. Dòng không chắc thì liệt kê kèm lý do, không điền. */
 function applyPaste() {
-    const text = document.getElementById('kd-tg2-paste').value || '';
+    const text = byId('kd-tg2-paste').value || '';
     if (!text.trim()) { showToast('Chưa có dữ liệu để dán', 'info'); return; }
     const { hits, bad } = readPasted(text, _rows);
     hits.forEach(({ amount }, customer) => _pending.set(customer, amountDraft(amount)));
-    if (hits.size) renderTable(_rows);
-    document.getElementById('kd-tg2-bad').innerHTML = bad.length ? `<b>${bad.length} dòng chưa điền:</b><ul style="margin:4px 0 0;padding-left:18px;">${
+    if (hits.size) drawTable();
+    byId('kd-tg2-bad').innerHTML = bad.length ? `<b>${bad.length} dòng chưa điền:</b><ul style="margin:4px 0 0;padding-left:18px;">${
         bad.slice(0, 20).map((b) => `<li>Dòng ${b.line} “${escapeHtml(b.text)}”: ${escapeHtml(b.why)}</li>`).join('')}</ul>${bad.length > 20 ? `và ${bad.length - 20} dòng nữa` : ''}` : '';
     showToast(`Đã điền ${hits.size} khách vào bảng${bad.length ? `, ${bad.length} dòng chưa điền được` : ''}${hits.size ? ' — kiểm tra rồi "Lưu tất cả"' : ''}`,
         !hits.size ? 'error' : bad.length ? 'warning' : 'success');
 }
 
-async function saveTarget(customer, root) {
-    const inp = root.querySelector(`.kd-tg2-input[data-c="${CSS.escape(customer)}"]`), d = settle(inp);
+async function saveTarget(customer) {
+    const d = settle(inputOf(customer));
     if (d.value === null) { showToast(`Chưa lưu: ${d.why}`, 'warning'); return; }
-    try {
-        await api.mgr.setTarget(customer, d.value);
-        if (_pending.get(customer)?.value === d.value) _pending.delete(customer);
-        showToast('Đã lưu mục tiêu', 'success');
-        load(_months);
-    } catch (err) {
-        showToast('Lỗi lưu: ' + (err.message || ''), 'error');
-    }
+    await save([{ customer, amount: d.value }], ([x]) => api.mgr.setTarget(x.customer, x.amount));
 }

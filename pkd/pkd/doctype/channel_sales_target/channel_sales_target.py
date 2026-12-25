@@ -12,6 +12,8 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import flt, getdate
 
+from pkd.api.utils import guard_target_write
+
 
 class ChannelSalesTarget(Document):
 	def before_validate(self):
@@ -21,10 +23,14 @@ class ChannelSalesTarget(Document):
 			self.nam = getdate().year
 
 	def validate(self):
+		guard_target_write()   # API chung của Frappe (/api/resource, frappe.client) cũng đi qua đây
 		self._validate_kenh_is_root()
 		self._validate_no_duplicate_item_group()
 		self._validate_items_sum()
 		self._validate_unique_combo()
+
+	def on_trash(self):
+		guard_target_write()
 
 	def _validate_kenh_is_root(self):
 		"""(a) kenh phải là 1 trong 3 root khai báo trong PKD Settings."""

@@ -4,6 +4,7 @@
 
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
+import { routeHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
@@ -309,7 +310,7 @@ function renderCustTable() {
     }
     const columns = [
         { key: 'customer_name', label: 'Khách', render: (a) =>
-            `<a href="#${escapeHtml(a.route)}" class="kd-link">${escapeHtml(a.customer_name)}</a>` },
+            `<a href="${routeHref(a.route)}" class="kd-link">${escapeHtml(a.customer_name)}</a>` },
         { key: 'channel', label: 'Kênh', render: (a) => `<span>${ddDot(a.channel)}${escapeHtml(CH_LABEL[a.channel] || a.channel)}</span>` },
         { key: 'gross', label: 'Bán ra', render: (a) => a.gross ? formatVNDShort(a.gross) : '—' },
         { key: 'returns', label: 'Trả về', render: (a) => a.returns ? `<span style="color:var(--kd-danger);">${formatVNDShort(a.returns)}</span>` : '—' },

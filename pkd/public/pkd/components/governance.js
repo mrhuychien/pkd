@@ -5,6 +5,7 @@
 
 import { html } from '../lib/dom.js';
 import { formatDate, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
+import { routeHref } from '../lib/links.js';
 import { pagedTable } from './data-table.js';
 import { loadChartLib } from './chart.js';
 import { agingNote } from './aging.js';
@@ -38,7 +39,7 @@ function moverTable(rows, tone, emptyMessage) {
     return pagedTable({
         columns: [
             { key: 'customer_name', label: 'Khách', render: (r) =>
-                `<a href="#${escapeHtml(r.route || '')}" class="kd-link">${escapeHtml(r.customer_name)}</a>${r.is_new ? ' <span class="kd-badge kd-badge-success">Mới</span>' : ''}${
+                `<a href="${routeHref(r.route)}" class="kd-link">${escapeHtml(r.customer_name)}</a>${r.is_new ? ' <span class="kd-badge kd-badge-success">Mới</span>' : ''}${
                     r.is_back ? ' <span class="kd-badge kd-badge-primary" title="Khách của hệ thống cũ, đã nghỉ mua rồi mua lại">Quay lại</span>' : ''}` },
             { key: 'prev90', label: '90N trước', render: (r) => formatVNDShort(r.prev90) },
             { key: 'cur90', label: '90N này', render: (r) => formatVNDShort(r.cur90) },

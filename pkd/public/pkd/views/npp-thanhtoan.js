@@ -4,6 +4,7 @@
 
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
+import { routeHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
@@ -111,7 +112,7 @@ function renderReport(body, d) {
     document.getElementById('kd-tt-table').innerHTML = pagedTable({
         columns: [
             { key: 'customer_name', label: 'NPP', render: (r) =>
-                `<a href="#${escapeHtml(r.route)}" class="kd-link">${escapeHtml(r.customer_name)}</a>`
+                `<a href="${routeHref(r.route)}" class="kd-link">${escapeHtml(r.customer_name)}</a>`
                 + `<br><span class="kd-text-sm kd-text-muted">${escapeHtml(r.territory || '')}</span>` },
             { key: 'status_label', label: 'Trạng thái', render: (r) =>
                 `<span class="kd-badge ${LEVEL_BADGE[r.level] || 'kd-badge'}">${escapeHtml(r.status_label)}</span>` },

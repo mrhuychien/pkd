@@ -1,5 +1,6 @@
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
+import { customerHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
@@ -37,7 +38,7 @@ function goneCard({ gone, yoy }) {
                 all > rows.length ? `Bảng dưới là ${rows.length} chuỗi lớn nhất.` : ''].filter(Boolean).join(' ')}</div>
             ${pagedTable({
                 columns: [
-                    { key: 'customer_name', label: 'Chuỗi', render: (r) => customerName(r.customer_name, `/khach/${encodeURIComponent(r.customer)}`, r.old_only) },
+                    { key: 'customer_name', label: 'Chuỗi', render: (r) => customerName(r.customer_name, `/khach/${r.customer}`, r.old_only) },
                     { key: 'amount', label: `Doanh số ${yoy.prev_label}`, render: (r) => formatVNDShort(r.amount) },
                     { key: 'last', label: 'Mua gần nhất', render: (r) => escapeHtml(r.last) },
                 ], rows,
@@ -98,7 +99,7 @@ function renderBody(d) {
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Im lặng ≥ ${d.silence_days || 30} ngày (${silent.length})</h3>
             ${silent.length ? pagedTable({
                 columns: [
-                    { key: 'customer_name', label: 'Chuỗi', render: (r) => `<a href="#/khach/${escapeHtml(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` },
+                    { key: 'customer_name', label: 'Chuỗi', render: (r) => `<a href="${customerHref(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` },
                     { key: 'days_silent', label: 'Im lặng', render: (r) => `${formatNumber(r.days_silent)} ngày` },
                     { key: 'last_invoice', label: 'HĐ gần nhất', render: (r) => r.last_invoice ? formatDate(r.last_invoice) : '—' },
                 ], rows: silent,
@@ -117,7 +118,7 @@ function renderBody(d) {
 
 function chainCell(r) {
     return `<a href="#" class="kd-mt-chain" data-customer="${escapeHtml(r.customer)}" data-name="${escapeHtml(r.customer_name)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>
-            <a href="#/khach/${escapeHtml(r.customer)}" title="Chi tiết khách" style="margin-left:6px;">👤</a>`;
+            <a href="${customerHref(r.customer)}" title="Chi tiết khách" style="margin-left:6px;">👤</a>`;
 }
 
 async function loadOutlets(customer, name) {

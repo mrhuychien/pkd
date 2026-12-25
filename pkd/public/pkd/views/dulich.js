@@ -1,5 +1,6 @@
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
+import { customerHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
 import { daysText } from '../lib/days.js';
 import { banner } from '../components/banner.js';
@@ -32,7 +33,7 @@ export async function render({ container }) {
     }
 }
 
-const custLink = (r) => `<a href="#/khach/${encodeURIComponent(r.customer)}" class="kd-link">${escapeHtml(r.customer_name)}</a>`;
+const custLink = (r) => `<a href="${customerHref(r.customer)}" class="kd-link">${escapeHtml(r.customer_name)}</a>`;
 
 function renderBody(d) {
     const nc = d.new_customers || {}, back = d.returning_customers;
@@ -71,7 +72,7 @@ function renderBody(d) {
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Khách quen im ắng</h3>
             ${(d.quiet_regulars || []).length ? pagedTable({
                 columns: [
-                    { key: 'customer_name', label: 'Khách', render: (r) => `<a href="#/khach/${escapeHtml(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` },
+                    { key: 'customer_name', label: 'Khách', render: (r) => `<a href="${customerHref(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` },
                     { key: 'days_since', label: 'Từ đơn cuối', render: (r) => `${formatNumber(r.days_since)} ngày` },
                     { key: 'avg_cycle', label: 'Nhịp TB', render: (r) => daysText(r.avg_cycle) },
                 ], rows: d.quiet_regulars,
@@ -79,7 +80,7 @@ function renderBody(d) {
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Khách mới trong tháng (${nc.count || 0})</h3>
             ${(nc.list || []).length ? pagedTable({
-                columns: [{ key: 'customer_name', label: 'Khách', render: (r) => `<a href="#/khach/${escapeHtml(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` }],
+                columns: [{ key: 'customer_name', label: 'Khách', render: (r) => `<a href="${customerHref(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` }],
                 rows: nc.list,
             }) : '<div class="kd-text-sm kd-text-muted">Chưa có khách mới tháng này.</div>'}</div>${back?.count ? `
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Khách cũ mua lại trong tháng (${back.count})</h3>

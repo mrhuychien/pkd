@@ -101,13 +101,13 @@ const shown = (n) => (n == null ? '' : formatNumber(n));
 function openEditor(thang, kenh) {
     const cell = _cells[cellKey(thang, kenh)] || { thang, kenh, chi_tieu_thang: null, items: [] };
     const label = CH.find(([k]) => k === kenh)?.[1] || kenh, nam = _nam;
-    let items = (cell.items || []).map((it) => ({ ...it }));
+    let items = (cell.items || []).map((it) => ({ ...it, chi_tieu: Math.round(it.chi_tieu || 0) }));   // số lẻ nhập trên Desk: ô hiện số nguyên thì cộng cũng số nguyên
     const ly = _ly[cellKey(thang, kenh)];
     let lyGroups = null;   // {nhóm hàng: thực bán cả tháng đó năm trước}, về sau khi hộp đã mở
 
     let groups = [];       // danh mục nhóm hàng, về sau khi hộp đã mở
 
-    const body = html`
+    const body = html`<fieldset id="kd-tg-form" style="border:0;margin:0;padding:0;min-width:0;">
         <div class="kd-font-bold kd-mb-2">${label} · Tháng ${thang}/${_nam}</div>
         <label class="kd-w-full">Chỉ tiêu tháng (VND)
             <input type="text" inputmode="decimal" autocomplete="off" id="kd-tg-total" class="kd-w-full" value="${shown(cell.chi_tieu_thang)}" placeholder="vd 900.000.000 hay 900 tr"
@@ -121,7 +121,7 @@ function openEditor(thang, kenh) {
         <div id="kd-tg-items" class="kd-mt-2"></div>
         <div id="kd-tg-nogroups" class="kd-text-sm kd-text-muted"></div>
         <div id="kd-tg-warn" class="kd-text-sm" style="color:var(--kd-danger);font-weight:700;margin-top:6px;"></div>
-    `;
+    </fieldset>`;
     const footer = html`<button type="button" id="kd-tg-save" class="kd-btn-primary kd-w-full"><i class="fas fa-save"></i> Lưu</button>`;
     showModal({ title: 'Nhập chỉ tiêu', body, footer });
 
@@ -130,6 +130,8 @@ function openEditor(thang, kenh) {
     const noGroups = document.getElementById('kd-tg-nogroups');
     const warn = document.getElementById('kd-tg-warn');
     const saveBtn = document.getElementById('kd-tg-save');
+    const form = document.getElementById('kd-tg-form');
+    const busy = (on) => { form.disabled = saveBtn.disabled = on; };   // đang lưu mà sửa tiếp thì hộp đóng, số vừa sửa mất
 
     function renderItems() {
         itemsWrap.innerHTML = items.map((it, i) => `
@@ -209,17 +211,20 @@ function openEditor(thang, kenh) {
         const payload = {
             nam, thang, kenh,
             chi_tieu_thang: total,
+            modified: cell.modified,   // người khác vừa sửa ô này thì máy chủ từ chối; máy chủ bản cũ không cho biết thì không gửi
             items: items.filter((it) => it.item_group).map((it) => ({ item_group: it.item_group, chi_tieu: it.chi_tieu || 0 })),
         };
-        saveBtn.disabled = true;
+        busy(true);
         try {
-            await api.saveTarget(payload);
+            const { modified } = await api.saveTarget(payload);
+            if (nam === _nam) _cells[cellKey(thang, kenh)] = { ...cell, ...payload, modified };   // mở lại ô này trước khi lưới tải xong
             if (saveBtn.isConnected) closeModal();   // trong lúc lưu người dùng có thể đã mở hộp của ô khác: không đóng hộp đó
             showToast(`Đã lưu chỉ tiêu ${label} T${thang}/${nam}`, 'success');
             load();
         } catch (err) {
-            saveBtn.disabled = false;
-            showToast(`Lỗi lưu chỉ tiêu ${label} T${thang}/${nam}: ${err.message}`, 'error');
+            busy(false);
+            showToast(`Lỗi lưu chỉ tiêu ${label} T${thang}/${nam}: ${err.message}`, 'error', 8000);
+            if (err.status === 417) load();   // máy chủ từ chối: có thể người khác vừa sửa, lưới phía sau hiện số mới
         }
     });
 }

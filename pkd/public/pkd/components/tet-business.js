@@ -3,6 +3,7 @@
 
 import { html } from '../lib/dom.js';
 import { formatNumber, formatVNDShort, formatDate, escapeHtml } from '../lib/format.js';
+import { routeHref } from '../lib/links.js';
 import { emptyState } from './empty-state.js';
 import { pagedTable } from './data-table.js';
 import { loadChartLib, CH_COLORS, TOP10, barValueLabels } from './chart.js';
@@ -13,7 +14,7 @@ const NGANH_COLORS = { 'Hàng Tết': '#7c3aed', 'Hàng truyền thống': '#f59
 const trieu = (v) => formatNumber(Math.round((v || 0) / 1e6) || 0);   // || 0: bỏ "-0"
 const pct = (v, d = 2) => (v == null ? '—' : `${v.toFixed(d)}%`);
 const dot = (c) => `<span class="kd-dd-dot" style="background:${c};"></span>`;
-const link = (r, text) => `<a href="#${escapeHtml(r.route)}" class="kd-link">${escapeHtml(text)}</a>`;
+const link = (r, text) => `<a href="${routeHref(r.route)}" class="kd-link">${escapeHtml(text)}</a>`;
 const shareOf = (v, total) => (total ? v / total * 100 : null);
 const code = (p) => (p.old_only ? p.item_name : p.item_code);   // mã của hệ thống cũ không còn dùng: gọi bằng tên như ở Tổng quan
 const count = (v) => (v == null ? '—' : formatNumber(v));   // null: có tháng ở hệ thống cũ nên không tách / không đếm được

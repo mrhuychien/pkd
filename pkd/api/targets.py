@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, get_last_day, getdate, nowdate
+from frappe.utils import cint, flt, get_datetime, get_last_day, getdate, nowdate
 
 from pkd.api._history import plus_old, with_history
 from pkd.api.utils import (
@@ -36,6 +36,11 @@ def _root_to_key(roots):
 	return {v: k for k, v in roots.items() if v}
 
 
+def _stamp(modified) -> str | None:
+	"""Dấu giờ sửa cuối, một cách viết cho cả giá trị đọc từ bảng và từ bản ghi vừa lưu."""
+	return str(get_datetime(modified)) if modified else None
+
+
 @frappe.whitelist()
 def get_targets(nam):
 	"""Ma trận nhập: 12 tháng × 3 kênh (ô thiếu = null) + items để sửa trong modal."""
@@ -47,7 +52,7 @@ def get_targets(nam):
 	for t in frappe.get_all(
 		"Channel Sales Target",
 		filters={"nam": nam},
-		fields=["name", "thang", "kenh", "chi_tieu_thang", "ghi_chu"],
+		fields=["name", "thang", "kenh", "chi_tieu_thang", "ghi_chu", "modified"],
 	):
 		docs[(int(t.thang), t.kenh)] = t
 
@@ -79,6 +84,7 @@ def get_targets(nam):
 					"name": t.name if t else None,
 					"chi_tieu_thang": flt(t.chi_tieu_thang) if t else None,
 					"ghi_chu": (t.ghi_chu if t else None),
+					"modified": _stamp(t.modified) if t else None,
 					"items": items_by_parent.get(t.name, []) if t else [],
 				}
 			)
@@ -91,7 +97,10 @@ def get_targets(nam):
 
 @frappe.whitelist()
 def save_target(data=None):
-	"""Upsert 1 ô chỉ tiêu theo combo (nam,thang,kenh). Validate ở controller (Mục 2.1)."""
+	"""Upsert 1 ô chỉ tiêu theo combo (nam,thang,kenh). Validate ở controller (Mục 2.1).
+
+	modified (tuỳ chọn) = dấu giờ của ô lúc người nhập mở ra (get_targets, null = ô còn trống): khác với dấu đang có thì từ chối, để
+	trang mở từ sáng không ghi đè số người khác vừa nhập. Không gửi thì không kiểm (tab mở từ bản trước)."""
 	_guard()
 	guard_target_write()   # cấp Quản lý kênh chỉ xem
 	data = posted(data, dict)
@@ -109,9 +118,13 @@ def save_target(data=None):
 	if not kenh:
 		frappe.throw("Kênh không hợp lệ hoặc PKD Settings chưa cấu hình.")
 
-	existing = frappe.db.exists("Channel Sales Target", {"nam": nam, "thang": thang, "kenh": kenh})
-	doc = frappe.get_doc("Channel Sales Target", existing) if existing else frappe.new_doc("Channel Sales Target")
-	if not existing:
+	# Hai người lưu cùng một ô thì người sau chờ người trước ghi xong. Khoá dòng nhóm khách vì ô có thể chưa có bản ghi để khoá.
+	frappe.db.get_value("Customer Group", kenh, "name", for_update=True)
+	was = frappe.db.get_value("Channel Sales Target", {"nam": nam, "thang": thang, "kenh": kenh}, ["name", "modified"], as_dict=True, for_update=True)
+	if "modified" in data and (data["modified"] or None) != (_stamp(was.modified) if was else None):
+		frappe.throw(_("Chỉ tiêu này vừa được người khác sửa. Đóng hộp nhập, xem số mới rồi nhập lại."))
+	doc = frappe.get_doc("Channel Sales Target", was.name, for_update=True) if was else frappe.new_doc("Channel Sales Target")
+	if not was:
 		doc.nam = nam
 		doc.thang = thang
 		doc.kenh = kenh
@@ -129,6 +142,7 @@ def save_target(data=None):
 		"thang": int(doc.thang),
 		"kenh": doc.kenh,
 		"chi_tieu_thang": flt(doc.chi_tieu_thang),
+		"modified": _stamp(doc.modified),
 		"items": [{"item_group": r.item_group, "chi_tieu": flt(r.chi_tieu)} for r in doc.items],
 	}
 

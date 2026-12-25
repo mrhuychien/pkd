@@ -3,6 +3,7 @@ Số tiền không đọc chắc được thì phải báo bằng câu chữ (Va
 
 Chạy: BC_TEST_DB=pkd_test_targets python3 -B tests/test_targets.py   (cần repo bc, xem kd_seed.py)
 """
+import datetime
 import json
 import os
 import sys
@@ -36,6 +37,7 @@ class Doc(ChannelSalesTarget):
 	"""Đủ của Document cho save_target: controller thật của pkd, ghi thẳng vào bảng."""
 
 	items = property(lambda self: self.get("items"))   # Document giả là dict: đừng để lẫn với dict.items
+	saves = 0
 
 	def append(self, field, row):
 		self.setdefault(field, []).append(frappe._dict(row))
@@ -46,7 +48,9 @@ class Doc(ChannelSalesTarget):
 	def save(self):
 		self.before_validate()
 		self.validate()
-		values = {k: self.get(k) for k in ("nam", "thang", "kenh", "chi_tieu_thang", "ghi_chu")}
+		Doc.saves += 1
+		self["modified"] = f"2026-12-24 08:00:00.{Doc.saves:06d}"   # Frappe thật: chuỗi, mỗi lần ghi một dấu giờ mới
+		values = {k: self.get(k) for k in ("nam", "thang", "kenh", "chi_tieu_thang", "ghi_chu", "modified")}
 		if self.get("name"):
 			frappe.db.set_value("Channel Sales Target", self["name"], values)
 			frappe.db.delete("Channel Sales Target Item", {"parent": self["name"]})
@@ -60,7 +64,7 @@ def _new_doc(doctype):
 	return Doc()
 
 
-def _get_doc(doctype, name):
+def _get_doc(doctype, name, for_update=None):
 	r = frappe.db.sql(f"SELECT * FROM `tab{doctype}` WHERE name = %s", name, as_dict=True)[0]
 	return Doc({**r, "items": frappe.db.sql(f"SELECT item_group, chi_tieu FROM `tab{doctype} Item` WHERE parent = %s ORDER BY idx", name, as_dict=True)})
 
@@ -114,6 +118,27 @@ def channels():
 		for v in vs for m in [refused(targets.save_target, {**good, k: v})] if not m or m[0] == "!" or cell() != was]
 	c("thiếu hay sai năm, tháng, kênh, số tiền → báo, ô cũ còn nguyên", not bad, bad[:3])
 
+	print("\n── Hai người sửa cùng một ô ──")
+	said = "người khác sửa"
+	mine = {**good, "modified": cell()["modified"]}   # hai người cùng mở ô lúc này
+	r = targets.save_target({**mine, "chi_tieu_thang": 950_000_000, "items": []})
+	c("ô còn đúng như lúc mở: ghi được, trả dấu giờ mới của ô", cell()["chi_tieu_thang"] == 9.5e8 and r["modified"] == cell()["modified"] != mine["modified"], (r, mine["modified"]))
+	was = cell()
+	m = refused(targets.save_target, mine) or ""
+	c("người thứ hai lưu sau: báo, số của người trước còn nguyên", said in m and cell() == was, (m, cell()))
+	targets.save_target({**mine, "modified": was["modified"], "chi_tieu_thang": 700_000_000, "items": []})
+	c("… mở lại rồi lưu thì được", cell()["chi_tieu_thang"] == 7e8, cell())
+	empty = {**good, "thang": 11, "modified": cell(11)["modified"]}
+	c("ô còn trống: dấu giờ là null, lưu được", empty["modified"] is None and targets.save_target(empty) and cell(11)["chi_tieu_thang"] == 9e8, cell(11))
+	m = refused(targets.save_target, {**empty, "chi_tieu_thang": 1_000_000, "items": []}) or ""
+	c("lúc mở còn trống, nay người khác đã nhập: báo, không ghi đè", said in m and cell(11)["chi_tieu_thang"] == 9e8, (m, cell(11)))
+	stamp = cell(11)["modified"]
+	frappe.db.delete("Channel Sales Target", {"name": cell(11)["name"]})
+	m = refused(targets.save_target, {**empty, "modified": stamp}) or ""
+	c("lúc mở có số, nay đã bị xoá: báo", said in m and cell(11)["name"] is None, (m, cell(11)))
+	targets.save_target({**good, "chi_tieu_thang": 800_000_000, "items": []})
+	c("tab mở từ bản trước không gửi dấu giờ: vẫn lưu được", cell()["chi_tieu_thang"] == 8e8, cell())
+
 
 def rights():
 	print("\n── Quyền ──")
@@ -124,6 +149,15 @@ def rights():
 	c("cấp Quản lý kênh chỉ xem: cả ba lời gọi ghi bị từ chối", [K.err(*x) for x in calls] == ["PermissionError"] * 3)
 	K.login(K.USER)
 	c("… không đổi số nào", (stored(A), targets.get_targets(2026)) == was)
+
+	# frappe.client.save / delete và /api/resource chỉ xét vai Sales Dashboard (được sửa DocType này), nên DocType phải tự gác
+	doc = Doc(nam=2026, thang=10, kenh=K.SETTINGS["kenh_npp"], chi_tieu_thang=5_000_000)
+	def tried(*roles):
+		K.login(K.USER, roles)
+		return [K.err(f) for f in (doc.validate, doc.on_trash)]
+	got = tried("Sales Dashboard", "PKD Quan Ly Kenh"), tried("Sales Dashboard", "PKD Truong Phong"), tried("System Manager", "PKD Quan Ly Kenh")
+	c("ghi, xoá thẳng bản ghi Chỉ tiêu: cấp Quản lý kênh bị từ chối, trưởng phòng và quản trị thì được", got == (["PermissionError"] * 2, [None] * 2, [None] * 2), got)
+	K.login(K.USER)
 
 
 GROUPS = {"customers": customers, "channels": channels, "rights": rights}

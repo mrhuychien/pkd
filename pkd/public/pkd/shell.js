@@ -26,7 +26,7 @@ document.getElementById('kd-btn-refresh')?.addEventListener('click', () => {
     store.invalidate();                       // xoá cache client → tải lại số liệu
     window.dispatchEvent(new CustomEvent('kd:refresh'));
     router.reload();                          // vẽ lại route hiện tại
-    showToast('Đã làm mới dữ liệu', 'info');
+    showToast('Đang tải lại dữ liệu…', 'info');
 });
 
 // ─── 4. Header back button ────────────────────────────────────────────

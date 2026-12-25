@@ -1,5 +1,6 @@
 import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
+import { routeHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
@@ -213,7 +214,7 @@ function renderQueues(queues) {
     root.innerHTML = queues.map((q) => {
         const preview = (q.items || []).slice(0, 5);
         const rows = preview.map((it) => html`
-            <a class="kd-queue-row" href="#${escapeHtml(it.route)}">
+            <a class="kd-queue-row" href="${routeHref(it.route)}">
                 <span class="kd-queue-name">${escapeHtml(it.customer_name || it.customer)}</span>
                 <span class="kd-queue-val">${itemValue(q.id, it)}</span>
             </a>`).join('');

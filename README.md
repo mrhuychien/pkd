@@ -77,6 +77,20 @@ chưa cài `bc`, `bc` bản cũ, chưa nạp, đang tắt, hay đọc số cũ b
 **Cập nhật**: `bc` trước (từ bản `bc-p12-r4`: mở `/bc`, gõ `BC.build` trong Console), `pkd` sau, rồi `bench migrate` + `bench restart`. `bc` còn bản cũ hơn thì
 phần số cũ tự tắt và tab báo cần cập nhật.
 
+## Cách tính, một luật cho mọi màn
+
+- **Công nợ**: số dư Phải thu trên sổ cái (`_debt_gl.py`), khớp báo cáo Accounts Receivable của ERPNext: gồm số dư đầu kỳ, bút toán, tiền trả chưa gắn vào hoá đơn.
+  Tính theo kênh hiện tại của khách. Khách đã ngừng dùng (disabled) mà còn nợ vẫn có mặt, kèm nhãn "đã ngừng". Khoản lẻ dưới 1.000đ không đếm là khách nợ,
+  không nhắc đòi. Riêng Thanh toán NPP (`npp_payment.py`) xét từng hoá đơn nên lấy phần còn nợ ghi trên hoá đơn.
+- **DSO** (số ngày thu nợ, `debt.dso`): nợ ÷ doanh số bình quân một ngày trong 12 tháng gần nhất của chính những khách đó, không đổi theo kỳ đang chọn. Khách trả
+  trước nhiều hơn nợ, chưa có doanh số, hay 12 tháng thiếu số → "—".
+- **Một lần mua** = một ngày có hoá đơn bán (`_metrics.order_stats`). Tách mấy hoá đơn trong ngày vẫn là một lần; trả hàng và hoá đơn đầu kỳ không phải lần mua. Chu kỳ,
+  quá nhịp, khách mới, khách quen im ắng, còn mua hàng đều theo luật này.
+- **Phân khúc** (`_metrics.life_segment`), xét theo thứ tự: Chưa mua · Mất (nghỉ quá 90 ngày) · Ngủ đông (quá 30 ngày) · Mới (lần đầu trong 90 ngày qua) · Tăng trưởng (doanh số
+  90 ngày này hơn 1,2 lần 90 ngày trước, hoặc 90 ngày trước không mua) · Suy giảm (dưới 0,8 lần) · Ổn định. Ngưỡng ngày, ngưỡng tăng giảm đặt ở PKD Settings.
+- **Kênh nào**: tiền bán của kênh theo nhóm khách ghi trên hoá đơn (kênh lúc bán). Số về từng khách (phân khúc, chu kỳ, đủ nhóm hàng, im ắng) theo kênh hiện tại và tính mọi
+  hoá đơn của khách.
+
 ## Tech stack
 
 - Backend: Python whitelisted method (`pkd/api/*.py`), guard quyền dòng đầu, SQL
@@ -111,7 +125,7 @@ tests/run_all.sh      # cần repo bc cạnh repo này (hoặc BC_REPO=…), Mar
 Python thật của `pkd` trên Frappe giả + MariaDB thật (bộ giả của repo `bc`, `docs/verified/harness`), dữ liệu bán hàng bịa.
 
 - `test_*.py`: số trả về so với phép tính lại từ dòng trần. `test_cross.py`: cùng một số thì mọi màn nêu như nhau; `test_figures.py`: công nợ theo sổ cái, chu kỳ
-  đặt hàng, phân khúc khách, mặt hàng đổi tên, Khám phá, thứ tự dòng; `test_targets.py`: số tiền gửi lên ghi đúng, số không rõ thì từ chối.
+  đặt hàng, phân khúc khách, mặt hàng đổi tên, Khám phá, thứ tự dòng; `test_targets.py`: số tiền gửi lên ghi đúng, số không rõ thì từ chối, hai người cùng sửa.
 - `ui_*.mjs`: trang `/kd` thật trong Chromium, chữ trên màn so với phản hồi thật. `ui_layout.mjs`: mọi màn ở sáu bề rộng không tràn, không cắt chữ;
   `ui_late.mjs`: rời màn, đổi kênh / khách / kỳ khi lượt trước chưa tải xong thì màn cuối vẫn đúng; `ui_thaotac.mjs`: gõ và dán số tiền, máy chủ báo lỗi, hộp
   thoại, sang trang; `ui_figures.mjs`: nợ, luỹ kế, chỉ tiêu tháng chưa tới, màn Tết đầu năm, cách viết số và chữ trên mọi màn.

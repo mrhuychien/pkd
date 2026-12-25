@@ -7,6 +7,7 @@
 // không có phần trăm khi kỳ này đã sang ERPNext: có thể họ đang mua dưới một tên khác.
 
 import { escapeHtml, formatNumber, formatVNDShort } from '../lib/format.js';
+import { routeHref } from '../lib/links.js';
 
 const MIN_BASE = 1e6;      // kỳ gốc dưới 1 triệu đồng: không tính % (cùng ngưỡng với máy chủ)
 const DASH = '<span class="kd-text-muted">—</span>';
@@ -96,10 +97,10 @@ export function sourceNote(history, extra = '') {
 export const approx = (v) => (v == null ? DASH : `<span title="Số ước tính: hệ thống cũ chỉ có số theo tháng">≈ ${formatVNDShort(v)}</span>`);
 
 /** Tên khách trong bảng: có trang thì là link; khách của hệ thống cũ chưa nối thì là chữ + nhãn. href KHÔNG có dấu # ở đầu. */
-export function customerName(name, href, oldOnly = false) {
+export function customerName(name, route, oldOnly = false) {
     const text = escapeHtml(name || '');
-    if (oldOnly || !href) return `<span>${text}</span>${oldOnly ? ' <span class="kd-badge kd-badge-muted kd-old-tag" title="Khách của hệ thống cũ, chưa nối với khách trên ERPNext">hệ thống cũ</span>' : ''}`;
-    return `<a href="#${escapeHtml(href)}" class="kd-link">${text}</a>`;
+    if (oldOnly || !route) return `<span>${text}</span>${oldOnly ? ' <span class="kd-badge kd-badge-muted kd-old-tag" title="Khách của hệ thống cũ, chưa nối với khách trên ERPNext">hệ thống cũ</span>' : ''}`;
+    return `<a href="${routeHref(route)}" class="kd-link">${text}</a>`;
 }
 
 /** Mã hàng chỉ còn trong hệ thống cũ. */
