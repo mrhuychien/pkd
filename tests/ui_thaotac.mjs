@@ -57,8 +57,8 @@ const NHOM = {
         T.same('dán nhiều cột: số thứ tự, mã, tên, tỉnh đứng trước số thì được; hai cột số hay hai khách trên một dòng thì hỏi lại',
             await cot(['1', 'KH-1', 'Đại lý Thử Một', 'Hà Nội', '150 tr'], ['KH-2', '90.000.000', '120.000.000'], ['KH-5', '0912345678', '5 tr'], ['KH-6', 'Đại lý Số 5', '5 tr'], ['KH-7', '0', '5 tr']),
             { hits: [['KH-1', 15e7]], bad: [[2, HAI], [3, HAI], [4, 'dòng này có tên của hai khách khác nhau'], [5, HAI]] });
-        T.same('dán: ô mục tiêu trống thì không lấy số ở cột bên cạnh; cột trống ở cuối mọi dòng là chép thừa', [await cot(['KH-1', '150 tr', '200 tr'], ['KH-7', '80 tr', '']), await cot(['KH-1', '150 tr', ''], ['KH-7', '', '']), await cot(['KH-7', ''])],
-            [{ hits: [], bad: [[1, HAI], [2, THIEU]] }, { hits: [['KH-1', 15e7]], bad: [[2, THIEU]] }, { hits: [], bad: [[1, THIEU]] }]);
+        T.same('dán: ô mục tiêu trống thì không lấy số ở cột bên cạnh', await cot(['KH-1', '150 tr', ''], ['KH-7', '', ''], ['KH-2', ''], ['', 'KH-5', '', '5 tr']),
+            { hits: [['KH-5', 5e6]], bad: [[1, 'cột cuối đang trống: chỉ chép cột khách và cột mục tiêu'], [2, THIEU], [3, THIEU]] });
         T.same('dán ngăn bằng dấu phẩy mà có hai cột số: hỏi lại, không coi cột sau là phần lẻ', await dan('KH-1,98000000,150000000\nKH-2,150.000.000,1200\nKH-5,98.000.000,150.000.000\nKH-6;98000000;150000000\nKH-7,98123456.7891'),
             { hits: [['KH-7', 98123457]], bad: [[1, HAI], [2, HAI], [3, HAI], [4, HAI]] });
         await p.context().close();

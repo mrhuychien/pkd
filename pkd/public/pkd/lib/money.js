@@ -7,7 +7,7 @@ import { formatNumber } from './format.js';
 const UNIT = { k: 1e3, 'nghìn': 1e3, 'ngàn': 1e3, tr: 1e6, 'triệu': 1e6, trieu: 1e6, 'tỷ': 1e9, 'tỉ': 1e9, ty: 1e9, ti: 1e9 };
 const MAX = 1e12;   // cột tiền của Frappe chứa tối đa 12 chữ số hàng đơn vị; máy chủ chặn cùng ngưỡng (utils.posted_money)
 const NOT_MONEY = 'không phải số tiền', UNCLEAR = 'không rõ dấu chấm, phẩy là hàng nghìn hay phần lẻ (viết liền như 150000000 cũng được)';
-const TWO = 'có hai cột số: chỉ chép cột khách và cột mục tiêu';
+const JUST = 'chỉ chép cột khách và cột mục tiêu', TWO = `có hai cột số: ${JUST}`;
 
 const squash = (s) => String(s ?? '').normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();   // \s gồm cả dấu cách không ngắt của Excel
 
@@ -59,20 +59,16 @@ export function readPasted(text, rows) {
     });
     const find = (s) => byCode.get(squash(s)) || byName.get(squash(s)) || [];
 
-    const lines = text.split(/\r?\n/);
-    // Ô trống ở cuối mọi dòng là cột chép thừa; chỉ trống ở vài dòng thì những dòng đó chưa có số tiền.
-    const spare = Math.min(...lines.filter((l) => l.trim() && l.includes('\t')).map((l) => (/\s*$/.exec(l)[0].match(/\t/g) || []).length));
-
     /** Một dòng → { who: các khách khớp, amount: chữ của số tiền } | { why }. */
     function split(line) {
         const cells = line.split('\t').map(unquote);
         if (cells.length > 1) {   // nhiều cột: ô cuối là số tiền; mã, tên nằm ở ô nào phía trước cũng được
-            const last = Math.max(1, cells.length - 1 - spare), before = cells.slice(0, last), hit = before.map(find), found = hit.filter((x) => x.length);
-            const who = found.length ? found.reduce((x, y) => x.filter((c) => y.includes(c))) : find(before.join(' '));
+            const amount = cells.pop(), hit = cells.map(find), found = hit.filter((x) => x.length);
+            const who = found.length ? found.reduce((x, y) => x.filter((c) => y.includes(c))) : find(cells.join(' '));
             if (!who.length) return { why: found.length ? 'dòng này có tên của hai khách khác nhau' : 'không có khách nào tên hay mã này trong bảng' };
-            // "tên | tháng trước | mục tiêu": không biết cột nào là mục tiêu.
-            const two = cells[last] && found.length && before.slice(hit.lastIndexOf(found[found.length - 1]) + 1).some(numeric);
-            return two ? { why: TWO } : { who, amount: cells[last] };
+            // "khách | tháng trước | mục tiêu": không biết cột nào là mục tiêu; cột mục tiêu để trống thì đừng lấy số tháng trước.
+            const more = found.length && cells.slice(hit.lastIndexOf(found[found.length - 1]) + 1).some(numeric);
+            return more ? { why: amount ? TWO : `cột cuối đang trống: ${JUST}` } : { who, amount };
         }
         // Một cột: tên có thể có dấu phẩy, dấu cách, chữ số; số tiền cũng vậy → thử từng chỗ ngắt, chỉ nhận khi đúng một chỗ hợp lệ.
         const s = cells[0], cuts = [];
@@ -87,7 +83,7 @@ export function readPasted(text, rows) {
         return cut || { why: find(s).length ? 'không có số tiền' : 'không có khách nào tên hay mã này trong bảng' };
     }
 
-    lines.forEach((raw, i) => {
+    text.split(/\r?\n/).forEach((raw, i) => {
         if (!raw.trim()) return;
         const line = i + 1, miss = (why) => bad.push({ line, text: sample(raw), why }), got = split(raw);
         if (got.why) return miss(got.why);
