@@ -120,7 +120,7 @@ def _products(start, end, igs, chf, chparams, old=None) -> list[dict]:
 	hộp đã trừ trả, nên qty_out, qty_ret, customers của mã đó = None."""
 	rows = [] if not igs else frappe.db.sql(
 		f"""
-		SELECT sii.item_code, MAX(sii.item_name) AS item_name, sii.stock_uom AS uom,
+		SELECT sii.item_code, MAX(COALESCE(i.item_name, sii.item_name)) AS item_name, sii.stock_uom AS uom,
 		       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN 0 ELSE sii.net_amount END), 0) AS gross,
 		       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN sii.net_amount ELSE 0 END), 0) AS ret,
 		       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN 0 ELSE sii.stock_qty END), 0) AS qty_out,
@@ -128,6 +128,7 @@ def _products(start, end, igs, chf, chparams, old=None) -> list[dict]:
 		       COUNT(DISTINCT CASE WHEN si.is_return = 1 THEN NULL ELSE si.customer END) AS customers
 		FROM `tabSales Invoice Item` sii
 		JOIN `tabSales Invoice` si ON si.name = sii.parent
+		LEFT JOIN `tabItem` i ON i.name = sii.item_code
 		WHERE si.docstatus = 1
 		  AND IFNULL(si.is_opening, 'No') != 'Yes'
 		  AND si.posting_date BETWEEN %(s)s AND %(e)s

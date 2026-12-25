@@ -230,6 +230,14 @@ const NHOM = {
         T.check('hết phiên: nút tải lại cả trang', khung && !await p.$('.kd-error') && await p.$('.kd-kpi-card'));
         await p.context().close();
 
+        const banDo = [];
+        for (const xu of [(r) => r.abort(), (r) => r.fulfill({ status: 503, body: 'x' })]) {
+            const m = await w.mo('#/', { truoc: (x) => x.route(/vn34\.geo\.json/, xu) });
+            banDo.push(await m.$$eval('#kd-view .kd-text-muted', (l) => l.map((e) => e.innerText.trim()).find((x) => /bản đồ:/.test(x))));
+            await m.context().close();
+        }
+        T.same('không tải được bản đồ: nói bằng tiếng Việt', banDo, ['Không vẽ được bản đồ: không kết nối được máy chủ. Kiểm tra mạng rồi tải lại trang.', 'Không vẽ được bản đồ: máy chủ báo lỗi (mã 503).']);
+
         const q = await w.mo('#/them', { truoc: (x) => x.route((u) => u.pathname.endsWith('/views/npp.js'), (r) => (hu ? r.abort() : r.continue())) });
         hu = true;
         await q.evaluate(() => { location.hash = '#/npp'; }); await cho(100); await T.yen(q);

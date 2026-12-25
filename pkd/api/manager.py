@@ -36,7 +36,6 @@ from pkd.api._debt_gl import aging, channel_debt, debtors, gl_balances
 from pkd.api._history import (
 	came_back,
 	growth,
-	lifetime,
 	month_label,
 	of_roster,
 	old_only,
@@ -45,6 +44,7 @@ from pkd.api._history import (
 	span_label,
 	with_history,
 )
+from pkd.api._metrics import life_segment, rev_90
 from pkd.api.customer import customer_history, yearly_sales
 from pkd.api.report import _fiscal_years, _pick_fy, fy_history, fy_pair, previous_fy, with_old_years
 from pkd.api.utils import (
@@ -147,23 +147,6 @@ def _rank_of(avg_month, rank_a, rank_b) -> str:
 	return "A" if avg_month >= rank_a else ("B" if avg_month >= rank_b else "C")
 
 
-def _segment_of(last, first, days_since, r90, p90, today, settings) -> str:
-	"""Segment vòng đời — ngưỡng từ PKD Settings (mặc định trùng npp: 30/90/1.2/0.8)."""
-	if last is None:
-		return "Chưa mua"
-	if days_since > (settings.ngay_mat or 90):
-		return "Mất"
-	if days_since > (settings.ngay_ngu_dong or 30):
-		return "Ngủ đông"
-	if first and getdate(first) >= add_days(today, -90):
-		return "Mới"
-	if r90 > p90 * (settings.nguong_tang_truong or 1.2):
-		return "Tăng trưởng"
-	if r90 < p90 * (settings.nguong_suy_giam or 0.8):
-		return "Suy giảm"
-	return "Ổn định"
-
-
 def _order_dates(names, spans) -> dict:
 	"""{khách: {first, last, orders: hoá đơn ERPNext đầu / cuối, số hoá đơn, first_buy: hoá đơn BÁN đầu tiên | None}}, mọi thời gian.
 	Khách có số ở hệ thống cũ (spans): hoá đơn đầu kỳ là công nợ chuyển sang, không phải lần mua — lần mua thật nằm ở số cũ. Khách
@@ -181,15 +164,6 @@ def _order_dates(names, spans) -> dict:
 		if not r["opening"]:
 			x["first_buy"] = r["first_buy"]
 	return out
-
-
-def _life_segment(span, first, last, r90, p90, partial, today, settings) -> str:
-	"""_segment_of với lần mua đầu / cuối tính cả hệ thống cũ (span = History.spans().get(khách)). Không xét tăng / giảm ("Ổn định" như
-	_metrics) khi partial (History.unsettled), hay khi khách quen có hoá đơn ERPNext đầu tiên trong 90 ngày qua: chưa có kỳ trước."""
-	unsettled = partial or (first and getdate(first) >= add_days(today, -90))
-	first, last = lifetime(span, first, last)
-	seg = _segment_of(last, first, date_diff(today, last) if last else None, r90, p90, today, settings)
-	return "Ổn định" if unsettled and seg in ("Tăng trưởng", "Suy giảm") else seg
 
 
 def _growth_block(so, value, start, today, months, revenue) -> dict:
@@ -268,7 +242,6 @@ def _overview(channel, months, so) -> dict:
 	spans = so.spans() if so else {}
 	partial = bool(so) and so.touches(start, end)
 	gap = so.window(start, end)["gap"] if so else []
-	unsettled = bool(so) and so.unsettled(today)
 	lost_days = int(settings.ngay_mat or 90)
 
 	# ── Per-customer (kỳ [start, today]) ────────────────────────────────
@@ -290,16 +263,7 @@ def _overview(channel, months, so) -> dict:
 	cd = channel_debt(names, today)
 	closed = channel_debt(closed_debtors(channel, names), today)
 	dates = _order_dates(names, spans)
-	rev90 = _sum_by_customer(
-		"""SELECT customer AS k, COALESCE(SUM(net_total),0) AS v FROM `tabSales Invoice`
-		   WHERE docstatus=1 AND customer IN %s AND posting_date BETWEEN %s AND %s
-		     AND IFNULL(is_opening,'No')!='Yes' GROUP BY customer""",
-		(names, add_days(today, -90), today))
-	prev90 = _sum_by_customer(
-		"""SELECT customer AS k, COALESCE(SUM(net_total),0) AS v FROM `tabSales Invoice`
-		   WHERE docstatus=1 AND customer IN %s AND posting_date BETWEEN %s AND %s
-		     AND IFNULL(is_opening,'No')!='Yes' GROUP BY customer""",
-		(names, add_days(today, -180), add_days(today, -90)))
+	rev90 = rev_90(names, today, so)
 
 	month = today.month
 	is_tet = month >= 11 or month <= 2
@@ -339,7 +303,7 @@ def _overview(channel, months, so) -> dict:
 		else:
 			status = "Ngủ đông"; n_dormant += 1
 
-		segment = _life_segment(span, first, last, rev90.get(name, 0.0), prev90.get(name, 0.0), unsettled, today, settings)
+		segment = life_segment(span, first, last, *rev90[name], today, settings)
 		seg_count[segment] = seg_count.get(segment, 0) + 1
 
 		is_new = bool(first and not span and getdate(first) >= start)
@@ -503,15 +467,12 @@ def _item_labels(codes) -> dict:
 
 
 def _merge_items(boxes, pair, money, old_rows) -> list:
-	"""Bảng mã hàng khi kỳ này hoặc kỳ trước có tháng của hệ thống cũ. boxes = các dòng bán theo THÙNG trên hoá đơn [{item_code,
-	item_name, item_group, revenue, qty}], mã đổi tên thì mỗi tên một dòng; pair = cặp kỳ so được (History.pair) | None;
+	"""Bảng mã hàng khi kỳ này hoặc kỳ trước có tháng của hệ thống cũ. boxes = các mã bán theo THÙNG trên hoá đơn [{item_code,
+	item_name, item_group, revenue, qty}]; pair = cặp kỳ so được (History.pair) | None;
 	money(a, b) / old_rows(a, b) = {mã: doanh số hoá đơn mọi đơn vị} / {mã: số cũ} trong [a, b], None = cả kỳ đang xem.
 	→ mỗi mã một dòng: revenue cả kỳ, mọi đơn vị tính, gồm số cũ (luôn cùng cách tính với hai số đem so); qty = số thùng trên hoá
 	đơn | None; compare [kỳ này, kỳ trước] của cặp kỳ | None, prev_revenue + growth_pct theo compare; chưa nối với mã nào: old_only."""
-	rows, cur, prev, labels = {}, {}, {}, {}
-	for r in boxes:
-		x = rows.setdefault(r["item_code"], {**r, "qty": 0.0})
-		x["qty"] += r["qty"]
+	rows, cur, prev, labels = {r["item_code"]: dict(r) for r in boxes}, {}, {}, {}
 
 	def total(a, b):
 		old = old_rows(a, b)
@@ -568,20 +529,21 @@ def _products(channel, months, so) -> dict:
 			"coverage": [], "movers": {"up_abs": [], "up_pct": [], "down": [], "new": []}, **history}
 
 	cur = frappe.db.sql(
-		"""SELECT sii.item_code, sii.item_name, i.item_group,
+		"""SELECT sii.item_code, i.item_name, i.item_group,
 		          COALESCE(SUM(sii.net_amount),0) AS rev, COALESCE(SUM(sii.qty),0) AS qty
 		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
 		   JOIN `tabItem` i ON sii.item_code=i.item_code
 		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
 		     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s
-		   GROUP BY sii.item_code, sii.item_name, i.item_group ORDER BY rev DESC, sii.item_code, sii.item_name""",
+		   GROUP BY sii.item_code, i.item_name, i.item_group ORDER BY rev DESC, sii.item_code""",
 		(names, start, end, tuple(BOX_UOMS)), as_dict=True)
 	prev_rows = frappe.db.sql(
-		"""SELECT sii.item_code, sii.item_name, COALESCE(SUM(sii.net_amount),0) AS rev
+		"""SELECT sii.item_code, i.item_name, COALESCE(SUM(sii.net_amount),0) AS rev
 		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
+		   JOIN `tabItem` i ON sii.item_code=i.item_code
 		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
 		     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s
-		   GROUP BY sii.item_code, sii.item_name""",
+		   GROUP BY sii.item_code, i.item_name""",
 		(names, prev_start, prev_end, tuple(BOX_UOMS)), as_dict=True)
 	prev = {r["item_code"]: flt(r["rev"]) for r in prev_rows}
 	name_of = {r["item_code"]: r["item_name"] for r in prev_rows}
@@ -629,12 +591,13 @@ def _products(channel, months, so) -> dict:
 		 "total_npp": total_kh, "missing": total_kh - int(r["buyers"]), "revenue": flt(r["rev"]),
 		 "coverage_pct": (int(r["buyers"]) / total_kh * 100) if total_kh else 0}
 		for r in frappe.db.sql(
-			"""SELECT sii.item_code, sii.item_name, COUNT(DISTINCT si.customer) AS buyers,
+			"""SELECT sii.item_code, i.item_name, COUNT(DISTINCT si.customer) AS buyers,
 			          COALESCE(SUM(sii.net_amount),0) AS rev
 			   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
+			   JOIN `tabItem` i ON sii.item_code=i.item_code
 			   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
 			     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s
-			   GROUP BY sii.item_code, sii.item_name""", (names, start, end, tuple(BOX_UOMS)), as_dict=True)
+			   GROUP BY sii.item_code, i.item_name""", (names, start, end, tuple(BOX_UOMS)), as_dict=True)
 		if int(r["buyers"]) < total_kh],
 		key=lambda x: (x["coverage_pct"], -x["revenue"], x["item_code"] or ""))[:40]
 
@@ -995,17 +958,9 @@ def _action_center(channel, so) -> dict:
 	spans = so.spans() if so else {}
 	fl = _order_dates(names, spans)
 	cd = channel_debt(names, today)
-	rev90 = _sum_by_customer(
-		"SELECT customer AS k, COALESCE(SUM(net_total),0) AS v FROM `tabSales Invoice` "
-		"WHERE docstatus=1 AND customer IN %s AND posting_date BETWEEN %s AND %s AND IFNULL(is_opening,'No')!='Yes' GROUP BY customer",
-		(names, add_days(today, -90), today))
-	prev90 = _sum_by_customer(
-		"SELECT customer AS k, COALESCE(SUM(net_total),0) AS v FROM `tabSales Invoice` "
-		"WHERE docstatus=1 AND customer IN %s AND posting_date BETWEEN %s AND %s AND IFNULL(is_opening,'No')!='Yes' GROUP BY customer",
-		(names, add_days(today, -180), add_days(today, -90)))
+	rev90 = rev_90(names, today, so)
 
 	hs = flt(settings.he_so_qua_nhip) or 1.5
-	unsettled = bool(so) and so.unsettled(today)
 	rows, stopped = [], 0
 	for c in names:
 		info = cust.get(c, {})
@@ -1014,9 +969,9 @@ def _action_center(channel, so) -> dict:
 		days_since = date_diff(today, last) if last else None
 		_cd = cd.get(c, {}); d = _cd.get("balance", 0.0); od = _cd.get("overdue", 0.0)
 		o90 = _cd.get("buckets", {}).get("over_90", 0.0)
-		r90 = rev90.get(c, 0.0); p90 = prev90.get(c, 0.0)
+		r90, p90 = rev90[c]
 
-		seg = _life_segment(spans.get(c), first, last, r90, p90, unsettled, today, settings)
+		seg = life_segment(spans.get(c), first, last, r90, p90, today, settings)
 		if not last and c in spans and od <= 0:   # chỉ mua ở hệ thống cũ
 			stopped += seg in ("Ngủ đông", "Mất")
 			continue
@@ -1086,10 +1041,11 @@ def slow_skus(channel: str, days: int = 60) -> list[dict]:
 		"WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date >= %s AND sii.uom IN %s",
 		(names, add_days(today, -days), tuple(BOX_UOMS)))}
 	rows = frappe.db.sql(
-		"""SELECT sii.item_code, sii.item_name, MAX(si.posting_date) AS last_sold, COALESCE(SUM(sii.qty),0) AS qty
+		"""SELECT sii.item_code, i.item_name, MAX(si.posting_date) AS last_sold, COALESCE(SUM(sii.qty),0) AS qty
 		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
+		   JOIN `tabItem` i ON sii.item_code=i.item_code
 		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date >= %s AND sii.uom IN %s
-		   GROUP BY sii.item_code, sii.item_name ORDER BY last_sold ASC, sii.item_code, sii.item_name""",
+		   GROUP BY sii.item_code, i.item_name ORDER BY last_sold ASC, sii.item_code""",
 		(names, add_days(today, -365), tuple(BOX_UOMS)), as_dict=True)
 	return [
 		{"item_code": r["item_code"], "item_name": r["item_name"], "last_sold": str(r["last_sold"]),
@@ -1238,9 +1194,7 @@ def _customer_detail(channel, customer, months, so) -> dict:
 	hs = flt(settings.he_so_qua_nhip) or 1.5
 	overdue_reorder = bool(avg_cycle and days_since is not None and days_since > avg_cycle * hs)
 
-	r90 = rev_between(add_days(today, -90), today)
-	p90 = rev_between(add_days(today, -180), add_days(today, -90))
-	seg = _life_segment(span, first, last, r90, p90, bool(so) and so.unsettled(today), today, settings)
+	seg = life_segment(span, first, last, *rev_90([customer], today, so)[customer], today, settings)
 
 	# ── Xu hướng 12 tháng + overlay năm trước ───────────────────────────
 	trend_start = get_first_day(add_months(today, -11))
@@ -1301,13 +1255,13 @@ def _customer_detail(channel, customer, months, so) -> dict:
 
 	# ── Sản phẩm (không margin) ─────────────────────────────────────────
 	cur_sku = frappe.db.sql(
-		"SELECT sii.item_code, sii.item_name, i.item_group, COALESCE(SUM(sii.net_amount),0) AS rev, "
+		"SELECT sii.item_code, i.item_name, i.item_group, COALESCE(SUM(sii.net_amount),0) AS rev, "
 		"COALESCE(SUM(sii.qty),0) AS qty "
 		"FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name "
 		"JOIN `tabItem` i ON sii.item_code=i.item_code "
 		"WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date BETWEEN %s AND %s "
 		"AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s "
-		"GROUP BY sii.item_code, sii.item_name, i.item_group ORDER BY rev DESC, sii.item_code, sii.item_name",
+		"GROUP BY sii.item_code, i.item_name, i.item_group ORDER BY rev DESC, sii.item_code",
 		(customer, start, end, tuple(BOX_UOMS)), as_dict=True)
 	prev_sku = {r["item_code"]: flt(r["rev"]) for r in frappe.db.sql(
 		"SELECT sii.item_code, COALESCE(SUM(sii.net_amount),0) AS rev "
@@ -1385,12 +1339,13 @@ def _customer_detail(channel, customer, months, so) -> dict:
 		{"item_code": r["item_code"], "item_name": r["item_name"], "channel_revenue": flt(r["rev"]),
 		 "buyers": int(r["buyers"]), "total_npp": total_kh}
 		for r in frappe.db.sql(
-			"SELECT sii.item_code, sii.item_name, COALESCE(SUM(sii.net_amount),0) AS rev, "
+			"SELECT sii.item_code, i.item_name, COALESCE(SUM(sii.net_amount),0) AS rev, "
 			"COUNT(DISTINCT si.customer) AS buyers "
 			"FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name "
+			"JOIN `tabItem` i ON sii.item_code=i.item_code "
 			"WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date>=%s "
 			"AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s "
-			"GROUP BY sii.item_code, sii.item_name ORDER BY rev DESC, sii.item_code, sii.item_name",
+			"GROUP BY sii.item_code, i.item_name ORDER BY rev DESC, sii.item_code",
 			(names, add_days(today, -365), tuple(BOX_UOMS)), as_dict=True)
 		if r["item_code"] not in bought_skus][:25]
 

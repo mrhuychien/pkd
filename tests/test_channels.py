@@ -166,9 +166,9 @@ def unsettled(t) -> bool:
 	return touches(iso(t).replace(day=1) - 179 * DAY, t)
 
 
-def segment(w, k, own, ref, sp, r90, p90, partial, managed=False):
-	"""Phân khúc tại `ref`. managed: luật của Quản lý kênh (90 ngày trước = 0 mà nay có mua → tăng trưởng, trừ khách quen vừa có
-	hoá đơn ERPNext đầu tiên: chưa có kỳ trước để so)."""
+def segment(w, k, own, ref, sp, r90, p90, partial):
+	"""Phân khúc tại `ref`, một luật cho mọi màn: 90 ngày trước = 0 mà nay có mua → tăng trưởng, trừ khách quen vừa có hoá đơn ERPNext
+	đầu tiên (chưa có kỳ trước để so)."""
 	first, last = life(w, k, own, ref, sp)
 	if not last:
 		return "Chưa mua"
@@ -179,7 +179,7 @@ def segment(w, k, own, ref, sp, r90, p90, partial, managed=False):
 		return "Ngủ đông"
 	if (ref - first).days <= 90:
 		return "Mới"
-	if partial or (min(own) >= ref - 90 * DAY if managed else not p90):
+	if partial or own and min(own) >= ref - 90 * DAY:
 		return "Ổn định"
 	return "Tăng trưởng" if r90 > p90 * 1.2 else "Suy giảm" if r90 < p90 * 0.8 else "Ổn định"
 
@@ -543,9 +543,9 @@ def ql_tongquan_(w):
 					bad(f"{at_} khách mới, mua lại", {r["customer"] for r in d["customers"] if r["is_new"]} == new
 						and {r["customer"] for r in d["customers"] if r["is_back"]} == again and (T["new"], T["back"]) == (len(new), len(again)),
 						(new, again))
-					late = money(w, t - 90 * DAY, t, ch, "roster", by="customer", old=False)
-					early = money(w, t - 180 * DAY, t - 90 * DAY, ch, "roster", by="customer", old=False)
-					seg = {k: segment(w, k, fl.get(k, []), t, sp, late.get(k, 0), early.get(k, 0), unsettled(t), True)
+					late = money(w, t - 89 * DAY, t, ch, "roster", by="customer", old=False)
+					early = money(w, t - 179 * DAY, t - 90 * DAY, ch, "roster", by="customer", old=False)
+					seg = {k: segment(w, k, fl.get(k, []), t, sp, late.get(k, 0), early.get(k, 0), unsettled(t))
 						for k in names}
 					bad(f"{at_} phân khúc", {r["customer"]: r["segment"] for r in d["customers"]} == seg
 						and {k: v for k, v in d["segments"].items() if v} == dict(Counter(seg.values())), d["segments"])
@@ -690,9 +690,9 @@ def ql_chitieu_(w):
 					bad(f"{at_} khoá khác", {r["customer"]: (r["suggested"], r["target"]) for r in d["rows"]} ==
 						{r["customer"]: (r["suggested"], r["target"]) for r in b["rows"]} and d["expected_pace_pct"] == b["expected_pace_pct"])
 				a, b = manager.action_center(ch, 1), manager.action_center(ch)
-				late = money(w, t - 90 * DAY, t, ch, "roster", by="customer", old=False)
-				early = money(w, t - 180 * DAY, t - 90 * DAY, ch, "roster", by="customer", old=False)
-				want = {k: segment(w, k, fl.get(k, []), t, sp, late.get(k, 0), early.get(k, 0), unsettled(t), True) for k in roster(w, ch)}
+				late = money(w, t - 89 * DAY, t, ch, "roster", by="customer", old=False)
+				early = money(w, t - 179 * DAY, t - 90 * DAY, ch, "roster", by="customer", old=False)
+				want = {k: segment(w, k, fl.get(k, []), t, sp, late.get(k, 0), early.get(k, 0), unsettled(t)) for k in roster(w, ch)}
 				got, was = ({r["customer"]: r for r in x["rows"]} for x in (a, b))
 				# Chỉ mua ở hệ thống cũ, không nợ quá hạn: không nằm trong danh sách, đếm những người đã nghỉ
 				idle = {k for k in want if k in sp and k not in fl and not was.get(k, {}).get("overdue")}
@@ -758,8 +758,8 @@ def ql_khach_(w):
 						bad(f"{at_} hạng", near(d["profile"]["avg_monthly"], year / days * 365 / 12) and d["profile"]["rank"] == rank(year / days * 365 / 12))
 						debt = d["finance"]["debt"]
 						bad(f"{at_} DSO", (d["finance"]["dso"] is None and not year) or near(d["finance"]["dso"], debt / year * days, 0.01), d["finance"]["dso"])
-						seg = segment(w, k, fl.get(k, []), t, sp, money(w, t - 90 * DAY, t, who=me, old=False),
-							money(w, t - 180 * DAY, t - 90 * DAY, who=me, old=False), unsettled(t), True)
+						seg = segment(w, k, fl.get(k, []), t, sp, money(w, t - 89 * DAY, t, who=me, old=False),
+							money(w, t - 179 * DAY, t - 90 * DAY, who=me, old=False), unsettled(t))
 						bad(f"{at_} phân khúc", d["profile"]["segment"] == seg, (d["profile"]["segment"], seg))
 						bad(f"{at_} khách chỉ có ở hệ thống cũ", d["profile"]["last_old"] == (lab(ym(sp[k][1])) if k in sp and k not in fl else None))
 						partial, merged = touches(start, t), touches(start, t) or touches(ps, pe)

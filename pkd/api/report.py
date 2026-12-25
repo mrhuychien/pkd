@@ -334,22 +334,24 @@ def _business_report(fiscal_year, channel, so) -> dict:
 
 	# ── Top sản phẩm: doanh thu net + số lượng net (đơn vị trên hoá đơn) ────
 	def products(a, b, order_col="net", limit="") -> list:
+		"""Mỗi mã hàng một dòng, theo tên hiện tại; dòng hoá đơn không ghi mã thì theo tên, mỗi tên một dòng."""
 		p: dict = {"s": a, "e": b}
 		f = _group_filter_sql(channel, cmap, p)
 		# order_col, limit là literal của mã nguồn — không phải input.
 		return frappe.db.sql(
 			f"""
-			SELECT sii.item_code, sii.item_name,
+			SELECT sii.item_code, MAX(COALESCE(i.item_name, sii.item_name)) AS item_name,
 			       COALESCE(SUM(sii.net_amount), 0) AS net,
 			       COALESCE(SUM(sii.qty), 0) AS qty,
 			       COALESCE(SUM(sii.stock_qty), 0) AS boxes
 			FROM `tabSales Invoice Item` sii
 			JOIN `tabSales Invoice` si ON si.name = sii.parent
+			LEFT JOIN `tabItem` i ON i.name = sii.item_code
 			WHERE si.docstatus = 1
 			  AND IFNULL(si.is_opening, 'No') != 'Yes'
 			  AND si.posting_date BETWEEN %(s)s AND %(e)s{f}
-			GROUP BY sii.item_code, sii.item_name
-			ORDER BY {order_col} DESC, sii.item_code, sii.item_name
+			GROUP BY sii.item_code, IF(i.name IS NULL, sii.item_name, '')
+			ORDER BY {order_col} DESC, sii.item_code, item_name
 			{limit}
 			""",
 			p,

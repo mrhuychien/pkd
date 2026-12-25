@@ -1,7 +1,8 @@
 """Cùng một con số thì mọi màn của /kd phải ra như nhau, và đúng: công nợ của một khách, của một kênh, của cả phòng; chu kỳ đặt hàng;
-Khám phá cộng đủ mọi hoá đơn; hai dòng bằng nhau luôn cùng một thứ tự.
+phân khúc của một khách; mặt hàng đổi tên vẫn là một dòng; Khám phá cộng đủ mọi hoá đơn; hai dòng bằng nhau luôn cùng một thứ tự.
 
-Chạy: BC_TEST_DB=pkd_test_figures python3 -B tests/test_figures.py [debt cycle explore order]   (cần repo bc, xem kd_seed.py)
+Chạy: BC_TEST_DB=pkd_test_figures python3 -B tests/test_figures.py [debt cycle segment rename explore order]   (cần repo bc, xem
+kd_seed.py)
 """
 import csv
 import datetime
@@ -170,6 +171,86 @@ def cycle_(w):
 	c("… có gặp khách quá nhịp", bool(late), late)
 
 
+# ═══ Phân khúc khách ═════════════════════════════════════════════════════════
+def segment_(w):
+	print("\n── Phân khúc khách: một khách một phân khúc, mọi màn ──")
+	frappe.db.sql("UPDATE `tabSales Invoice` SET docstatus = 2")
+	frappe.db.commit()
+	w.live = []
+	cases = (   # [(cách nay bao nhiêu ngày, mua bao nhiêu triệu)] → phân khúc
+		([(180, 100), (90, 10), (14, 10)], "Ổn định"),              # ngày thứ 90 chỉ thuộc kỳ trước, ngày thứ 180 không thuộc kỳ nào
+		([(200, 10), (90, 10), (89, 3), (5, 5)], "Ổn định"),
+		([(200, 10), (14, 5)], "Tăng trưởng"),                      # 90 ngày trước không mua, nay mua lại
+		([(100, 10), (14, 13)], "Tăng trưởng"),
+		([(100, 10), (14, 7)], "Suy giảm"),
+		([(90, 10), (14, 13)], "Mới"),
+		([(100, 10), (44, 10)], "Ngủ đông"),
+		([(100, 10)], "Mất"),
+		([], "Chưa mua"),
+		([(100, 10), (14, 10), (-20, 50)], "Ổn định"))              # hoá đơn ghi ngày chưa tới: chưa tính vào doanh số
+	npp, mt = of(w, "npp"), of(w, "mt")
+	who = [*npp, *mt][:len(cases)]
+	want = {k: seg for k, (_, seg) in zip(who, cases)}
+	day = lambda n: (D(TODAY) - datetime.timedelta(days=n)).isoformat()  # noqa: E731
+	bills = [{"day": day(n), "customer": k, "amount": v * 1_000_000} for k, (bought, _) in zip(who, cases) for n, v in bought]
+	with K.billed(w, *bills), K.on(TODAY):
+		got = {"Khách": {k: customer.get_customer_detail(k)["segment"] for k in who}}
+		for name, ch, own in (("npp", "npp", npp), ("mt", "mt", mt)):
+			own = [k for k in own if k in want]
+			for months in (1, 3, 12):
+				seen = {r["customer"]: r["segment"] for r in manager.overview(ch, months)["customers"]}
+				got[f"Tổng quan kênh {name}, {months} tháng"] = {**want, **{k: seen[k] for k in own}}
+			got[f"Hồ sơ khách {name}"] = {**want, **{k: manager.customer_detail(ch, k)["profile"]["segment"] for k in own}}
+			got[f"Cần xử lý {name}"] = {**want, **{r["customer"]: r["segment"] for r in manager.action_center(ch)["rows"] if r["customer"] in want}}
+		for name, seen in got.items():
+			c(f"{name}: đúng phân khúc", seen == want, {k: (v, want[k]) for k, v in seen.items() if v != want[k]})
+		counts = {r["segment"]: r["count"] for r in channel.get_npp_dashboard()["segments"]}
+		c("Kênh NPP: số khách mỗi phân khúc", counts == {s: [want[k] for k in npp].count(s) for s in {want[k] for k in npp}}, counts)
+
+
+# ═══ Mặt hàng đổi tên ════════════════════════════════════════════════════════
+def rename_(w):
+	print("\n── Mặt hàng đổi tên giữa chừng ──")
+	frappe.db.sql("UPDATE `tabSales Invoice` SET docstatus = 2")
+	frappe.db.commit()
+	w.live = []
+	x, y, z = of(w, "npp")[1:4]
+	total = len(of(w, "npp"))
+	sold = lambda day, who, amount, item, name=None: {"day": day, "customer": who, "amount": amount * 1_000_000, "item": item, "uom": "Thùng",  # noqa: E731
+		**({"name": name} if name else {})}
+	before = {"MH05": "Zz tên trước khi đổi", "MH06": "Aa tên trước khi đổi", "MH01": "Zz hàng Tết tên trước"}   # tên ghi trên hoá đơn cũ
+	bills = [sold("2026-08-10", x, 30, "MH05", before["MH05"]), sold("2026-08-20", y, 10, "MH05"),   # kỳ trước 40
+		sold("2026-10-05", x, 45, "MH05", before["MH05"]), sold("2026-11-05", y, 5, "MH05"), sold("2026-12-05", z, 10, "MH05"),   # kỳ này 60
+		sold("2026-03-10", x, 7, "MH06", before["MH06"]), sold("2026-05-10", y, 8, "MH06"),   # lâu không bán
+		sold("2026-12-01", x, 3, None, "Dòng ghi tay một"), sold("2026-12-02", x, 2, None, "Dòng ghi tay hai")]
+	name = w.item_name
+	with K.billed(w, *bills), K.on(TODAY):
+		d = manager.products("npp", 3)
+		row = lambda r, *k: tuple(r[i] / 1e6 if i in ("revenue", "prev_revenue", "delta", "channel_revenue", "net") else r[i] for i in k)  # noqa: E731
+		got = [row(r, "item_code", "item_name", "revenue", "prev_revenue", "growth_pct", "qty") for r in d["top"]]
+		c("Sản phẩm kênh: một dòng, tên hiện tại, đủ tiền hai kỳ", got == [("MH05", name["MH05"], 60, 40, 50, 3)], got)
+		got = {k: [row(r, "item_code", "item_name", "revenue", "prev_revenue", "delta") for r in v] for k, v in d["movers"].items() if v}
+		one = [("MH05", name["MH05"], 60, 40, 20)]
+		c("… tăng giảm: một dòng, không báo mã mới", got == {"up_abs": one, "up_pct": one}, got)
+		got = [row(r, "item_code", "item_name", "buyers", "missing", "revenue") for r in d["coverage"]]
+		c("… độ phủ: đếm đủ khách mua dưới cả hai tên", got == [("MH05", name["MH05"], 3, total - 3, 60)], got)
+		got = [row(r, "item_code", "item_name", "last_sold", "qty") for r in manager.slow_skus("npp")]
+		c("Mã bán chậm: một dòng, lần bán gần nhất", got == [("MH06", name["MH06"], "2026-05-10", 2)], got)
+		d = manager.customer_detail("npp", x, 3)
+		got = [row(r, "item_code", "item_name", "revenue", "prev_revenue", "growth_pct") for r in d["products"]]
+		c("Hồ sơ khách: một dòng, đủ tiền hai kỳ", got == [("MH05", name["MH05"], 45, 30, 50)], got)
+		got = [row(r, "item_code", "item_name", "channel_revenue", "buyers") for r in d["products_not_bought"]]
+		c("… mã chưa nhập: một dòng", got == [("MH06", name["MH06"], 15, 2)], got)
+		got = [row(r, "item_code", "item_name", "net") for r in report.get_business_report()["top_products_revenue"]]
+		c("Kinh doanh chung: mỗi mã một dòng, dòng không ghi mã thì mỗi tên một dòng", got == [("MH05", name["MH05"], 100), ("MH06", name["MH06"], 8),
+			(None, "Dòng ghi tay một", 3), (None, "Dòng ghi tay hai", 2)], got)
+		got = [row(r, "item_code", "item_name", "qty") for r in manager.products("npp", 12, 1)["top"] if r["item_code"] == "MH05"]
+		c("Sản phẩm kênh, kỳ có số hệ thống cũ: vẫn một dòng, đủ số thùng", got == [("MH05", name["MH05"], 5)], got)
+	with K.billed(w, sold("2026-12-01", x, 4, "MH01", before["MH01"]), sold("2026-12-02", y, 6, "MH01")), K.on(TODAY):
+		got = [row(r, "item_code", "item_name", "net") for r in tet_business.get_tet_business()["products"]]
+		c("Tết: một dòng, tên hiện tại", got == [("MH01", name["MH01"], 10)], got)
+
+
 # ═══ Khám phá ════════════════════════════════════════════════════════════════
 def explore_(w):
 	print("\n── Khám phá ──")
@@ -262,7 +343,7 @@ def order_(w):
 		c("Sản phẩm kênh: 12 mã tăng bằng nhau thì 10 mã đầu theo thứ tự mã", got == [codes[:10]] * 2, got)
 
 
-GROUPS = {"debt": debt_, "cycle": cycle_, "explore": explore_, "order": order_}
+GROUPS = {"debt": debt_, "cycle": cycle_, "segment": segment_, "rename": rename_, "explore": explore_, "order": order_}
 
 
 def main():

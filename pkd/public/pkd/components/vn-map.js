@@ -17,7 +17,8 @@ function loadGeo() {
         const v = (window.PKD_CONTEXT || {}).assetVersion || '1';
         // Tương đối với CHÍNH module (/kd-assets/<ver>/components/) → cùng phiên bản đường dẫn.
         _geoPromise = fetch(new URL(`../data/vn34.geo.json?v=${encodeURIComponent(v)}`, import.meta.url))
-            .then((r) => { if (!r.ok) throw new Error('Không tải được dữ liệu bản đồ (' + r.status + ')'); return r.json(); })
+            .catch(() => { throw new Error('không kết nối được máy chủ. Kiểm tra mạng rồi tải lại trang.'); })
+            .then((r) => { if (!r.ok) throw new Error(`máy chủ báo lỗi (mã ${r.status}).`); return r.json(); })
             .catch((e) => { _geoPromise = null; throw e; });
     }
     return _geoPromise;

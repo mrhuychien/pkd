@@ -26,27 +26,50 @@ SEGMENT_RANK = {
 }
 
 
-def _classify(last_order, first_order, rev90, prev90, ref, settings) -> str:
-	"""Segment 1 khách tại mốc `ref` (thứ tự ưu tiên theo frappe-sales-analytics)."""
-	days_since = (ref - getdate(last_order)).days
-	first_days = (ref - getdate(first_order)).days
-	if days_since > settings.ngay_mat:
+def life_segment(span, first, last, rev90, prev90, ref, settings) -> str:
+	"""Phân khúc vòng đời của một khách tại ngày `ref` — một luật cho mọi màn (thứ tự ưu tiên theo frappe-sales-analytics).
+
+	first, last: hoá đơn ERPNext đầu / cuối tới ref; span = History.spans().get(khách) → lần mua đầu / cuối tính cả hệ thống cũ, chưa
+	có lần nào → "Chưa mua". rev90 = doanh số 90 ngày tới ref, prev90 = 90 ngày liền trước đó: 0 mà nay có mua là tăng trưởng, None =
+	chưa so được nên không xét tăng / giảm. Khách quen có hoá đơn ERPNext đầu tiên trong 90 ngày qua cũng vậy: kỳ trước của họ
+	nằm ở hệ thống cũ."""
+	if first and (ref - getdate(first)).days <= 90:
+		prev90 = None
+	first, last = lifetime(span, first, last)
+	if not last:
+		return "Chưa mua"
+	days_since = (ref - min(last, ref)).days
+	if days_since > (settings.ngay_mat or 90):
 		return "Mất"
-	if days_since > settings.ngay_ngu_dong:
+	if days_since > (settings.ngay_ngu_dong or 30):
 		return "Ngủ đông"
-	if first_days <= 90:
+	if (ref - first).days <= 90:
 		return "Mới"
-	if prev90 and flt(rev90) > flt(prev90) * settings.nguong_tang_truong:
+	if prev90 is not None and flt(rev90) > flt(prev90) * (settings.nguong_tang_truong or 1.2):
 		return "Tăng trưởng"
-	if prev90 and flt(rev90) < flt(prev90) * settings.nguong_suy_giam:
+	if prev90 is not None and flt(rev90) < flt(prev90) * (settings.nguong_suy_giam or 0.8):
 		return "Suy giảm"
 	return "Ổn định"
 
 
-def life_segment(span, first, last, rev90, prev90, ref, settings) -> str:
-	"""_classify với lần mua đầu / cuối tính cả hệ thống cũ (span = History.spans().get(khách)); chưa có lần nào → "Chưa mua"."""
-	first, last = lifetime(span, first, last)
-	return _classify(min(last, ref), first, rev90, prev90, ref, settings) if last else "Chưa mua"
+def rev_90(customers, ref, so=None) -> dict:
+	"""{khách: (doanh số 90 ngày tới ref, 90 ngày liền trước đó)} cho life_segment(); ngày thứ 90 chỉ thuộc một kỳ. Kỳ trước None khi
+	180 ngày qua còn chạm tháng của hệ thống cũ (History.unsettled)."""
+	partial = bool(so) and so.unsettled(ref)
+	rows = frappe.db.sql(
+		"""
+		SELECT customer, SUM(CASE WHEN posting_date > %(w90)s THEN net_total ELSE 0 END) AS cur,
+		       SUM(CASE WHEN posting_date > %(w90)s THEN 0 ELSE net_total END) AS prev
+		FROM `tabSales Invoice`
+		WHERE docstatus = 1
+		  AND IFNULL(is_opening, 'No') != 'Yes'
+		  AND posting_date > %(w180)s AND posting_date <= %(ref)s
+		  AND customer IN %(who)s
+		GROUP BY customer
+		""",
+		{"who": tuple(customers), "ref": ref, "w90": add_days(ref, -90), "w180": add_days(ref, -180)}, as_dict=True)
+	got = {r.customer: (flt(r.cur), None if partial else flt(r.prev)) for r in rows}
+	return {k: got.get(k, (0.0, None if partial else 0.0)) for k in customers}
 
 
 def segment_map(groups: list[str], ref_date, so=None) -> dict:

@@ -111,7 +111,7 @@ tests/run_all.sh      # cần repo bc cạnh repo này (hoặc BC_REPO=…), Mar
 Python thật của `pkd` trên Frappe giả + MariaDB thật (bộ giả của repo `bc`, `docs/verified/harness`), dữ liệu bán hàng bịa.
 
 - `test_*.py`: số trả về so với phép tính lại từ dòng trần. `test_cross.py`: cùng một số thì mọi màn nêu như nhau; `test_figures.py`: công nợ theo sổ cái, chu kỳ
-  đặt hàng, Khám phá, thứ tự dòng; `test_targets.py`: số tiền gửi lên ghi đúng, số không rõ thì từ chối.
+  đặt hàng, phân khúc khách, mặt hàng đổi tên, Khám phá, thứ tự dòng; `test_targets.py`: số tiền gửi lên ghi đúng, số không rõ thì từ chối.
 - `ui_*.mjs`: trang `/kd` thật trong Chromium, chữ trên màn so với phản hồi thật. `ui_layout.mjs`: mọi màn ở sáu bề rộng không tràn, không cắt chữ;
   `ui_late.mjs`: rời màn, đổi kênh / khách / kỳ khi lượt trước chưa tải xong thì màn cuối vẫn đúng; `ui_thaotac.mjs`: gõ và dán số tiền, máy chủ báo lỗi, hộp
   thoại, sang trang; `ui_figures.mjs`: nợ, luỹ kế, chỉ tiêu tháng chưa tới, màn Tết đầu năm, cách viết số và chữ trên mọi màn.

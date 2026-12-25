@@ -15,7 +15,7 @@ from frappe.utils import add_months, add_days, flt, get_first_day, getdate, nowd
 
 from pkd.api._debt_gl import aging, channel_debt
 from pkd.api._history import growth, month_label, plus_old, twelve_months, with_history
-from pkd.api._metrics import life_segment
+from pkd.api._metrics import life_segment, rev_90
 from pkd.api.report import _fiscal_years, with_old_years
 from pkd.api.utils import _guard, channel_of_group, get_settings, iso, pct
 
@@ -124,26 +124,24 @@ def _customer_detail(customer, so) -> dict:
 	st = frappe.db.sql(
 		"""
 		SELECT COUNT(*) AS orders, MIN(si.posting_date) AS first_o, MAX(si.posting_date) AS last_o,
-		       SUM(CASE WHEN si.posting_date > %(w90)s THEN si.net_total ELSE 0 END) AS rev90,
-		       SUM(CASE WHEN si.posting_date > %(w180)s AND si.posting_date <= %(w90)s THEN si.net_total ELSE 0 END) AS prev90,
 		       SUM(CASE WHEN si.posting_date > %(y1)s THEN si.net_total ELSE 0 END) AS rev12
 		FROM `tabSales Invoice` si
 		WHERE si.docstatus = 1 AND IFNULL(si.is_opening, 'No') != 'Yes' AND si.customer = %(c)s
 		""",
-		{"c": customer, "w90": add_days(today, -90), "w180": add_days(today, -180), "y1": add_months(today, -12)},
+		{"c": customer, "y1": add_months(today, -12)},
 		as_dict=True,
 	)[0]
 
 	orders = st.orders or 0
 	avg_monthly = flt(st.rev12) / 12.0
 	mix_after = add_months(today, -12)   # SKU mix: sau ngày này
-	span, partial = None, False
+	span = None
 	if so:
 		start12 = twelve_months(today)[0]
 		avg_monthly = so.monthly_average(lambda start, end: _net(customer, start, end), today, customers=[customer])
 		mix_after = add_days(start12, -1)
-		span, partial = so.spans().get(customer), so.unsettled(today)
-	segment = life_segment(span, st.first_o, st.last_o, st.rev90, None if partial else st.prev90, today, settings)
+		span = so.spans().get(customer)
+	segment = life_segment(span, st.first_o, st.last_o, *rev_90([customer], today, so)[customer], today, settings)
 	cycle = {"avg_days": None, "last_order": None, "days_since": None, "qua_nhip": False}
 	if orders and st.last_o:
 		first_o, last_o = getdate(st.first_o), getdate(st.last_o)
