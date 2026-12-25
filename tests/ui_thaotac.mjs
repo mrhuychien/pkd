@@ -433,8 +433,9 @@ const NHOM = {
         await p.setViewportSize({ width: 1280, height: 2200 });
         await go(p, oTien(ma(0)), '10 tr');
         const giua = async (sel) => { const h = await p.locator(sel).boundingBox(); return [h.x + h.width / 2, h.y + h.height / 2]; };
-        const haiCho = [await giua(`.kd-tg2-use[data-c="${ma(1)}"]`), await giua(`.kd-tg2-use[data-c="${ma(3)}"]`)];
-        await p.mouse.click(...haiCho[0]); await p.mouse.move(...haiCho[1]); await nhanNha(2);   // điện thoại có thể đếm cả hai lần chạm ở hai nút gần nhau
+        await p.locator(oTien(ma(0))).fill('80.000');   // câu dưới ô hiện ra giữa hai cú, các dòng dưới xuống
+        await p.mouse.click(...await giua(`.kd-tg2-use[data-c="${ma(1)}"]`)); await cho(50);
+        await p.mouse.move(...await giua(`.kd-tg2-use[data-c="${ma(3)}"]`)); await nhanNha(2);   // điện thoại có thể đếm cả hai lần chạm ở hai nút gần nhau
         T.same('… bấm "dùng" của hai dòng liền tay: điền cả hai', [await triCua(p, oTien(ma(1))), await triCua(p, oTien(ma(3)))], ['6.000.000', '6.000.000']);
         const oMep = await p.locator(oTien(ma(3))).boundingBox(), nutKe = await p.locator(nutLuu(ma(3))).boundingBox();
         gui.length = 0;
@@ -449,6 +450,14 @@ const NHOM = {
         const nayLa = await p.evaluate(([x, y]) => document.elementFromPoint(x, y).closest('tr').rowIndex, choBam);
         await p.mouse.click(...choBam);
         T.same('… bấm lại chỗ cũ sau 0,6 giây: vào dòng đang nằm dưới con trỏ', [nayLa < 5, await p.evaluate(() => window.BAM)], [true, [5, nayLa]]);
+        await p.setViewportSize({ width: 1280, height: 500 });
+        await p.locator(oTien(ma(3))).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        const [oNham, oDung] = [await p.locator(oTien(ma(3))).boundingBox(), await p.locator(oTien(ma(5))).boundingBox()];
+        await p.mouse.click(oNham.x + 20, oNham.y + 15);
+        await p.evaluate((top) => window.scrollBy({ top, behavior: 'instant' }), oDung.y - oNham.y);
+        await p.mouse.click(oNham.x + 20, oNham.y + 15);
+        T.same('… bấm nhầm ô, cuộn rồi bấm ngay ô khác nằm đúng dưới con trỏ: vào ô sau', await p.evaluate(() => document.activeElement.dataset.c), ma(5));
+        await p.setViewportSize({ width: 1280, height: 2200 });
         await go(p, oTien(ma(0)), '10 tr');
         const sang = [];
         for (const dem of [2, 1]) {
