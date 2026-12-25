@@ -10,6 +10,7 @@ import { renderGovernance } from '../components/governance.js';
 import { renderVnMap } from '../components/vn-map.js';
 import { compareNote, customerName, gapMonths, growthBadge, growthCell, growthLabel, growthOf, insideOld, monthList, oldItemTag, oldTagNote, sourceNote } from '../components/old-figures.js';
 import { dsoText } from '../components/ql-growth.js';
+import { some } from '../components/aging.js';
 
 const charts = chartRegistry();
 const bcCharts = chartRegistry();   // chart của section Kinh doanh chung (re-render riêng)
@@ -74,8 +75,9 @@ export async function render({ container }) {
         <h3 class="kd-font-bold kd-mt-3">🔥 Hàng đợi hành động — hôm nay làm gì</h3>
         <div id="kd-ov-queues"><div class="kd-skeleton" style="height:160px;"></div></div>
         <div class="kd-card kd-mt-3" id="kd-ov-nhom">
-            <h3 class="kd-font-bold">Cơ cấu nhóm hàng (MTD)</h3>
+            <h3 class="kd-font-bold">Cơ cấu nhóm hàng tháng này (thực bán)</h3>
             <div class="kd-chart-wrap"><canvas id="kd-ov-mix"></canvas></div>
+            <div id="kd-ov-mix-note" class="kd-text-sm kd-text-muted kd-mt-2" hidden></div>
         </div>
 
         <!-- ═══ Giám sát & sức khoẻ kinh doanh (roster; 90N aligned + 12 tháng) ═══ -->
@@ -112,7 +114,7 @@ async function loadOverview() {
         renderTetBanner(ov.tet);
         renderKpis(ov);
         renderChannels(ov);
-        await renderMix(ov.mix_item_group || []);
+        await renderMix(ov.mix_item_group || [], ov.mix_rest);
     } catch (err) {
         if (!root.isConnected) return;
         others(false);
@@ -140,6 +142,15 @@ function renderTetBanner(tet) {
         </a>`;
 }
 
+/** Ô "% Đạt chỉ tiêu" lấy số nào chia cho số nào. Máy chủ bản cũ không gửi target_net thì chỉ ghi chỉ tiêu. */
+function targetSubs(t) {
+    if (!t.target) return '<div class="kd-kpi-sub">Chưa đặt chỉ tiêu tháng này</div>';
+    if (t.target_net == null) return `<div class="kd-kpi-sub">Chỉ tiêu tháng ${formatVNDShort(t.target)}</div>`;
+    const part = Math.abs(t.target_net - (t.net_mtd || 0)) >= 1;   // còn kênh có hàng bán mà chưa giao chỉ tiêu
+    return `<div class="kd-kpi-sub">Thực bán ${formatVNDShort(t.target_net)} / chỉ tiêu ${formatVNDShort(t.target)}</div>${part ? `
+            <div class="kd-kpi-sub">Chỉ tính kênh có chỉ tiêu: ${escapeHtml(t.target_channels.join(', '))}</div>` : ''}`;
+}
+
 function renderKpis(ov) {
     const t = ov.total || {};
     const p = ov.period || {};
@@ -165,7 +176,7 @@ function renderKpis(ov) {
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">% Đạt chỉ tiêu</div>
             <div class="kd-kpi-value">${attain != null ? `${Math.round(attain) || 0}%` : '—'} <span class="kd-badge ${paceClass(attain, pace)}">nhịp ${pace != null ? pace.toFixed(0) : '—'}%</span></div>
-            <div class="kd-kpi-sub">Chỉ tiêu tháng ${formatVNDShort(t.target || 0)}</div>
+            ${targetSubs(t)}
         </div>
         <div class="kd-kpi-card">
             <div class="kd-kpi-label">Nợ quá 30 ngày</div>
@@ -190,8 +201,8 @@ function renderChannels(ov) {
                 <div class="kd-dash-label">${escapeHtml(c.label)}</div>
                 <div class="kd-dash-value">${formatVNDShort(c.mtd || 0)}</div>
                 <div class="kd-dash-sub">${pctBadge(c.growth_pct)} · ${formatNumber(c.boxes_mtd || 0)} thùng</div>${c.ly_month?.reached_pct != null ? `
-                <div class="kd-dash-sub">bằng ${c.ly_month.reached_pct.toFixed(1)}% cả ${escapeHtml(c.ly_month.label)}</div>` : ''}
-                <div class="kd-dash-sub"><span class="kd-badge ${paceClass(attain, pace)}">đạt ${attain != null ? `${Math.round(attain) || 0}%` : '—'}</span></div>
+                <div class="kd-dash-sub">bằng ${c.ly_month.reached_pct.toFixed(1)}% cả ${escapeHtml(c.ly_month.label)}</div>` : ''}${attain != null || linked ? `
+                <div class="kd-dash-sub"><span class="kd-badge ${paceClass(attain, pace)}">${attain != null ? `đạt ${Math.round(attain) || 0}%` : 'chưa đặt chỉ tiêu'}</span></div>` : ''}
             </div>`;
         return linked
             ? html`<a href="#/${c.key}" class="kd-card kd-dash-card">${inner}<i class="fas fa-chevron-right kd-dash-chev"></i></a>`
@@ -234,9 +245,12 @@ function renderQueues(queues) {
     }).join('');
 }
 
-async function renderMix(mix) {
-    const el = document.getElementById('kd-ov-mix');
+/** rest: nhóm không vẽ được vì biểu đồ tròn không có phần âm, {count, amount ≤ 0} | null. */
+async function renderMix(mix, rest) {
+    const el = document.getElementById('kd-ov-mix'), note = document.getElementById('kd-ov-mix-note');
     if (!el) return;
+    note.hidden = !some(-rest?.amount);
+    note.textContent = note.hidden ? '' : `Không vẽ ${formatNumber(rest.count)} nhóm hàng còn lại: trả về nhiều hơn bán ra, cộng lại ${formatVNDShort(rest.amount)}.`;
     if (!mix.length) {
         el.closest('.kd-chart-wrap').innerHTML = '<div class="kd-text-sm kd-text-muted" style="padding:20px;text-align:center;">Chưa có dữ liệu nhóm hàng trong kỳ.</div>';
         return;
@@ -403,8 +417,10 @@ const later = (d, key) => Boolean(d.asof && key > d.asof.slice(0, 7));   // thá
 
 function renderBusinessReport(body, d) {
     const t = d.totals || {};
-    const pv = (d.prev || {}).totals || {};
-    const prevLabel = (d.prev || {}).fiscal_year || 'cùng kỳ 12T trước';
+    // Không có số hệ thống cũ, năm đang chạy: năm trước chỉ tính tới cùng ngày này, đem cả năm ra so thì ô nào cũng "giảm".
+    const same = (d.prev || {}).same_days, ly = same || d.prev || {}, lyName = same ? 'cùng kỳ năm trước' : 'năm trước';
+    const pv = ly.totals || {};
+    const prevLabel = ((d.prev || {}).fiscal_year || 'cùng kỳ 12T trước') + (same ? `, tới ${formatDate(same.end)}` : '');
     const filtered = d.channel ? ` · kênh ${escapeHtml(document.querySelector(`#kd-bc-channel option[value="${d.channel}"]`)?.textContent || d.channel)}` : '';
 
     const old = d.history ? oldTileSubs(d) : null, note = compareNote(d.compare, d.history);
@@ -421,7 +437,7 @@ function renderBusinessReport(body, d) {
             <div class="kd-month-value">${why ? '—' : trieu(v)}</div></div>`;
     }).join('');
 
-    const pvCh = (d.prev || {}).channels_net || {};
+    const pvCh = ly.channels_net || {};
     const miniPanels = (d.channels || []).map((c) => `
         <div class="kd-mini-panel">
             <div class="kd-mini-head" style="background:${CH_COLORS[c.key] || '#64748b'};">${escapeHtml(c.label)}</div>
@@ -431,7 +447,7 @@ function renderBusinessReport(body, d) {
             <div class="kd-mini-row"><span>Tỷ lệ trả</span><span style="color:${(c.return_rate_pct || 0) >= 10 ? 'var(--kd-danger)' : 'var(--kd-warning)'};">${bcRate(c.return_rate_pct)}</span></div>
             ${d.history ? `<div class="kd-mini-row kd-old-mini"><span>${d.compare && d.compare.label !== 'cả năm' ? 'So cùng kỳ' : 'So năm trước'}${
                 d.compare && d.compare.label !== 'cùng kỳ' ? lien(` (${d.compare.label})`) : ''}</span>${growthBadge(growthOf(d.compare?.channels_net[c.key]))}${trieuPair(d.compare?.channels_net[c.key])}</div>`
-                : `<div class="kd-mini-row"><span>vs năm trước</span><span>${pctBadge(bcYoy(c.net, pvCh[c.key]))}</span></div>`}
+                : `<div class="kd-mini-row"><span>${same ? 'So cùng kỳ' : 'So năm trước'}</span><span>${pctBadge(bcYoy(c.net, pvCh[c.key]))}</span></div>`}
         </div>`).join('');
 
     body.innerHTML = html`
@@ -441,16 +457,16 @@ function renderBusinessReport(body, d) {
         <div class="kd-stat-grid">
             <div class="kd-stat-tile kd-stat-success"><div class="kd-stat-label">Doanh số bán ra</div>
                 <div class="kd-stat-value" title="${formatVNDShort(t.gross)}">${trieu(t.gross)}</div>
-                <div class="kd-stat-sub">${old ? old.gross : `${pctBadge(bcYoy(t.gross, pv.gross))} vs năm trước`}</div></div>
+                <div class="kd-stat-sub">${old ? old.gross : `${pctBadge(bcYoy(t.gross, pv.gross))} so với ${lyName}`}</div></div>
             <div class="kd-stat-tile kd-stat-danger"><div class="kd-stat-label">Doanh số trả về</div>
                 <div class="kd-stat-value" title="${formatVNDShort(t.returns)}">${trieu(t.returns)}</div>
-                <div class="kd-stat-sub">${old ? old.returns : `năm trước: ${pvTrieu(pv.returns)}`}</div></div>
+                <div class="kd-stat-sub">${old ? old.returns : `${lyName}: ${pvTrieu(pv.returns)}`}</div></div>
             <div class="kd-stat-tile kd-stat-success"><div class="kd-stat-label">Doanh số thực bán</div>
                 <div class="kd-stat-value" title="${formatVNDShort(t.net)}">${trieu(t.net)}</div>
-                <div class="kd-stat-sub">${old ? old.net : `${pctBadge(bcYoy(t.net, pv.net))} vs năm trước (${pvTrieu(pv.net)})`}</div></div>
+                <div class="kd-stat-sub">${old ? old.net : `${pctBadge(bcYoy(t.net, pv.net))} so với ${lyName} (${pvTrieu(pv.net)})`}</div></div>
             <div class="kd-stat-tile kd-stat-warning"><div class="kd-stat-label">Tỷ lệ trả (%)</div>
                 <div class="kd-stat-value">${bcRate(t.return_rate_pct)}</div>
-                <div class="kd-stat-sub">${old ? old.rate : `năm trước: ${bcRate(pv.return_rate_pct)}`}</div></div>
+                <div class="kd-stat-sub">${old ? old.rate : `${lyName}: ${bcRate(pv.return_rate_pct)}`}</div></div>
         </div>
 
         <div class="kd-card kd-mt-2"><h4 class="kd-font-bold kd-text-sm kd-mb-2">Doanh số bán ra theo tháng</h4>
@@ -651,7 +667,7 @@ async function renderBusinessCharts(d) {
     const cm = d.channel_months || {};
     const chDatasets = (src) => (d.channels || []).map((c) => ({
         label: c.label,
-        data: ((src || {})[c.key] || []).map(M),
+        data: ((src || {})[c.key] || []).map((v, i) => (d.months[i] ? Mt(d.months[i], v) : M(v))),
         backgroundColor: CH_COLORS[c.key] || '#64748b',
         borderRadius: 3,
     }));

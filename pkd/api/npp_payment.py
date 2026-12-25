@@ -18,6 +18,7 @@ Nguyên tắc số liệu (frappe-sales-analytics):
   hạn = hôm nay − hạn (tăng dần tới khi trả). NPP đã tất toán không nằm trong danh
   sách (kế toán đã ghi nhận khi thu). KHÔNG suy ngày-trả-trễ từ GL (không có liên
   kết payment↔invoice → dễ gán nhầm thanh toán kỳ khác cho kỳ này).
+- NPP đã ngừng (disabled) mà còn nợ đến hạn vẫn có mặt (closed), như ở mọi màn công nợ.
 - Mọi tỷ lệ guard chia 0. Không margin/COGS.
 """
 
@@ -36,8 +37,8 @@ from frappe.utils import (
 	nowdate,
 )
 
-from pkd.api.manager import _channel_customers, _resolve_province
-from pkd.api.utils import _guard, get_settings
+from pkd.api.manager import _resolve_province
+from pkd.api.utils import _guard, get_settings, groups_of, until_today
 
 # Tolerance coi như đã tất toán (tránh lẻ vài đồng do làm tròn).
 _PAID_TOL = 1000.0
@@ -102,8 +103,8 @@ def get_npp_payment(nam=None, thang=None):
 	today = getdate(nowdate())
 	nam = cint(nam) or today.year
 	thang = cint(thang) or today.month
-	if not (1 <= thang <= 12):
-		frappe.throw(frappe._("Tháng không hợp lệ: {0}").format(thang))
+	if not (1 <= thang <= 12) or not (2000 <= nam <= 2100):
+		frappe.throw(frappe._("Kỳ không hợp lệ: {0}/{1}").format(thang, nam))
 
 	m_start = get_first_day(getdate(f"{nam:04d}-{thang:02d}-01"))
 	m_end = get_last_day(m_start)
@@ -118,7 +119,10 @@ def get_npp_payment(nam=None, thang=None):
 	else:
 		phase = "overdue"       # đã qua hạn → tính quá hạn
 
-	customers = _channel_customers("npp")
+	groups = groups_of("npp")
+	customers = frappe.get_all(
+		"Customer", filters={"customer_group": ["in", groups]}, fields=["name", "customer_name", "territory", "disabled"],
+		order_by="customer_name asc") if groups else []
 	if not customers:
 		return _empty(pol, nam, thang, chot, deadline, phase)
 	names = tuple(c["name"] for c in customers)
@@ -150,7 +154,7 @@ def get_npp_payment(nam=None, thang=None):
 		  AND si.posting_date BETWEEN %(s)s AND %(e)s
 		GROUP BY si.customer
 		""",
-		{"names": names, "s": m_start, "e": m_end}, as_dict=True)}
+		{"names": names, "s": m_start, "e": until_today(m_end)}, as_dict=True)}
 
 	rows = []
 	for c in customers:
@@ -181,6 +185,7 @@ def get_npp_payment(nam=None, thang=None):
 		rows.append({
 			"customer": name,
 			"customer_name": c.get("customer_name") or name,
+			"closed": bool(c.get("disabled")),
 			"territory": _resolve_province(c.get("territory"), c.get("customer_name")),
 			"phai_thu": phai_thu,
 			"n_inv": n_inv,

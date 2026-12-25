@@ -2,7 +2,7 @@
 """report.get_business_report — "Kinh doanh chung" theo NĂM TÀI CHÍNH (Grafana port).
 
 Điểm mới so với phần còn lại của app: TÁCH hoá đơn trả về (si.is_return=1,
-net_total ÂM) khỏi bán ra → bán ra / trả về / thực bán / tỷ lệ trả. Doanh số TRƯỚC thuế.
+net_total ÂM) khỏi bán ra → bán ra / trả về / thực bán / tỷ lệ trả. Doanh số TRƯỚC thuế, tới hôm nay.
 Doanh số loại opening như thường; so sánh trong 1 cửa sổ năm tài chính (không
 so kỳ nên không cần align). Kênh = 4 kênh cấu hình (3 chính + Showroom) + bucket "Khác" (group ngoài mọi cây). Không margin/COGS (QĐ #3).
 
@@ -17,9 +17,9 @@ import datetime
 import frappe
 from frappe.utils import add_months, flt, get_first_day, getdate, nowdate
 
-from pkd.api._history import pair_meta, with_history
+from pkd.api._history import pair_meta, with_history, year_before
 from pkd.api._metrics import customer_names
-from pkd.api.utils import _guard, channel_map, is_tet_group, tet_item_groups
+from pkd.api.utils import _guard, channel_map, is_tet_group, tet_item_groups, until_today
 
 # Nhãn + thứ tự kênh cố định cho báo cáo (màu FE map theo key — không đổi thứ tự).
 BC_CHANNELS = [("npp", "NPP"), ("mt", "MT"), ("dulich", "Du lịch"), ("showroom", "Showroom"), ("khac", "Khác")]
@@ -145,7 +145,7 @@ def _window_agg(start, end, cmap: dict, channel: str | None, month_keys: list[st
 		  AND si.posting_date BETWEEN %(s)s AND %(e)s
 		GROUP BY ym, grp, ret
 		""",
-		{"s": start, "e": end},
+		{"s": start, "e": until_today(end)},
 		as_dict=True,
 	)
 	gross = returns = 0.0
@@ -194,6 +194,9 @@ def get_business_report(fiscal_year=None, channel=None, hist=None):
 	ngành hàng (Tết vs truyền thống), top khách, top sản phẩm (doanh thu + SL).
 
 	`channel` lọc: tổng/tháng/ngành hàng/top; các khối SO SÁNH KÊNH luôn đủ 4 kênh.
+
+	prev: CẢ năm tài chính trước. Năm đang chạy mà không có số hệ thống cũ → thêm prev.same_days {start, end, totals, channels_net}: năm
+	trước tới cùng ngày này, chỉ nên tính % từ đó.
 
 	hist=1 và có số hệ thống cũ → mọi số ở trên gồm cả tháng của hệ thống cũ, thêm:
 	  history {cutover, label "T4/2026", cur, prev, gap {cur, prev}} (fy_history);
@@ -257,6 +260,15 @@ def _business_report(fiscal_year, channel, so) -> dict:
 		},
 	}
 
+	today = getdate(nowdate())
+	if not so and start <= today < end:
+		a, b = getdate(add_months(start, -12)), year_before(today)
+		same = _window_agg(a, b, cmap, channel, [])
+		prev["same_days"] = {"start": str(a), "end": str(b),
+			"totals": {"gross": same["gross"], "returns": same["returns"], "net": same["gross"] + same["returns"],
+				"return_rate_pct": _rate(same["gross"], same["returns"])},
+			"channels_net": {k: v["gross"] + v["returns"] for k, v in same["ch_tot"].items()}}
+
 	pair = fy_pair(so, start, end, p_start, p_end) if so else None
 	windows = [(pair["start"], pair["end"]), (pair["prev_start"], pair["prev_end"])] if pair else []
 
@@ -266,7 +278,7 @@ def _business_report(fiscal_year, channel, so) -> dict:
 
 	def kinds(a, b) -> tuple:
 		"""(thực bán hàng truyền thống, hàng Tết) của [a, b]."""
-		params: dict = {"s": a, "e": b}
+		params: dict = {"s": a, "e": until_today(b)}
 		chf = _group_filter_sql(channel, cmap, params)
 		ig_rows = frappe.db.sql(
 			f"""
@@ -292,7 +304,7 @@ def _business_report(fiscal_year, channel, so) -> dict:
 	# ── Top khách theo NET (bán − trả) ──────────────────────────────────────
 	def customers(a, b, limit="") -> list:
 		"""[(khách, thực bán)] của [a, b], nhiều → ít; khách chỉ có ở hệ thống cũ: khoá "ls:…"."""
-		params: dict = {"s": a, "e": b}
+		params: dict = {"s": a, "e": until_today(b)}
 		chf = _group_filter_sql(channel, cmap, params)
 		# limit là literal của mã nguồn — không phải input.
 		out = {r.cust: flt(r.net) for r in frappe.db.sql(
@@ -335,7 +347,7 @@ def _business_report(fiscal_year, channel, so) -> dict:
 	# ── Top sản phẩm: doanh thu net + số lượng net (đơn vị trên hoá đơn) ────
 	def products(a, b, order_col="net", limit="") -> list:
 		"""Mỗi mã hàng một dòng, theo tên hiện tại; dòng hoá đơn không ghi mã thì theo tên, mỗi tên một dòng."""
-		p: dict = {"s": a, "e": b}
+		p: dict = {"s": a, "e": until_today(b)}
 		f = _group_filter_sql(channel, cmap, p)
 		# order_col, limit là literal của mã nguồn — không phải input.
 		return frappe.db.sql(

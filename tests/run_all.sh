@@ -14,7 +14,7 @@ report() {
 		[ "$(cat "$out/$name.rc")" = 0 ] || { grep '✗' "$out/$name" || tail -5 "$out/$name"; fail=1; }
 	done
 }
-for t in figures history overview reports targets; do
+for t in figures history overview reports sales targets; do
 	BC_TEST_DB=pkd_test_$t one "test_$t.py" python3 -B "test_$t.py" &
 done
 # nhóm chậm nhất chạy riêng, cùng lúc với phần còn lại
@@ -24,7 +24,7 @@ BC_TEST_DB=pkd_test_channels one "test_channels.py -tet" python3 -B test_channel
 BC_TEST_DB=pkd_test_cross_a one "test_cross.py a" python3 -B test_cross.py 2027-06-15 2026-12-24 2026-06-10 &
 BC_TEST_DB=pkd_test_cross_b one "test_cross.py b" python3 -B test_cross.py 2027-02-20 2026-10-31 2026-05-20 &
 wait
-report test_figures.py test_history.py test_overview.py test_reports.py test_targets.py "test_channels.py -tet" "test_channels.py tet" "test_cross.py a" "test_cross.py b"
+report test_figures.py test_history.py test_overview.py test_reports.py test_sales.py test_targets.py "test_channels.py -tet" "test_channels.py tet" "test_cross.py a" "test_cross.py b"
 if node -e "require('playwright')" 2>/dev/null; then
 	# hai hàng chạy cùng lúc, mỗi hàng lần lượt từng bộ: mỗi bộ mở trình duyệt và máy chủ riêng
 	for hang in "ui_channels ui_layout" "ui_reports ui_lichsu ui_late ui_thaotac ui_figures"; do

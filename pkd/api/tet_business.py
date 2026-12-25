@@ -34,6 +34,7 @@ from pkd.api.utils import (
 	tet_date,
 	tet_dates_map,
 	tet_item_groups,
+	until_today,
 )
 
 TARGET_GROWTH_PCT = 15      # cột "Năm trước +15%"
@@ -42,7 +43,7 @@ TOP_N = 10
 
 
 def _lines(start, end) -> list:
-	"""Doanh số dòng hàng gộp theo tháng × nhóm khách × khách × nhóm hàng."""
+	"""Doanh số dòng hàng của [start, end], tới hôm nay, gộp theo tháng × nhóm khách × khách × nhóm hàng."""
 	return frappe.db.sql(
 		"""
 		SELECT YEAR(si.posting_date) * 100 + MONTH(si.posting_date) AS ym,
@@ -56,7 +57,7 @@ def _lines(start, end) -> list:
 		  AND si.posting_date BETWEEN %(s)s AND %(e)s
 		GROUP BY ym, si.customer_group, si.customer, sii.item_group
 		""",
-		{"s": start, "e": end},
+		{"s": start, "e": until_today(end)},
 		as_dict=True,
 	)
 
@@ -135,7 +136,7 @@ def _products(start, end, igs, chf, chparams, old=None) -> list[dict]:
 		  AND sii.item_group IN %(igs)s{chf}
 		GROUP BY sii.item_code, sii.stock_uom
 		""",
-		{"s": start, "e": end, "igs": tuple(igs), **chparams},
+		{"s": start, "e": until_today(end), "igs": tuple(igs), **chparams},
 		as_dict=True,
 	)
 	out = [{
@@ -159,7 +160,7 @@ def _outlets(start, end, igs, cmap) -> list[dict]:
 	"""Hàng Tết theo TỪNG ĐIỂM siêu thị = địa chỉ giao trên hoá đơn kênh MT."""
 	if not igs:
 		return []
-	params: dict = {"s": start, "e": end, "igs": tuple(igs)}
+	params: dict = {"s": start, "e": until_today(end), "igs": tuple(igs)}
 	chf = _group_filter_sql("mt", cmap, params)
 	rows = frappe.db.sql(
 		f"""

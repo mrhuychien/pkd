@@ -251,11 +251,17 @@ def _net_of(customers, start, end, so) -> dict:
 	return plus_old({r.cust: flt(r.amt) for r in rows}, so.window(start, end, by="customer", customers=customers)["rows"])
 
 
+def _trailing(today, n, back=0) -> tuple:
+	"""(ngày đầu, ngày cuối) của n tháng kết thúc `back` tháng trước hôm nay. Không lấy ngày đầu cùng số ngày với hôm nay (24/09 khi
+	xem ngày 24/12): ngày đó là ngày cuối của kỳ liền trước, lấy cả hai thì một hoá đơn nằm trong hai kỳ đem so."""
+	return getdate(add_days(add_months(today, -back - n), 1)), getdate(add_months(today, -back))
+
+
 def _mt_year_ago(today, n, so) -> dict | None:
 	"""YoY của chuỗi khi "n tháng tính đến ngày này năm trước" chạm số hệ thống cũ (chỉ có theo tháng): so n tháng TRỌN gần nhất với
 	cùng các tháng đó năm trước → {label "T9–T11/2026", prev_label, start, end, prev_start, prev_end, ok: hai kỳ đủ số}.
 	None: năm trước đã nằm trọn trên ERPNext, so cùng số ngày như thường."""
-	if not so.touches(add_months(today, -12 - n), add_months(today, -12)):
+	if not so.touches(*_trailing(today, n, 12)):
 		return None
 	end = today if is_month_end(today) else getdate(add_days(get_first_day(today), -1))
 	start = getdate(get_first_day(add_months(end, 1 - n)))
@@ -310,14 +316,14 @@ def _mt(chain, so) -> dict:
 	period = period_mtd(today)
 
 	# Hygiene (theo trailing N tháng).
-	trail_start = add_months(today, -n)
-	addr_pct = _mt_addr_pct(mt, trail_start, today)
+	trail, before = _trailing(today, n), _trailing(today, n, n)
+	addr_pct = _mt_addr_pct(mt, *trail)
 	addr_ok = addr_pct >= flt(settings.mt_addr_nguong_pct or 80)
 
 	mtd_map = revenue_by_customer(mt, period["start"], today)
-	trail_map = revenue_by_customer(mt, trail_start, today)
-	prev_map = revenue_by_customer(mt, add_months(today, -2 * n), add_months(today, -n))
-	yoy_map = revenue_by_customer(mt, add_months(today, -12 - n), add_months(today, -12))
+	trail_map = revenue_by_customer(mt, *trail)
+	prev_map = revenue_by_customer(mt, *before)
+	yoy_map = revenue_by_customer(mt, *_trailing(today, n, 12))
 	silence = int(settings.mt_ngay_im_lang or 30)
 
 	# Trong bảng: chuỗi đang dùng đã từng mua, chuỗi còn nợ (kể cả đã ngừng), chuỗi có hoá đơn ghi kênh MT trong kỳ (kể cả nay đã sang kênh khác).
@@ -331,7 +337,7 @@ def _mt(chain, so) -> dict:
 	yoy = _mt_year_ago(today, n, so) if so else None
 	if yoy and yoy["ok"]:
 		yoy_cur, yoy_prev = (_net_of(custs, yoy[a], yoy[b], so) for a, b in (("start", "end"), ("prev_start", "prev_end")))
-	split = bool(so) and so.touches(add_months(today, -2 * n), today)
+	split = bool(so) and so.touches(before[0], today)
 	chains = []
 	for c in custs:
 		s = stats.get(c, {})
@@ -380,19 +386,19 @@ def _mt_outlets(mt, chain, today, n, period) -> list[dict]:
 	rows = frappe.db.sql(
 		"""
 		SELECT si.shipping_address_name AS addr,
-		       SUM(CASE WHEN si.posting_date BETWEEN %(ms)s AND %(today)s THEN si.net_total ELSE 0 END) AS mtd,
-		       SUM(CASE WHEN si.posting_date BETWEEN %(ts)s AND %(today)s THEN si.net_total ELSE 0 END) AS trail,
-		       MAX(si.posting_date) AS last_invoice
+		       SUM(CASE WHEN si.posting_date >= %(ms)s THEN si.net_total ELSE 0 END) AS mtd,
+		       SUM(si.net_total) AS trail,
+		       MAX(CASE WHEN IFNULL(si.is_return, 0) = 0 THEN si.posting_date END) AS last_invoice
 		FROM `tabSales Invoice` si
 		WHERE si.docstatus = 1
 		  AND IFNULL(si.is_opening, 'No') != 'Yes'
 		  AND si.customer = %(chain)s
 		  AND si.customer_group IN %(g)s
-		  AND si.posting_date >= %(ts)s
+		  AND si.posting_date BETWEEN %(ts)s AND %(today)s
 		GROUP BY si.shipping_address_name
 		ORDER BY trail DESC, si.shipping_address_name
 		""",
-		{"ms": period["start"], "ts": add_months(today, -n), "today": today, "chain": chain, "g": tuple(mt)},
+		{"ms": period["start"], "ts": _trailing(today, n)[0], "today": today, "chain": chain, "g": tuple(mt)},
 		as_dict=True,
 	)
 	return [
@@ -477,7 +483,7 @@ def _tourism_territory(dl, today):
 		return [], False
 	rows = frappe.db.sql(
 		"""
-		SELECT si.territory AS terr, SUM(si.net_total) AS amt, COUNT(*) AS cnt
+		SELECT si.territory AS terr, SUM(si.net_total) AS amt, SUM(IFNULL(si.is_return, 0) = 0) AS cnt
 		FROM `tabSales Invoice` si
 		WHERE si.docstatus = 1
 		  AND IFNULL(si.is_opening, 'No') != 'Yes'
@@ -488,11 +494,11 @@ def _tourism_territory(dl, today):
 		{"s": add_months(today, -12), "e": today, "g": tuple(dl)},
 		as_dict=True,
 	)
-	total_cnt = sum(r.cnt for r in rows)
-	clean_cnt = sum(r.cnt for r in rows if r.terr not in GENERIC_TERRITORY)
+	total_cnt = sum(int(r.cnt) for r in rows)
+	clean_cnt = sum(int(r.cnt) for r in rows if r.terr not in GENERIC_TERRITORY)
 	territory_clean = bool(total_cnt) and (clean_cnt / total_cnt) >= 0.9
 	by_territory = [
-		{"territory": r.terr or "(chưa rõ)", "amount": flt(r.amt), "invoices": r.cnt}
+		{"territory": r.terr or "(chưa rõ)", "amount": flt(r.amt), "invoices": int(r.cnt)}
 		for r in rows
 	]
 	return by_territory, territory_clean

@@ -53,7 +53,7 @@ def _q_qua_nhip(stats) -> list[dict]:
 
 
 def _q_no_31_60(debts) -> list[dict]:
-	"""Mọi kênh: khách có nợ trong bucket 31–60 ngày (sổ cái, giữ opening, kể cả khách đã ngừng), sort tiền."""
+	"""Mọi khách có nợ trong bucket 31–60 ngày, kể cả khách ngoài ba kênh và khách đã ngừng (sổ cái, giữ opening), sort tiền."""
 	items = [
 		{"customer": c, "metric": "₫ nợ 31–60 ngày", "value": v["buckets"]["d31_60"], "route": _route(c)}
 		for c, v in debts.items()
@@ -122,11 +122,10 @@ def _q_thieu_sku(npp, settings, today) -> list[dict]:
 
 def _compute_queues(channel: str | None, limit: int, so=None, debts=None) -> list[dict]:
 	"""Tính 5 queue: count = đủ số khách, items = `limit` khách đầu. channel=None → tất cả; else lọc theo kênh (+ 'all').
-	debts: group_debt() của ít nhất ba kênh, đã có sẵn."""
+	debts: group_debt(None) = mọi khách, đã có sẵn."""
 	settings = get_settings()
 	today = getdate(nowdate())
-	all_groups = groups_of("npp") + groups_of("mt") + groups_of("dulich")
-	debts = group_debt(all_groups, today) if debts is None else {c: v for c, v in debts.items() if v["group"] in all_groups}
+	debts = group_debt(None, today) if debts is None else debts
 	npp, mt = ([c.name for c in customers_in_groups(groups_of(k))] for k in ("npp", "mt"))
 	stats = order_stats(npp, today)
 

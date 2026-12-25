@@ -112,9 +112,10 @@ def _targets_by_channel(nam: int, thang: int) -> dict:
 	return out
 
 
-def _mix_item_group(start, end, limit: int = 10) -> list[dict]:
-	"""Top nhóm hàng theo doanh số dòng trong kỳ — TOÀN BỘ Sales Invoice
-	(toàn phòng không lọc theo cây kênh, kẻo rớt hoá đơn ngoài cây)."""
+def _mix_item_group(start, end, limit: int = 10) -> tuple:
+	"""(top nhóm hàng theo thực bán + "Khác", nhóm chưa gồm {count, amount} | None) trong kỳ — TOÀN BỘ Sales Invoice (không lọc theo cây
+	kênh, kẻo rớt hoá đơn ngoài cây). Biểu đồ tròn vẽ số âm thành lát dương, nên nhóm trả nhiều hơn bán không có mặt; phần còn lại mà
+	âm thì trả riêng, không gọi là "Khác"."""
 	rows = frappe.db.sql(
 		"""
 		SELECT sii.item_group AS item_group, SUM(sii.net_amount) AS amount
@@ -130,25 +131,28 @@ def _mix_item_group(start, end, limit: int = 10) -> list[dict]:
 		as_dict=True,
 	)
 	total = sum(flt(r.amount) for r in rows)
-	top = rows[:limit]
+	top = [r for r in rows if flt(r.amount) > 0][:limit]
 	out = [
 		{"item_group": r.item_group, "amount": flt(r.amount), "pct": pct(r.amount, total)}
 		for r in top
 	]
 	rest = total - sum(flt(r.amount) for r in top)
-	if rest > 0 and len(rows) > limit:
-		out.append({"item_group": "Khác", "amount": flt(rest), "pct": pct(rest, total)})
-	return out
+	if len(rows) == len(top):
+		return out, None
+	if rest > 0:
+		return [*out, {"item_group": "Khác", "amount": flt(rest), "pct": pct(rest, total)}], None
+	return out, {"count": len(rows) - len(top), "amount": flt(rest)}
 
 
 def _invoices_buyers(start, end) -> dict:
-	"""Số hoá đơn + số khách mua trong kỳ — TOÀN BỘ Sales Invoice (loại opening)."""
+	"""Số hoá đơn bán + số khách mua trong kỳ — TOÀN BỘ Sales Invoice (loại opening). Trả hàng không phải mua."""
 	row = frappe.db.sql(
 		"""
 		SELECT COUNT(*) AS invoices, COUNT(DISTINCT si.customer) AS buyers
 		FROM `tabSales Invoice` si
 		WHERE si.docstatus = 1
 		  AND IFNULL(si.is_opening, 'No') != 'Yes'
+		  AND IFNULL(si.is_return, 0) = 0
 		  AND si.posting_date BETWEEN %(start)s AND %(end)s
 		""",
 		{"start": start, "end": end},
@@ -173,7 +177,10 @@ def _gross_by_channel(start, end, cmap, so=None) -> dict | None:
 # ─── API ─────────────────────────────────────────────────────────────────────
 @frappe.whitelist()
 def get_overview(hist=None):
-	"""Tổng quan: period, total, channels[], mix nhóm hàng, aging, action_counts.
+	"""Tổng quan: period, total, channels[], mix nhóm hàng (mix_rest: xem _mix_item_group), aging, action_counts.
+
+	Doanh số đầu màn là BÁN RA; attainment_pct = THỰC BÁN ÷ chỉ tiêu. total: target, target_net (thực bán đem chia), target_channels
+	(tên các kênh có chỉ tiêu) chỉ tính các kênh có đặt chỉ tiêu tháng này.
 
 	hist=1 và có số hệ thống cũ → thêm history và ly_month ở total + từng kênh: CẢ tháng này của năm trước {label "T12/2025",
 	gross, reached_pct: bán ra đến nay bằng bao nhiêu % của nó} | None khi thiếu số. growth_pct / yoy_pct (cùng số ngày) = None
@@ -201,7 +208,10 @@ def _overview(so) -> dict:
 	ch_today = _to_channels(_rev_split_by_group(period["end"], period["end"])[0], cmap)
 	ch_boxes = _to_channels(_boxes_by_group(period["start"], period["end"]), cmap)
 
+	# Như màn Chỉ tiêu và Giám sát. Không lấy hàng bán của kênh chưa có chỉ tiêu để bù cho kênh khác.
 	targets = _targets_by_channel(period["end"].year, period["end"].month)
+	aimed = [k for k in CHANNEL_KEYS_EXT if targets.get(k)]
+	target_net = sum(ch_mtd[k] + ch_ret[k] for k in aimed)
 
 	def versus(cur, pick) -> dict:
 		"""So bán ra tháng này với kỳ trước; pick(theo kênh) = số của dòng đang tính."""
@@ -226,7 +236,7 @@ def _overview(so) -> dict:
 				**versus(ch_mtd[k], lambda by_ch, k=k: by_ch and by_ch[k]),
 				"run_rate": run_rate(ch_mtd[k], period),
 				"target": tgt,
-				"attainment_pct": pct(ch_mtd[k], tgt),
+				"attainment_pct": pct(ch_mtd[k] + ch_ret[k], tgt),
 				"boxes_mtd": ch_boxes[k],
 			}
 		)
@@ -234,7 +244,7 @@ def _overview(so) -> dict:
 	total_mtd = sum(ch_mtd.values())
 	total_prev = sum(ch_prev.values()) if ch_prev else None
 	total_today = sum(ch_today.values())
-	total_target = sum(v for v in targets.values() if v)
+	total_target = sum(targets[k] for k in aimed)
 	ib = _invoices_buyers(period["start"], period["end"])
 
 	total_returns = sum(ch_ret.values())
@@ -247,7 +257,9 @@ def _overview(so) -> dict:
 		**versus(total_mtd, lambda by_ch: by_ch and sum(by_ch.values())),
 		"run_rate": run_rate(total_mtd, period),
 		"target": total_target,
-		"attainment_pct": pct(total_mtd, total_target),
+		"attainment_pct": pct(target_net, total_target),
+		"target_net": target_net,
+		"target_channels": [CHANNEL_LABELS[k] for k in aimed],
 		"invoices": ib["invoices"],
 		"buyers": ib["buyers"],
 	}
@@ -258,6 +270,7 @@ def _overview(so) -> dict:
 	debts = group_debt(None, period["end"])   # mọi khách, đọc sổ cái một lần
 	action_counts = queue_counts(so=so, debts=debts)
 	owed = aging(debts)
+	mix, mix_rest = _mix_item_group(period["start"], period["end"])
 
 	return {
 		"period": {
@@ -269,7 +282,8 @@ def _overview(so) -> dict:
 		},
 		"total": total,
 		"channels": channels,
-		"mix_item_group": _mix_item_group(period["start"], period["end"]),
+		"mix_item_group": mix,
+		"mix_rest": mix_rest,
 		"aging_total": {**owed, "dso": dso(owed["total"], period["end"], so)},
 		"action_counts": action_counts,
 		"tet": tet_banner_info(period["end"], int(get_settings().tet_cua_so_ngay or 150)),

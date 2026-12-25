@@ -24,6 +24,7 @@ from pkd.api.utils import (
 	pct,
 	posted,
 	posted_money,
+	until_today,
 )
 
 
@@ -41,11 +42,19 @@ def _stamp(modified) -> str | None:
 	return str(get_datetime(modified)) if modified else None
 
 
+def _period(nam, thang=None) -> tuple:
+	"""(năm, tháng | None = cả năm) từ tham số của lời gọi; không gửi năm thì là năm nay."""
+	year, month = cint(nam) if nam else getdate(nowdate()).year, cint(thang) if thang else None
+	if not 2000 <= year <= 2100 or (month is not None and not 1 <= month <= 12):
+		frappe.throw(_("Năm hoặc tháng không hợp lệ."))
+	return year, month
+
+
 @frappe.whitelist()
 def get_targets(nam):
 	"""Ma trận nhập: 12 tháng × 3 kênh (ô thiếu = null) + items để sửa trong modal."""
 	_guard()
-	nam = int(nam)
+	nam, _month = _period(nam)
 	roots = _roots()
 
 	docs = {}
@@ -104,19 +113,19 @@ def save_target(data=None):
 	_guard()
 	guard_target_write()   # cấp Quản lý kênh chỉ xem
 	data = posted(data, dict)
-	nam, month, kenh = cint(data.get("nam")), cint(data.get("thang")), data.get("kenh")
-	if not (2000 <= nam <= 2100 and 1 <= month <= 12):
-		frappe.throw(_("Năm hoặc tháng không hợp lệ."))
-	thang = str(month)
+	nam, month = _period(data.get("nam") or -1, data.get("thang") or -1)
+	thang, kenh = str(month), data.get("kenh")
 	total = posted_money(data.get("chi_tieu_thang"), _("Chỉ tiêu tháng"))
-	items = [(it["item_group"], posted_money(it.get("chi_tieu"), it["item_group"]))
-		for it in (posted(data["items"], list) if data.get("items") else []) if it.get("item_group")]
+	items = [(it["item_group"], it.get("chi_tieu")) for it in (posted(data["items"], list) if data.get("items") else []) if it.get("item_group")]
+	if not all(isinstance(group, str) for group, _amount in items):
+		frappe.throw(_("Nhóm hàng không hợp lệ."))
+	items = [(group, posted_money(amount, group)) for group, amount in items]
 	roots = _roots()
 	# kenh nhận key ('npp'/...) hoặc group name → chuẩn hoá về group name (target.kenh lưu root).
 	if kenh in CHANNEL_KEYS:
 		kenh = roots.get(kenh)
-	if not kenh:
-		frappe.throw("Kênh không hợp lệ hoặc PKD Settings chưa cấu hình.")
+	if not kenh or not isinstance(kenh, str):
+		frappe.throw(_("Kênh không hợp lệ hoặc PKD Settings chưa cấu hình."))
 
 	# Hai người lưu cùng một ô thì người sau chờ người trước ghi xong. Khoá dòng nhóm khách vì ô có thể chưa có bản ghi để khoá.
 	frappe.db.get_value("Customer Group", kenh, "name", for_update=True)
@@ -158,7 +167,7 @@ def _month_pace(nam, thang, today):
 
 
 def _actual_by_month_channel(nam, groups, cmap, so=None):
-	"""{(thang, channel_key): doanh số} cho cả năm nam (loại opening). so: cộng số hệ thống cũ."""
+	"""{(thang, channel_key): doanh số} cho cả năm nam, tới hôm nay (loại opening). so: cộng số hệ thống cũ."""
 	out = {}
 	if so:
 		out = {(int(m[5:7]), key): v["net"] for key, by_month in so.months(f"{nam}-01-01", f"{nam}-12-31", by="channel").items()
@@ -171,11 +180,11 @@ def _actual_by_month_channel(nam, groups, cmap, so=None):
 		FROM `tabSales Invoice` si
 		WHERE si.docstatus = 1
 		  AND IFNULL(si.is_opening, 'No') != 'Yes'
-		  AND YEAR(si.posting_date) = %(nam)s
+		  AND si.posting_date BETWEEN %(s)s AND %(e)s
 		  AND si.customer_group IN %(groups)s
 		GROUP BY m, grp
 		""",
-		{"nam": nam, "groups": tuple(groups)},
+		{"s": f"{nam}-01-01", "e": until_today(f"{nam}-12-31"), "groups": tuple(groups)},
 		as_dict=True,
 	)
 	for r in rows:
@@ -186,9 +195,9 @@ def _actual_by_month_channel(nam, groups, cmap, so=None):
 
 
 def _actual_by_item_group(nam, thang, groups, so=None, key=None):
-	"""{item_group: doanh số dòng} cho (nam,thang) trong groups (loại opening). so: cộng số hệ thống cũ của kênh `key`."""
+	"""{item_group: doanh số dòng} cho (nam,thang), tới hôm nay, trong groups (loại opening). so: cộng số hệ thống cũ của kênh `key`."""
+	first = getdate(f"{nam}-{thang:02d}-01")
 	if so:
-		first = getdate(f"{nam}-{thang:02d}-01")
 		return plus_old(_actual_by_item_group(nam, thang, groups), so.rows(first, get_last_day(first), by="group", channel=key))
 	if not groups:
 		return {}
@@ -199,11 +208,11 @@ def _actual_by_item_group(nam, thang, groups, so=None, key=None):
 		JOIN `tabSales Invoice` si ON si.name = sii.parent
 		WHERE si.docstatus = 1
 		  AND IFNULL(si.is_opening, 'No') != 'Yes'
-		  AND YEAR(si.posting_date) = %(nam)s AND MONTH(si.posting_date) = %(thang)s
+		  AND si.posting_date BETWEEN %(s)s AND %(e)s
 		  AND si.customer_group IN %(groups)s
 		GROUP BY sii.item_group
 		""",
-		{"nam": nam, "thang": thang, "groups": tuple(groups)},
+		{"s": first, "e": until_today(get_last_day(first)), "groups": tuple(groups)},
 		as_dict=True,
 	)
 	return {r.ig: flt(r.amt) for r in rows}
@@ -221,7 +230,7 @@ def get_target_attainment(nam=None, thang=None, hist=None):
 
 def _attainment(nam, thang, so) -> dict:
 	today = getdate(nowdate())
-	nam = int(nam) if nam else today.year
+	nam, thang = _period(nam, thang)
 	roots = _roots()
 	r2k = _root_to_key(roots)
 	cmap = channel_map()
@@ -231,7 +240,7 @@ def _attainment(nam, thang, so) -> dict:
 	tgt = {}
 	tfilters = {"nam": nam}
 	if thang:
-		tfilters["thang"] = str(int(thang))
+		tfilters["thang"] = str(thang)
 	for t in frappe.get_all(
 		"Channel Sales Target", filters=tfilters, fields=["thang", "kenh", "chi_tieu_thang", "name"]
 	):
@@ -248,7 +257,7 @@ def _attainment(nam, thang, so) -> dict:
 	def has_ly(m) -> bool:
 		return bool(so) and f"{nam - 1}-{m:02d}" not in ly_gap and getdate(get_last_day(f"{nam - 1}-{m:02d}-01")) < today
 
-	months = [int(thang)] if thang else list(range(1, 13))
+	months = [thang] if thang else list(range(1, 13))
 	matrix = []
 	for m in months:
 		pace = _month_pace(nam, m, today)
@@ -271,7 +280,7 @@ def _attainment(nam, thang, so) -> dict:
 				row["by_item_group"] = _item_group_detail(nam, m, key, roots, tgt.get((m, key), {}).get("name"), so, has_ly(m))
 			matrix.append(row)
 
-	return {"nam": nam, "thang": int(thang) if thang else None, "matrix": matrix,
+	return {"nam": nam, "thang": thang, "matrix": matrix,
 		**({"history": {**so.meta(), "gap": so.window(f"{nam}-01-01", f"{nam}-12-31")["gap"]}} if so else {})}
 
 

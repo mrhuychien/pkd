@@ -112,7 +112,7 @@ function renderReport(body, d) {
     document.getElementById('kd-tt-table').innerHTML = pagedTable({
         columns: [
             { key: 'customer_name', label: 'NPP', render: (r) =>
-                `<a href="${routeHref(r.route)}" class="kd-link">${escapeHtml(r.customer_name)}</a>`
+                `<a href="${routeHref(r.route)}" class="kd-link">${escapeHtml(r.customer_name)}</a>${r.closed ? ' <span class="kd-badge kd-badge-muted">đã ngừng</span>' : ''}`
                 + `<br><span class="kd-text-sm kd-text-muted">${escapeHtml(r.territory || '')}</span>` },
             { key: 'status_label', label: 'Trạng thái', render: (r) =>
                 `<span class="kd-badge ${LEVEL_BADGE[r.level] || 'kd-badge'}">${escapeHtml(r.status_label)}</span>` },

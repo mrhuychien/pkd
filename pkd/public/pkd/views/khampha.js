@@ -1,5 +1,5 @@
 import { html } from '../lib/dom.js';
-import { formatVNDShort, formatNumber, escapeHtml, todayISO } from '../lib/format.js';
+import { formatDate, formatVNDShort, formatNumber, escapeHtml, todayISO } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { turn } from '../lib/turn.js';
 import { banner } from '../components/banner.js';
@@ -16,7 +16,9 @@ const DIMENSIONS = [
     ['item', 'Mặt hàng'], ['month', 'Tháng'], ['territory', 'Tỉnh/Khu vực'],
     ['outlet', 'Siêu thị (MT)'],
 ];
+const CHANNELS = [['', 'Tất cả'], ['npp', 'NPP'], ['mt', 'MT'], ['dulich', 'Du lịch']];
 const PRESETS = [['mtd', 'Tháng này'], ['prev', 'Tháng trước'], ['qtd', 'Quý này'], ['ytd', 'Năm nay'], ['custom', 'Tuỳ chọn']];
+let _ran = null;   // bộ lọc của bảng đang hiện, dạng JSON
 
 function presetRange(preset) {
     const now = new Date();
@@ -43,7 +45,7 @@ export async function render({ container }) {
                 <label id="kd-ex-from-wrap" hidden>Từ <input type="date" id="kd-ex-from"></label>
                 <label id="kd-ex-to-wrap" hidden>Đến <input type="date" id="kd-ex-to"></label>
                 <label>Kênh
-                    <select id="kd-ex-channel"><option value="">Tất cả</option><option value="npp">NPP</option><option value="mt">MT</option><option value="dulich">Du lịch</option></select>
+                    <select id="kd-ex-channel">${CHANNELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
                 </label>
                 <label>Nhóm hàng
                     <select id="kd-ex-ig"><option value="">Tất cả</option></select>
@@ -52,12 +54,13 @@ export async function render({ container }) {
                     <select id="kd-ex-measure"><option value="amount">Tiền</option><option value="boxes">Thùng</option></select>
                 </label>
                 <label>So sánh
-                    <select id="kd-ex-compare"><option value="">Không</option><option value="prev">Kỳ trước</option><option value="yoy">YoY</option></select>
+                    <select id="kd-ex-compare"><option value="">Không</option><option value="prev">Kỳ trước</option><option value="yoy">Cùng kỳ năm trước</option></select>
                 </label>
                 <button class="kd-btn-primary" id="kd-ex-run" type="button"><i class="fas fa-play"></i> Chạy</button>
                 <button class="kd-btn-primary" id="kd-ex-csv" type="button" style="background:var(--kd-success);"><i class="fas fa-download"></i> CSV</button>
             </div>
         </div>
+        <div class="kd-text-sm kd-mt-2" id="kd-ex-stale" hidden>Bộ lọc đã đổi, số bên dưới vẫn là của lần chạy trước. Bấm "Chạy" để tính lại.</div>
         <div class="kd-card kd-mt-3" id="kd-ex-chart-card" hidden>
             <h3 class="kd-font-bold">Top 15</h3>
             <div class="kd-chart-wrap"><canvas id="kd-ex-chart"></canvas></div>
@@ -65,6 +68,7 @@ export async function render({ container }) {
         <div class="kd-mt-3" id="kd-ex-result"><div class="kd-text-sm kd-text-muted">Chọn bộ lọc rồi bấm "Chạy".</div></div>
     `;
 
+    _ran = null;
     fillItemGroups('kd-ex-ig');
     const presetSel = document.getElementById('kd-ex-preset');
     presetSel.addEventListener('change', () => {
@@ -77,6 +81,7 @@ export async function render({ container }) {
         }
     });
 
+    document.getElementById('kd-ex-filters').addEventListener('change', markStale);
     document.getElementById('kd-ex-run').addEventListener('click', () => { fillItemGroups('kd-ex-ig'); runQuery(); });
     document.getElementById('kd-ex-csv').addEventListener('click', () => downloadCsv());
     runQuery();  // chạy lần đầu với mặc định
@@ -95,15 +100,32 @@ function readFilters() {
     return { dimension: dim, date_from: range[0], date_to: range[1], channel, item_group, measure, compare };
 }
 
-async function runQuery() {
+/** Bộ lọc trên màn khác bộ lọc của bảng đang hiện: làm mờ bảng và nói ra, kẻo đọc số của kênh cũ dưới tên kênh vừa chọn. */
+function markStale() {
+    const stale = _ran !== null && _ran !== JSON.stringify(readFilters());
+    document.getElementById('kd-ex-stale').hidden = !stale;
+    ['kd-ex-chart-card', 'kd-ex-result'].forEach((id) => { document.getElementById(id).style.opacity = stale ? 0.4 : ''; });
+}
+
+/** Bộ lọc dùng được | null (đã báo lý do). */
+function filtersOrWarn() {
     const f = readFilters();
-    if (!f.date_from || !f.date_to) { showToast('Chọn khoảng ngày', 'warning'); return; }
+    const why = !f.date_from || !f.date_to ? 'Chọn khoảng ngày' : f.date_from > f.date_to ? 'Khoảng ngày bị ngược: ngày bắt đầu sau ngày kết thúc' : '';
+    if (why) showToast(why, 'warning');
+    return why ? null : f;
+}
+
+async function runQuery() {
+    const f = filtersOrWarn();
+    if (!f) return;
+    _ran = JSON.stringify(f);
+    markStale();
     const result = document.getElementById('kd-ex-result'), fresh = turn('kd-ex-result');
     result.innerHTML = '<div class="kd-skeleton" style="height:200px;"></div>';
     try {
         const data = await api.getRevenueBreakdown({ ...f, fmt: 'json', limit: 500 });
         if (!fresh()) return;   // đã bấm Chạy với bộ lọc khác, hay đã sang màn khác
-        renderTable(data);
+        renderTable(data, f);
         await renderChart(data, fresh);
     } catch (err) {
         if (!fresh()) return;
@@ -124,13 +146,21 @@ function oldNote({ history: h, compare } = {}) {
         : `Chưa so được: hoá đơn trên ERPNext chưa đủ cả kỳ so sánh (${kept}).`} Số đủ theo tháng xem ở <a href="#/lichsu" class="kd-link">Lịch sử bán hàng</a>.</div>`;
 }
 
+/** Bảng này là số của kỳ nào, kênh nào, so với những ngày nào. */
+function scopeLine({ period, compare_period: before } = {}, f) {
+    const days = (r) => (r.from === r.to ? formatDate(r.from) : `${formatDate(r.from)} – ${formatDate(r.to)}`);
+    const parts = [period && days(period), f.channel ? `kênh ${CHANNELS.find(([v]) => v === f.channel)[1]}` : 'mọi kênh',
+        f.item_group ? `nhóm hàng ${escapeHtml(f.item_group)}` : 'mọi nhóm hàng', before && `so với ${days(before)}`];
+    return `<p class="kd-text-sm kd-text-muted kd-mb-2">${parts.filter(Boolean).join(' · ')}</p>`;
+}
+
 /** Tổng của mọi dòng, kể cả các dòng không hiện hết. */
 function totalLine({ total, prev_total: prev, measure } = {}) {
     if (total == null) return '';
     return `<p class="kd-text-sm kd-mb-2">Tổng: <b>${fmtValue(measure, total)}</b>${prev == null ? '' : ` · kỳ so sánh: <b>${fmtValue(measure, prev)}</b>`}</p>`;
 }
 
-function renderTable(data) {
+function renderTable(data, f) {
     const rows = data.rows || [];
     const measure = data.meta?.measure || 'amount', all = data.meta?.count ?? rows.length;
     const hasCompare = rows.length && rows[0].prev_value !== undefined;
@@ -151,7 +181,7 @@ function renderTable(data) {
     }
     document.getElementById('kd-ex-result').innerHTML =
         `<div class="kd-card"><h3 class="kd-font-bold kd-mb-2">Kết quả (${all > rows.length ? `${formatNumber(rows.length)} dòng đầu trong ${formatNumber(all)}, tải CSV để có đủ` : formatNumber(all)})</h3>${
-            oldNote(data.meta)}${rows.length ? totalLine(data.meta) : ''}${pagedTable({ columns, rows })}</div>`;
+            scopeLine(data.meta, f)}${oldNote(data.meta)}${rows.length ? totalLine(data.meta) : ''}${pagedTable({ columns, rows })}</div>`;
 }
 
 async function renderChart(data, fresh) {
@@ -178,8 +208,9 @@ async function renderChart(data, fresh) {
 }
 
 async function downloadCsv() {
-    const f = readFilters();
-    if (!f.date_from || !f.date_to) { showToast('Chọn khoảng ngày', 'warning'); return; }
+    const f = filtersOrWarn();
+    if (!f) return;
+    if (_ran !== JSON.stringify(f)) runQuery();   // tệp tải về và bảng trên màn phải là một
     try {
         const res = await api.getRevenueBreakdown({ ...f, fmt: 'csv', limit: 2000 });
         const blob = new Blob(['﻿' + (res.csv || '')], { type: 'text/csv;charset=utf-8;' });

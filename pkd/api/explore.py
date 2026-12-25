@@ -52,7 +52,7 @@ FORMATS = ("json", "csv")
 def _series(cfg, measure, date_from, date_to, channel, item_group, forward=None) -> dict:
 	"""Trả {key: value} cho 1 khoảng ngày. Mảnh SQL lấy từ cfg (whitelist). Hoá đơn không ghi chiều đang xem (khu vực, điểm giao, mã
 	hàng): khoá "", để các dòng cộng lại đúng bằng tổng. forward (chỉ chiều Tháng) = (n, "DAY" | "MONTH"): tính tháng của ngày hoá đơn
-	dời tới n ngày / tháng — kỳ so sánh phải nằm cùng dòng với phần tương ứng của kỳ này."""
+	dời tới n ngày / tháng — kỳ so sánh phải nằm cùng dòng với phần tương ứng của kỳ này (utils.shift_range)."""
 	use_line = (measure == "boxes") or (item_group is not None) or (cfg["level"] == "line")
 	params = {"df": date_from, "dt": date_to}
 	where = [
@@ -114,16 +114,15 @@ def _labels(dimension, cfg, keys) -> dict:
 	return {k: (k if k not in (None, "") else "(trống)") for k in keys}
 
 
-def _build_rows(dimension, cfg, measure, date_from, date_to, channel, item_group, compare, limit, no_prev=False) -> tuple:
-	"""(rows, {count: đủ số dòng, total, prev_total}): `limit` dòng đầu (None = đủ), tổng thì của mọi dòng. Có kỳ so sánh thì khoá chỉ có
-	ở kỳ đó (khách đã ngừng mua…) cũng là một dòng, value 0. no_prev: hoá đơn trên ERPNext không đủ số của kỳ so sánh → prev_value,
-	growth_pct, prev_total None (không phải 0)."""
+def _build_rows(dimension, cfg, measure, date_from, date_to, channel, item_group, before, limit, no_prev=False) -> tuple:
+	"""(rows, {count: đủ số dòng, total, prev_total}): `limit` dòng đầu (None = đủ), tổng thì của mọi dòng. before = kỳ so sánh (từ, đến,
+	bước: xem shift_range) | None; có nó thì khoá chỉ có ở kỳ đó (khách đã ngừng mua…) cũng là một dòng, value 0. no_prev: hoá đơn trên
+	ERPNext không đủ số của kỳ so sánh → prev_value, growth_pct, prev_total None (không phải 0)."""
 	main = _series(cfg, measure, date_from, date_to, channel, item_group)
 	prev = None
-	if compare in ("prev", "yoy"):
-		pf, pt = shift_range(date_from, date_to, compare)
-		forward = ((date_from - pf).days, "DAY") if compare == "prev" else (12, "MONTH")
-		prev = {} if no_prev else _series(cfg, measure, pf, pt, channel, item_group, forward if dimension == "month" else None)
+	if before:
+		since, until, step = before
+		prev = {} if no_prev else _series(cfg, measure, since, until, channel, item_group, step if dimension == "month" else None)
 
 	was = prev or {}
 	ordered = sorted({*main, *was}, key=lambda k: (-main.get(k, 0.0), -was.get(k, 0.0), k))
@@ -189,8 +188,8 @@ def get_revenue_breakdown(
 	hist=None,
 ):
 	"""Bóc tách theo `dimension`. Trả rows[{key,label,value,prev_value?,growth_pct?}] (`limit` dòng đầu)
-	+ meta {count, total, prev_total?: của MỌI dòng, xem _build_rows}; fmt='csv' → {filename, csv: đủ mọi dòng}. item_group rỗng =
-	mọi nhóm hàng.
+	+ meta {count, total, prev_total?: của MỌI dòng, xem _build_rows; period, compare_period: {from, to}}; fmt='csv' → {filename, csv: đủ
+	mọi dòng}. item_group rỗng = mọi nhóm hàng. compare: "prev" | "yoy", kỳ so sánh xem utils.shift_range.
 
 	hist=1 và có số hệ thống cũ → meta.history {cutover, label, partial: hoá đơn trên ERPNext không đủ số của kỳ đang xem (có tháng
 	của số cũ, hay tháng không hệ thống nào đủ số), prev_partial: của kỳ so sánh → prev_value, growth_pct = None}."""
@@ -214,6 +213,8 @@ def get_revenue_breakdown(
 		)
 
 	date_from, date_to = getdate(date_from), getdate(date_to)
+	if date_from > date_to:
+		frappe.throw(_("Khoảng ngày bị ngược: ngày bắt đầu sau ngày kết thúc."))
 	compare, item_group = compare or None, item_group or None   # ô "Tất cả" gửi lên chuỗi rỗng
 	try:
 		limit = max(1, min(int(limit), 2000))
@@ -225,12 +226,12 @@ def get_revenue_breakdown(
 
 
 def _breakdown(dimension, cfg, measure, date_from, date_to, channel, item_group, compare, limit, fmt, so) -> dict:
+	before = shift_range(date_from, date_to, compare) if compare else None
 	history = None
 	if so:
 		# Kỳ này đã thiếu số thì kỳ so sánh, sớm hơn, cũng thiếu.
-		history = {**so.meta(), "partial": so.touches(date_from, date_to),
-			"prev_partial": bool(compare) and so.touches(*shift_range(date_from, date_to, compare))}
-	rows, totals = _build_rows(dimension, cfg, measure, date_from, date_to, channel, item_group, compare, None if fmt == "csv" else limit,
+		history = {**so.meta(), "partial": so.touches(date_from, date_to), "prev_partial": bool(before) and so.touches(*before[:2])}
+	rows, totals = _build_rows(dimension, cfg, measure, date_from, date_to, channel, item_group, before, None if fmt == "csv" else limit,
 		no_prev=bool(history) and history["prev_partial"])
 
 	meta = {
@@ -239,6 +240,7 @@ def _breakdown(dimension, cfg, measure, date_from, date_to, channel, item_group,
 		"dimension_label": cfg["label"],
 		"period": {"from": str(date_from), "to": str(date_to)},
 		"compare": compare,
+		"compare_period": {"from": str(before[0]), "to": str(before[1])} if before else None,
 		**totals,
 		**({"history": history} if history else {}),
 	}

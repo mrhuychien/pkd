@@ -81,7 +81,7 @@ phần số cũ tự tắt và tab báo cần cập nhật.
 
 - **Công nợ**: số dư Phải thu trên sổ cái (`_debt_gl.py`), khớp báo cáo Accounts Receivable của ERPNext: gồm số dư đầu kỳ, bút toán, tiền trả chưa gắn vào hoá đơn.
   Tính theo kênh hiện tại của khách. Khách đã ngừng dùng (disabled) mà còn nợ vẫn có mặt, kèm nhãn "đã ngừng". Khoản lẻ dưới 1.000đ không đếm là khách nợ,
-  không nhắc đòi. Riêng Thanh toán NPP (`npp_payment.py`) xét từng hoá đơn nên lấy phần còn nợ ghi trên hoá đơn.
+  không nhắc đòi. Riêng Thanh toán NPP (`npp_payment.py`) xét từng hoá đơn đến hạn nên lấy phần còn nợ ghi trên hoá đơn, cũng gồm NPP đã ngừng.
 - **DSO** (số ngày thu nợ, `debt.dso`): nợ ÷ doanh số bình quân một ngày trong 12 tháng gần nhất của chính những khách đó, không đổi theo kỳ đang chọn. Khách trả
   trước nhiều hơn nợ, chưa có doanh số, hay 12 tháng thiếu số → "—".
 - **Một lần mua** = một ngày có hoá đơn bán (`_metrics.order_stats`). Tách mấy hoá đơn trong ngày vẫn là một lần; trả hàng và hoá đơn đầu kỳ không phải lần mua. Chu kỳ,
@@ -90,6 +90,15 @@ phần số cũ tự tắt và tab báo cần cập nhật.
   90 ngày này hơn 1,2 lần 90 ngày trước, hoặc 90 ngày trước không mua) · Suy giảm (dưới 0,8 lần) · Ổn định. Ngưỡng ngày, ngưỡng tăng giảm đặt ở PKD Settings.
 - **Kênh nào**: tiền bán của kênh theo nhóm khách ghi trên hoá đơn (kênh lúc bán). Số về từng khách (phân khúc, chu kỳ, đủ nhóm hàng, im ắng) theo kênh hiện tại và tính mọi
   hoá đơn của khách.
+- **Bán ra, thực bán**: bán ra = hoá đơn bán; thực bán = bán ra trừ trả về. Doanh số và "đã mua" tính hàng bán theo mọi đơn vị; số thùng chỉ cộng dòng ghi theo Thùng, mặt
+  hàng chỉ bán theo hộp thì số thùng là "—". Số đơn, số hoá đơn, số khách mua không đếm hoá đơn trả; chỉ có hàng trả thì không phải đã mua.
+- **% đạt chỉ tiêu** = thực bán ÷ chỉ tiêu, chỉ của các kênh có chỉ tiêu tháng đó. Kênh có hàng bán mà chưa giao chỉ tiêu thì không cộng vào.
+- **TB tháng, hạng A / B / C** (`_metrics.monthly_average`): thực bán 12 tháng gần nhất chia số ngày đã qua, không đổi theo kỳ đang chọn. Ngưỡng hạng ở PKD Settings.
+  *Giá trị rủi ro* = nợ quá hạn, cộng một tháng đó của khách Suy giảm, Ngủ đông, Mất. *Mục tiêu gợi ý* = bình quân 3 tháng đã hết gần nhất (khách mới thì từ tháng mua
+  đầu tiên) cộng 10%; chưa qua trọn tháng nào thì không gợi ý.
+- **Kỳ so sánh**: cùng số ngày. Kỳ bắt đầu từ ngày 1 lùi đủ số tháng (01–24/12 so với 01–24/11), kỳ khác so với đúng ngần ấy ngày liền trước. Năm tài chính đang chạy so với
+  năm trước tới cùng ngày.
+- **Hoá đơn ghi ngày sau hôm nay** chưa vào doanh số ở màn nào; Khám phá thì theo đúng khoảng ngày người xem chọn. Công nợ theo sổ cái nên đã có.
 
 ## Tech stack
 
@@ -125,9 +134,10 @@ tests/run_all.sh      # cần repo bc cạnh repo này (hoặc BC_REPO=…), Mar
 Python thật của `pkd` trên Frappe giả + MariaDB thật (bộ giả của repo `bc`, `docs/verified/harness`), dữ liệu bán hàng bịa.
 
 - `test_*.py`: số trả về so với phép tính lại từ dòng trần. `test_cross.py`: cùng một số thì mọi màn nêu như nhau; `test_figures.py`: công nợ theo sổ cái, chu kỳ
-  đặt hàng, phân khúc khách, mặt hàng đổi tên, Khám phá, thứ tự dòng; `test_targets.py`: số tiền gửi lên ghi đúng, số không rõ thì từ chối, hai người cùng sửa.
+  đặt hàng, phân khúc khách, mặt hàng đổi tên, Khám phá, thứ tự dòng; `test_sales.py`: chỉ tiêu, hạng khách, giá trị rủi ro, hàng bán theo hộp, hàng trả, hoá đơn ngày
+  sau, kỳ so sánh, tham số sai; `test_targets.py`: số tiền gửi lên ghi đúng, số không rõ thì từ chối, hai người cùng sửa.
 - `ui_*.mjs`: trang `/kd` thật trong Chromium, chữ trên màn so với phản hồi thật. `ui_layout.mjs`: mọi màn ở sáu bề rộng không tràn, không cắt chữ;
   `ui_late.mjs`: rời màn, đổi kênh / khách / kỳ khi lượt trước chưa tải xong thì màn cuối vẫn đúng; `ui_thaotac.mjs`: gõ và dán số tiền, máy chủ báo lỗi, hộp
-  thoại, sang trang; `ui_figures.mjs`: nợ, luỹ kế, chỉ tiêu tháng chưa tới, màn Tết đầu năm, cách viết số và chữ trên mọi màn.
+  thoại, sang trang; `ui_figures.mjs`: nợ, luỹ kế, chỉ tiêu tháng chưa tới, màn Tết đầu năm, Khám phá, cách viết số và chữ trên mọi màn.
 
 **Repo công khai: không đưa tên khách, tên hàng hay số liệu thật vào đây.**

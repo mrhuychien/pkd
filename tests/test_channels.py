@@ -118,6 +118,35 @@ def money(w, a, b, ch=None, mode="old", who=None, by=None, old=True, live=True):
 OLD_GROUP: dict = {}      # mã cũ → nhóm hàng cũ (điền ở main)
 
 
+def boxes(w, a, b, by="item", **kw) -> dict:
+	"""{mã hàng | nhóm hàng: số thùng} trên hoá đơn của [a, b]; không dòng nào bán theo thùng thì không có mặt."""
+	out: dict = {}
+	for x in live_lines(w, a, b, **kw):
+		if K.boxed(x["item_code"]):
+			k = x["item_code" if by == "item" else "item_group"]
+			out[k] = out.get(k, 0) + x["qty"]
+	return out
+
+
+def buyers(w, a, b, by="item", old=False, **kw) -> dict:
+	"""{mã hàng | nhóm hàng: những khách có MUA trong [a, b]}, đơn vị tính nào cũng tính; chỉ trả hàng thì chưa mua. old: cả hệ thống cũ."""
+	out: dict = {}
+	for x in live_lines(w, a, b, **kw):
+		if not x["is_return"]:
+			out.setdefault(x["item_code" if by == "item" else "item_group"], set()).add(x["customer"])
+	for k, _, r in old_lines(w, a, b, **kw) if old else ():
+		if r["sales"] > 0:
+			item = w.keys["items"][r["item"]]
+			out.setdefault(item if by == "item" else w.item_group.get(item) or OLD_GROUP[r["item"]], set()).add(k)
+	return out
+
+
+def average(w, t, k, old=True) -> float:
+	"""Thực bán bình quân một tháng của khách, 12 tháng lịch gần nhất tính tới hôm nay: hạng A / B / C xếp theo số này ở mọi màn."""
+	a = back(t.replace(day=1), 11)
+	return float(money(w, a, t, who={k}, old=old)) / ((t - a).days + 1) * 365 / 12
+
+
 def last12(t):
 	"""[(tháng, cùng tháng năm trước)] của 12 tháng gần nhất."""
 	return [(ym(a), ym(back(a, 12))) for a, _ in months_of(back(t.replace(day=1), 11), t)]
@@ -324,7 +353,7 @@ def mt_(w, days=("2026-05-20", "2026-05-31", "2026-09-15", "2026-10-30", "2026-1
 			d, b = channel.get_mt_dashboard(None, 1), channel.get_mt_dashboard()
 			base = {x["customer"]: x for x in b["chains"]}
 			bad("đủ chuỗi", {x["customer"] for x in d["chains"]} == set(base) and d["hygiene"] == b["hygiene"] and d["history"] == META)
-			old_ly = touches(back(t, 15), back(t, 12))
+			old_ly = touches(back(t, 15) + DAY, back(t, 12))
 			end = t if t == month_end(t) else t.replace(day=1) - DAY
 			start = back(end.replace(day=1), 2)
 			ps, pe = back(start, 12), month_end(back(end.replace(day=1), 12))
@@ -337,7 +366,7 @@ def mt_(w, days=("2026-05-20", "2026-05-31", "2026-09-15", "2026-10-30", "2026-1
 					bad(f"chuỗi {k}", all_near(x["yoy"], two) and ok_pct(x["yoy_pct"], grow(*two)), (x["yoy"], two))
 				else:
 					bad(f"chuỗi {k}", "yoy" not in x and x["yoy_pct"] == base[k]["yoy_pct"], x)
-				bad(f"kỳ trước {k}", x["growth_pct"] == (None if touches(back(t, 6), t) else base[k]["growth_pct"]), x["growth_pct"])
+				bad(f"kỳ trước {k}", x["growth_pct"] == (None if touches(back(t, 6) + DAY, t) else base[k]["growth_pct"]), x["growth_pct"])
 			if old_ly:
 				amounts = {k: v for k, v in _plus(money(w, ps, pe, "mt", "current", by="customer", live=False),
 					money(w, ps, pe, "mt", by="customer", old=False)).items() if v > 0}
@@ -402,9 +431,9 @@ def customer_(w):
 				d, b, me = customer.get_customer_detail(k, 1), customer.get_customer_detail(k), {k}
 				amounts = two_years(w, t, who=me)
 				bad(f"{k} 12 tháng", series_ok(twelve(d["series_12m"]), amounts, amounts, t), d["series_12m"])
-				a = back(t.replace(day=1), 11)
-				avg = float(money(w, a, t, who=me)) / ((t - a).days + 1) * 365 / 12
-				bad(f"{k} bình quân tháng, hạng", near(d["profile"]["avg_monthly"], avg) and d["profile"]["hang"] == rank(avg), (d["profile"], avg))
+				a, avg, live_avg = back(t.replace(day=1), 11), average(w, t, k), average(w, t, k, old=False)
+				bad(f"{k} bình quân tháng, hạng", near(d["profile"]["avg_monthly"], avg) and d["profile"]["hang"] == rank(avg)
+					and near(b["profile"]["avg_monthly"], live_avg) and b["profile"]["hang"] == rank(live_avg), (d["profile"], avg))
 				seg = segment(w, k, own.get(k, []), t, sp, money(w, t - 89 * DAY, t, who=me, old=False),
 					money(w, t - 179 * DAY, t - 90 * DAY, who=me, old=False), unsettled(t))
 				bad(f"{k} phân khúc", d["segment"] == seg, (d["segment"], seg))
@@ -458,9 +487,6 @@ def actions_(w, days=("2026-05-20", "2026-06-10", "2026-07-31", "2026-10-31", "2
 
 
 # ═══ Quản lý kênh ════════════════════════════════════════════════════════════
-thung = K.boxed   # mã bán theo thùng
-
-
 def cmp_ok(got, want, w, ch=None, who=None, exact=None) -> bool:
 	"""Khối so kỳ {label, start, …, cur, prev, pct} khớp cặp kỳ `want` (từ pair()) và hai số tính từ dòng trần."""
 	if want is None or got is None:
@@ -483,7 +509,7 @@ def ql_tongquan_(w):
 	seen = set()
 	for day in ("2026-05-20", "2026-07-31", "2026-10-20", "2026-12-24", "2027-02-20", "2027-06-15"):
 		with at(w, day) as (t, bad):
-			sp, own = spans(w), dates(w, t, sales=True)
+			sp, own, avg = spans(w), dates(w, t, sales=True), {k: average(w, t, k) for k in w.customer_group}
 			for ch in THREE:
 				for months in (1, 3, 12):
 					d, b, at_ = manager.overview(ch, months, 1), manager.overview(ch, months), f"{ch} {months}T"
@@ -492,8 +518,7 @@ def ql_tongquan_(w):
 					loose = {k: v for k, v in who.items() if k.startswith("ls:")}
 					total = sum(who.values())
 					bad(f"{at_} từng khách", {r["customer"] for r in d["customers"]} == names and
-						all(near(r["revenue"], who.get(r["customer"], 0)) and r["rank"] == rank(float(who.get(r["customer"], 0)) / months)
-							for r in d["customers"]))
+						all(near(r["revenue"], who.get(r["customer"], 0)) and r["rank"] == rank(avg[r["customer"]]) for r in d["customers"]))
 					T = d["totals"]
 					bad(f"{at_} tổng", near(T["revenue"], total) and T["unlinked"]["count"] == len(loose) and near(T["unlinked"]["revenue"],
 						sum(loose.values())), (T, float(total), loose))
@@ -512,14 +537,14 @@ def ql_tongquan_(w):
 						and all((m["qty"] is None) is m["old"] and (m["old"] or m["qty"] == n["qty"]) for m, n in zip(d["monthly"], b["monthly"])), d["monthly"])
 					partial = touches(start, t)
 					bad(f"{at_} mốc", d["history"] == {**META, "partial": partial, "gap": []}, d["history"])
-					if partial or touches(back(start, months), back(t, months)):
-						grp = {k: v for k, v in money(w, start, t, ch, "roster", by="group").items() if v}
-						bad(f"{at_} nhóm hàng", {x["item_group"] for x in d["by_group"]} == set(grp) and
-							all(near(x["revenue"], grp.get(x["item_group"], 0)) and x["qty"] is None for x in d["by_group"]), (d["by_group"], grp))
-						tab = {x["item_group"]: x["revenue"] for x in manager.products(ch, months, 1)["groups"]}
-						bad(f"{at_} nhóm hàng như tab Sản phẩm", tab == {x["item_group"]: x["revenue"] for x in d["by_group"]}, (tab, d["by_group"]))
-					else:
-						bad(f"{at_} nhóm hàng", d["by_group"] == b["by_group"], d["by_group"])
+					in_box = boxes(w, start, t, "group", ch=ch, mode="roster")
+					for x, old in ((d, True), (b, False)):
+						grp = {k: v for k, v in money(w, start, t, ch, "roster", by="group", old=old).items() if v}
+						bad(f"{at_} nhóm hàng, số cũ {old}", {g["item_group"] for g in x["by_group"] if g["revenue"]} == set(grp) and
+							all(near(g["revenue"], grp.get(g["item_group"], 0)) and g["qty"] == (None if old and partial else in_box.get(g["item_group"]))
+								for g in x["by_group"]), (x["by_group"], grp, in_box))
+						tab = {g["item_group"]: g["revenue"] for g in manager.products(ch, months, 1 if old else None)["groups"]}
+						bad(f"{at_} nhóm hàng như tab Sản phẩm", tab == {g["item_group"]: g["revenue"] for g in x["by_group"]}, (tab, x["by_group"]))
 					bad(f"{at_} DSO: 12 tháng, không theo kỳ đang xem", dso_ok(T["dso"], T["debt"], w, t, ch) and d["risk"]["dso"] == T["dso"]
 						and dso_ok(b["totals"]["dso"], b["totals"]["debt"], w, t, ch, old=False), (T["dso"], T["debt"], b["totals"]["dso"]))
 					new = {k for k in names if k in own and k not in sp and own[k][0] >= start}
@@ -558,12 +583,14 @@ def ql_sanpham_(w):
 					bad(f"{at_} cặp kỳ", d["compare"] == said(p), (d["compare"], said(p)))
 					bad(f"{at_} mốc", {k: d["history"][k] for k in ("cutover", "label", "partial", "gap")} == {**META, "partial": partial, "gap": []})
 					by = {"ch": ch, "mode": "roster", "by": "item"}
-					now = money(w, start, t, **by) if merged else {k: v for k, v in money(w, start, t, **by).items() if thung(k)}
-					top = {x["item_code"]: x for x in d["top"]}
+					now, top = money(w, start, t, **by), {x["item_code"]: x for x in d["top"]}
 					bad(f"{at_} doanh số mã", {k for k, v in now.items() if v} <= set(top) and all(near(x["revenue"], now.get(k, 0)) for k, x in top.items()),
 						(sorted(top), {k: float(v) for k, v in now.items()}))
 					bad(f"{at_} không có dòng rỗng", all(x["revenue"] or x["qty"] for x in d["top"]))
-					bad(f"{at_} thùng", all(x["qty"] == next((y["qty"] for y in b["top"] if y["item_code"] == k), None) for k, x in top.items()))
+					in_box, live_now = boxes(w, start, t, ch=ch, mode="roster"), money(w, start, t, **by, old=False)
+					bad(f"{at_} thùng", all(x["qty"] == in_box.get(x["item_code"]) for x in (*d["top"], *b["top"])), (d["top"], in_box))
+					bad(f"{at_} doanh số mã, không số cũ", {k for k, v in live_now.items() if v} <= {x["item_code"] for x in b["top"]} and
+						all(near(x["revenue"], live_now.get(x["item_code"], 0)) for x in b["top"]), (b["top"], live_now))
 					if merged:
 						cur, prev = (money(w, x, y, **by) for x, y in (p[:2], p[2:4])) if p else ({}, {})
 						bad(f"{at_} so kỳ", all((x["compare"] is None) if not p else all_near(x["compare"], [cur.get(k, 0), prev.get(k, 0)])
@@ -597,7 +624,13 @@ def ql_sanpham_(w):
 					seen["bán lại"] += len(again)
 					bad(f"{at_} mã mới", [x["item_code"] for x in d["movers"]["new"]] == new, (d["movers"]["new"], new, before))
 					bad(f"{at_} mã bán lại", [(x["item_code"], x["last"]) for x in d["movers"]["back"]] == again, (d["movers"]["back"], again))
-					bad(f"{at_} độ phủ", d["coverage"] == b["coverage"])
+					had, all_ = buyers(w, start, t, ch=ch, mode="roster"), len(roster(w, ch))
+					want = sorted(((len(v), -float(live_now[k]), k) for k, v in had.items() if len(v) < all_))[:40]
+					bad(f"{at_} độ phủ", d["coverage"] == b["coverage"] and [(x["buyers"], -x["revenue"], x["item_code"]) for x in b["coverage"]] == want
+						and all(x["missing"] == all_ - x["buyers"] for x in b["coverage"]), (b["coverage"], want))
+					in_box, had = boxes(w, start, t, "group", ch=ch, mode="roster"), buyers(w, start, t, "group", ch=ch, mode="roster")
+					bad(f"{at_} thùng, số khách mua của nhóm", all((x["qty"], x["buyers"]) == (in_box.get(x["item_group"]), len(had.get(x["item_group"], ())))
+						for x in b["groups"]), (b["groups"], in_box, had))
 					if merged:
 						grp = {k: v for k, v in money(w, start, t, ch, "roster", by="group").items() if v}
 						on_inv = {x["item_group"]: x for x in b["groups"]}
@@ -642,6 +675,15 @@ def ql_sanpham_(w):
 	c("hai mã cùng tên với một mã cũ chưa nối: không mã nào là mã mới", set(twins) < set(was) and new == [k for k in was if k not in twins], (was, new))
 
 
+def suggest(w, k, t, own, sp, old):
+	"""Mục tiêu gợi ý một tháng: bình quân 3 tháng trọn trước tháng này × 1,1; khách mới mua thì chia cho số tháng kể từ tháng mua đầu."""
+	z = t.replace(day=1) - DAY
+	a = back(z.replace(day=1), 2)
+	first = life(w, k, own, t, sp)[0]
+	n = len([*months_of(max(a, first.replace(day=1)), z)]) if first and first <= z else 0
+	return max(0, float(money(w, a, z, who={k}, old=old)) / n * 1.1) if n else None
+
+
 def ql_chitieu_(w):
 	print("\n── Quản lý kênh › Mục tiêu, Cần xử lý ──")
 	seen = Counter()
@@ -667,8 +709,13 @@ def ql_chitieu_(w):
 					bad(f"{at_} mốc", {k: h[k] for k in ("cutover", "label", "ly_label")} == {**META, "ly_label": span(a, z)} and
 						h["ly_unlinked"]["count"] == len(loose) and near(h["ly_unlinked"]["revenue"], sum(loose.values())) and
 						h["unlinked"]["count"] == len(loose_now) and near(h["unlinked"]["revenue"], sum(loose_now.values())), h)
-					bad(f"{at_} khoá khác", {r["customer"]: (r["suggested"], r["target"]) for r in d["rows"]} ==
-						{r["customer"]: (r["suggested"], r["target"]) for r in b["rows"]} and d["expected_pace_pct"] == b["expected_pace_pct"])
+					bad(f"{at_} khoá khác", {r["customer"]: r["target"] for r in d["rows"]} == {r["customer"]: r["target"] for r in b["rows"]}
+						and d["expected_pace_pct"] == b["expected_pace_pct"])
+					for x, old in ((d, True), (b, False)):
+						want = {k: suggest(w, k, t, own.get(k, []), sp if old else {}, old) for k in names}
+						got = {r["customer"]: r["suggested"] for r in x["rows"]}
+						bad(f"{at_} gợi ý, số cũ {old}", all((got[k] is None and v is None) or near(got[k], v, 501) for k, v in want.items()), (got, want))
+						seen["chưa có gợi ý"] += sum(v is None for v in want.values())
 				a, b = manager.action_center(ch, 1), manager.action_center(ch)
 				want = {**dict.fromkeys(roster(w, ch), "Chưa mua"), **segments(w, ch, t)}
 				shut = [[r for r in x["rows"] if r["closed"]] for x in (a, b)]    # khách đã ngừng: chỉ để thu nợ quá hạn, không xét phân khúc
@@ -687,6 +734,10 @@ def ql_chitieu_(w):
 				bad(f"{ch} cần xử lý: số khách nghỉ từ hệ thống cũ", a["history"] == {**META, "stopped": rest} and "history" not in b, (a["history"], idle))
 				bad(f"{ch} cần xử lý: cột của hoá đơn", all(r[x] == was[k][x] for k, r in got.items() if k in was
 					for x in ("debt", "overdue", "over90", "days_since", "avg_cycle")))
+				for x, old in ((a, True), (b, False)):
+					lose = {r["customer"]: max(0.0, average(w, t, r["customer"], old)) if r["segment"] in ("Suy giảm", "Ngủ đông", "Mất") else 0.0 for r in x["rows"]}
+					bad(f"{ch} cần xử lý: giá trị rủi ro = nợ quá hạn + một tháng doanh số bình quân của khách đang mất, số cũ {old}", all(
+						near(r["losing"], lose[r["customer"]]) and near(r["risk_value"], r["overdue"] + lose[r["customer"]]) for r in x["rows"]), (x["rows"], lose))
 		c(f"{day}: doanh số kỳ, cùng tháng năm trước, phân khúc cần xử lý của 3 kênh khớp dòng trần", not bad, bad[:6])
 	who = "Lữ hành thử 05"                                      # mua lần cuối ở hệ thống cũ, chưa có hoá đơn ERPNext nào
 	with K.billed(w, {"day": "2026-05-01", "customer": who, "amount": 8_000_000, "opening": True}), at(w, "2026-12-24"):
@@ -698,8 +749,8 @@ def ql_chitieu_(w):
 		m = manager.action_center("dulich", 1)["history"]["stopped"]
 	c("khách nghỉ từ hệ thống cũ mà còn nợ quá hạn: vẫn phải thu nợ, ghi đúng phân khúc, không đếm vào số đã nghỉ", row and (row["segment"],
 		row["action"], n) == ("Mất", "Gọi thu nợ", m - 1), (row, n, m))
-	c("có gặp khách nghỉ từ hệ thống cũ, khách cũ chưa nối có mua trong kỳ này, khách đã ngừng còn nợ quá hạn", seen["nghỉ từ hệ thống cũ"]
-		and seen["khách cũ chưa nối, kỳ này"] and seen["đã ngừng"], seen)
+	c("có gặp khách nghỉ từ hệ thống cũ, khách cũ chưa nối có mua trong kỳ này, khách đã ngừng còn nợ quá hạn, khách chưa có mục tiêu gợi ý",
+		seen["nghỉ từ hệ thống cũ"] and seen["khách cũ chưa nối, kỳ này"] and seen["đã ngừng"] and seen["chưa có gợi ý"], seen)
 
 
 def groups_of_year(w, ch, t) -> set:
@@ -735,10 +786,8 @@ def ql_khach_(w):
 						amounts = two_years(w, t, who=me)
 						bad(f"{at_} 12 tháng", series_ok(twelve(S_["monthly"], "revenue", "revenue_ly"), amounts, amounts, t)
 							and all((m["qty"] is None) is m["old"] for m in S_["monthly"]), S_["monthly"])
-						a = back(t.replace(day=1), 11)
-						year = float(money(w, a, t, who=me))
-						days = (t - a).days + 1
-						bad(f"{at_} hạng", near(d["profile"]["avg_monthly"], year / days * 365 / 12) and d["profile"]["rank"] == rank(year / days * 365 / 12))
+						bad(f"{at_} hạng", all(near(x["profile"]["avg_monthly"], average(w, t, k, old)) and x["profile"]["rank"] == rank(average(w, t, k, old))
+							for x, old in ((d, True), (b, False))))
 						debt = d["finance"]["debt"]
 						bad(f"{at_} DSO", dso_ok(d["finance"]["dso"], debt, w, t, who=me) and dso_ok(b["finance"]["dso"], debt, w, t, who=me, old=False),
 							(d["finance"]["dso"], b["finance"]["dso"], debt))
@@ -750,9 +799,10 @@ def ql_khach_(w):
 						p = pair(start, t, ps, pe) if merged else None
 						bad(f"{at_} cặp kỳ mã hàng", d["products_compare"] == said(p), (d["products_compare"], said(p)))
 						bad(f"{at_} không có dòng rỗng", all(x["revenue"] or x["qty"] for x in d["products"]), d["products"])
-						now = money(w, start, t, who=me, by="item")
-						now = now if merged else {x: v for x, v in now.items() if thung(x)}
-						rows = {x["item_code"]: x for x in d["products"]}
+						now, rows = money(w, start, t, who=me, by="item"), {x["item_code"]: x for x in d["products"]}
+						in_box = boxes(w, start, t, who=me)
+						bad(f"{at_} thùng", all(x["qty"] == in_box.get(x["item_code"]) for x in (*d["products"], *b["products"]))
+							and S_["qty"] == b["sales"]["qty"] == sum(in_box.values()), (d["products"], in_box))
 						bad(f"{at_} mã hàng", {x for x, v in now.items() if v} <= set(rows) and all(near(x["revenue"], now.get(i, 0)) and
 							ok_pct(x["pct_of_total"], pc(now.get(i, 0), sum(now.values()), 6) or 0, 0.01) for i, x in rows.items()), (rows, now))
 						if merged:
@@ -763,26 +813,25 @@ def ql_khach_(w):
 						else:
 							bad(f"{at_} so mã hàng", d["products"] == b["products"])
 						grp = {g: v for g, v in money(w, start, t, who=me, by="group").items() if v}
-						on_inv = [x for x in live_lines(w, start, t, who=me) if thung(x["item_code"])]
 						G = d["item_groups"]
-						if merged or touches(t - 365 * DAY, t):
-							groups = {g for g, v in grp.items() if v > 0} | {x["item_group"] for x in on_inv}
-							of_channel = groups_of_year(w, ch, t) if touches(t - 365 * DAY, t) else {
-								x["item_group"] for x in live_lines(w, t - 365 * DAY, t, ch, "roster") if thung(x["item_code"])}
-							bad(f"{at_} độ phủ nhóm", S_["groups_bought"] == G["bought"] == len(groups & of_channel) and G["total_groups"] == len(of_channel)
-								and set(G["not_bought"]) == of_channel - groups and ok_pct(G["coverage_pct"], pc(len(groups & of_channel), len(of_channel)) or 0),
-								(G, groups, of_channel))
-						else:
-							bad(f"{at_} độ phủ nhóm", G == b["item_groups"] and S_["groups_bought"] == b["sales"]["groups_bought"])
+						for x, old in ((d, True), (b, False)):
+							g_, groups = x["item_groups"], set(buyers(w, start, t, "group", old=old, who=me))
+							of_channel = groups_of_year(w, ch, t) if old and touches(t - 365 * DAY, t) else set(buyers(w, t - 365 * DAY, t, "group", ch=ch, mode="roster"))
+							bad(f"{at_} độ phủ nhóm, số cũ {old}", x["sales"]["groups_bought"] == g_["bought"] == len(groups & of_channel) and g_["total_groups"] ==
+								len(of_channel) and set(g_["not_bought"]) == of_channel - groups and ok_pct(g_["coverage_pct"], pc(len(groups & of_channel),
+									len(of_channel)) or 0), (g_, groups, of_channel))
+							had = set(buyers(w, start, t, old=old, who=me))
+							sale = buyers(w, t - 365 * DAY, t, ch=ch, mode="roster")
+							tip = [y["item_code"] for y in x["products_not_bought"]]
+							bad(f"{at_} số mã đã mua, mã chưa nhập, số cũ {old}", x["sales"]["skus"] == len(had) and len(tip) == min(25, len(set(sale) - had))
+								and set(tip) <= set(sale) - had and all(y["buyers"] == len(sale[y["item_code"]]) for y in x["products_not_bought"]),
+								(x["sales"]["skus"], had, tip))
 						if merged:
 							got = G["by_group"]
 							bad(f"{at_} nhóm hàng", {x["item_group"] for x in got if x["revenue"]} == set(grp) and all(near(x["revenue"], grp.get(x["item_group"], 0))
 								for x in got) and ok_pct(sum(x["pct"] for x in got), 100 if sum(grp.values()) else 0, 0.01), (got, grp))
-							bad(f"{at_} mã đã mua không nằm trong mã chưa nhập", not {x for x, v in now.items() if v} & {x["item_code"] for x in d["products_not_bought"]})
-							bad(f"{at_} số mã = số dòng bảng", S_["skus"] == len({x for x, v in now.items() if v}) == len(d["products"]), S_["skus"])
 						else:
-							bad(f"{at_} nhóm hàng", G["by_group"] == b["item_groups"]["by_group"] and d["products_not_bought"] == b["products_not_bought"]
-								and S_["skus"] == b["sales"]["skus"])
+							bad(f"{at_} nhóm hàng", G["by_group"] == b["item_groups"]["by_group"], G["by_group"])
 						bad(f"{at_} mốc", d["history"] == {**META, "linked": k in w.keys["customers"].values(), "gap": [], "partial": partial,
 							"first": lab(ym(sp[k][0])) if k in sp else None, "last": lab(ym(sp[k][1])) if k in sp else None}, d["history"])
 						bad(f"{at_} từng năm", years_ok(w, d["years"], t, k), d["years"])
@@ -1218,8 +1267,8 @@ def ho_(w):
 			c("Quản lý kênh: kỳ thiếu tháng → không %, không DSO, vẫn có mốc cả năm trước", d["growth"]["prev"] is None and d["growth"]["ly"] is None
 				and (d["growth"]["growth_pct"], d["growth"]["yoy_pct"], d["totals"]["dso"], d["risk"]["dso"]) == (None,) * 4
 				and d["growth"]["ly_full"]["label"] == "T1–T12/2025" and d["history"]["gap"] == gap, (d["growth"], d["history"]))
-			c("… không xếp hạng khách theo bình quân tháng thấp giả; kỳ đủ số thì vẫn xếp", {r["rank"] for r in d["customers"]} == {None}
-				and {r["rank"] for r in manager.overview("npp", 3, 1)["customers"]} <= {"A", "B", "C"})
+			c("… không xếp hạng khách theo bình quân tháng thấp giả: hạng tính trên 12 tháng nên xem kỳ nào cũng vậy", all({r["rank"] for r in
+				manager.overview("npp", n, 1)["customers"]} == {None} for n in (3, 12)) and {r["losing"] for r in manager.action_center("npp", 1)["rows"]} == {0.0})
 			d = manager.products("npp", 12, 1)
 			c("Sản phẩm: không cặp kỳ → không so mã nào", d["compare"] is None and d["top"] and all(x["compare"] is None and x["growth_pct"] is None
 				for x in d["top"]) and not (d["movers"]["up_abs"] or d["movers"]["down"]) and d["history"]["gap"] == gap, d["history"])

@@ -56,7 +56,7 @@ export async function render({ container, query }) {
         </div>
         <div class="kd-card kd-mt-3">
             <div class="kd-flex kd-justify-between kd-items-center kd-flex-wrap" style="gap:10px;">
-                <p class="kd-text-sm kd-text-muted" style="margin:0;flex:1;min-width:220px;">Nhập <strong>mục tiêu doanh số/tháng</strong> cho từng ${noun}. % đạt = doanh số kỳ ÷ (mục tiêu tháng × số tháng), tô màu theo <strong>nhịp kỳ vọng</strong>. Chỉ tiêu tổng theo kênh nhập ở <a href="#/chitieu" class="kd-link">Chỉ tiêu</a>.</p>
+                <p class="kd-text-sm kd-text-muted" style="margin:0;flex:1;min-width:220px;">Nhập <strong>mục tiêu doanh số/tháng</strong> cho từng ${noun}. % đạt = doanh số kỳ ÷ (mục tiêu tháng × số tháng), tô màu theo <strong>nhịp kỳ vọng</strong>. Gợi ý = doanh số bình quân 3 tháng đã hết gần nhất, cộng 10%. Chỉ tiêu tổng theo kênh nhập ở <a href="#/chitieu" class="kd-link">Chỉ tiêu</a>.</p>
                 <div class="kd-flex" style="gap:8px;">
                     <button id="kd-tg2-fill" type="button" style="${BTN}background:var(--kd-surface-2);color:var(--kd-text);border:1px solid var(--kd-border);">✨ Điền gợi ý</button>
                     <button id="kd-tg2-saveall" type="button" style="${BTN}background:var(--kd-season-grad);color:#fff;">💾 Lưu tất cả</button>
@@ -225,7 +225,7 @@ function paint(r) {
     row.querySelector('.kd-tg2-pct').innerHTML = attBadge(r.attainment_pct);
 }
 
-/** Điền gợi ý (TB 3 tháng × 1.1) vào MỌI dòng chưa có mục tiêu — TẤT CẢ các trang. */
+/** Điền gợi ý của máy chủ vào MỌI dòng chưa có mục tiêu — TẤT CẢ các trang. Dòng không có gợi ý (chưa mua trọn tháng nào) thì để nguyên. */
 function fillSuggestions() {
     let n = 0;
     _rows.forEach((r) => {

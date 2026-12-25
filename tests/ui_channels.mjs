@@ -174,6 +174,9 @@ const KIEM = {
             [bo(`${so(t.qty)} thùng`, `${so(t.orders)} đơn · TB/đơn ${tien(t.aov)}`, h.partial && 'Chỉ tính hoá đơn trên ERPNext'),
             `😴 ${t.dormant} ngủ đông · 🆕 ${t.new} mới${t.back ? ` · 🔁 ${t.back} quay lại` : ''}`, `DSO ${dso(t.dso)} (12 tháng) · theo sổ cái`, `DSO: ${dso(d.risk.dso)}`]);
         await xuHuong(p, 'kd-ql-trend', d.monthly, h, nhan, ` Doanh số ở đây tính theo khách đang thuộc kênh; màn Kênh ${{ npp: 'NPP', mt: 'MT', dulich: 'Du lịch' }[k]} tính theo kênh lúc bán, nên hai tổng có thể lệch nhau.`);
+        const ky = d.months === 1 ? 'tháng này' : `${d.months} tháng`;
+        T.same(`${nhan}: doanh số theo kỳ đang chọn, hạng theo 12 tháng: nói rõ`, [await khoi(p, `Mức độ tập trung (Pareto, ${ky})`).count(), await chuCua(khoi(p, `Danh sách ${DON_VI[k]}`).locator('p').first())],
+            [1, [`Doanh số là của kỳ đang chọn, ${ky}. Hạng xếp theo doanh số bình quân một tháng của 12 tháng gần nhất, chọn kỳ nào cũng vậy.`]]);
         T.check(`${nhan}: câu nguồn số chỉ ở biểu đồ xu hướng`, (await chu(p, '#kd-view')).split('🕰').length === 2, await chuCua(p.locator('#kd-view .kd-old-note')));
         T.same(`${nhan}: danh sách khách, nhãn Quay lại, lần mua ở hệ thống cũ`, chiCot(await dongBang(p.locator('#kd-ql-table')), [DON_VI[k], 'Doanh số', 'Chu kỳ']), d.customers.slice().sort((a, b) => b.revenue - a.revenue)
             .map((r) => [`${r.customer_name}${r.is_new ? ' Mới' : ''}${r.is_back ? ' Quay lại' : ''} ${r.customer}`, dong_(r.revenue),
@@ -381,7 +384,9 @@ const RIENG = {
         const s = await w.mo('#/ql-sp?k=npp', sua('slow_skus', (l) => { if (hn) l.splice(0, l.length, { item_name: 'Mã thử', qty: 3, last_sold: '2027-04-20', days_since: hn }); }));
         const cham = async (o, n) => { hn = n; if (o) await T.chonO(s, '#kd-sp-slowdays', o); return [await s.locator('#kd-sp-slow tbody tr').count(), await chuCua(s.locator('#kd-sp-slow > p'))]; };
         T.same('ql-sp: SKU bán chậm còn chạm hệ thống cũ thì nói rõ chỉ tính hoá đơn trên ERPNext', [await cham(), await cham('90', 10), await cham('60', 11)],
-            [...Array(2).fill([1, ['Bảng này chỉ tính hoá đơn trên ERPNext, sau T4/2026; mã ngừng bán từ trước đó không có ở đây.']]), [1, []]]);
+            [2, 1].map((n) => [n, ['Bảng này chỉ tính hoá đơn trên ERPNext, sau T4/2026; mã ngừng bán từ trước đó không có ở đây.']]).concat([[1, []]]));
+        hn = null; await T.chonO(s, '#kd-sp-slowdays', '90');
+        T.same('ql-sp: SKU bán chậm: mã chỉ bán theo hộp cũng có mặt, cột thùng để "—"', chiCot(await dongBang(s.locator('#kd-sp-slow')), ['SKU', 'Thùng']), [['Bánh <b onclick=window.__xss=2>thử</b> & "mứt"', '—']]);
         await voi(w, 'ql-sp', '#/ql-sp?k=npp', { k: 'npp', m: 3 }, 'tháng đầu trên ERPNext', (x) => {
             x.compare = null; x.top.forEach(trong('compare', 'prev_revenue', 'growth_pct')); Object.assign(x.movers, { up_abs: [], up_pct: [], down: [] });
         });

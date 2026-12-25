@@ -17,7 +17,7 @@ import ls_seed as S  # noqa: E402
 import frappe  # noqa: E402  (giả)
 from kd_seed import Check, near, seed  # noqa: E402
 
-from pkd.api import actions, channel, customer, debt, explore, governance, manager, overview, report, tet, tet_business  # noqa: E402
+from pkd.api import actions, channel, customer, debt, explore, governance, manager, npp_payment, overview, report, tet, tet_business  # noqa: E402
 
 c = Check()
 TODAY = "2026-12-24"
@@ -85,11 +85,11 @@ def debt_(w):
 	owes(mt[0], "Nhà phân phối", [(13_000_000, 20)])                               # hoá đơn lập khi còn là NPP, nay thuộc MT
 	owes(mt[1], group[mt[1]], [(4_000_000, 95)], by_entry=2_000_000)
 	owes(dl[0], group[dl[0]], [(3_000_000, 33)])
-	owes(other[0], group[other[0]], [(6_000_000, -1)])
+	owes(other[0], group[other[0]], [(6_000_000, -1), (2_000_000, 40)])            # khách ngoài các kênh cũng phải đòi nợ
 	# {khách: (số dư, tuổi nợ, không biết tuổi, tiền chưa gắn hoá đơn)} cộng tay
 	want = {npp[0]: (30e6, {"current": 10e6, "d31_60": 20e6}, 0, 0), npp[1]: (5e6, {"d1_30": 5e6}, 0, 15e6), npp[2]: (7e6, {}, 7e6, 0),
 		npp[3]: (-9e6, {}, 0, 9e6), npp[4]: (11e6, {"d61_90": 11e6}, 0, 0), mt[0]: (13e6, {"d1_30": 13e6}, 0, 0),
-		mt[1]: (6e6, {"over_90": 4e6}, 2e6, 0), dl[0]: (3e6, {"d31_60": 3e6}, 0, 0), other[0]: (6e6, {"current": 6e6}, 0, 0)}
+		mt[1]: (6e6, {"over_90": 4e6}, 2e6, 0), dl[0]: (3e6, {"d31_60": 3e6}, 0, 0), other[0]: (8e6, {"current": 6e6, "d31_60": 2e6}, 0, 0)}
 	frappe.db.commit()
 
 	def late(who):
@@ -126,7 +126,10 @@ def debt_(w):
 		c("NPP nợ nhiều nhất: đúng số, lâu nhất bao nhiêu ngày, nợ bút toán thì không biết", top == [
 			(npp[0], 30e6, 45), (npp[4], 11e6, 70), (npp[2], 7e6, None), (npp[1], 5e6, 10)], top)
 		queue = next(q for q in actions.get_action_queues()["queues"] if q["id"] == "no_31_60")["items"]
-		c("hàng đợi Nợ 31–60 ngày = ô 31–60 ngày của từng khách", [(x["customer"], x["value"]) for x in queue] == [(npp[0], 20e6), (dl[0], 3e6)], queue)
+		c("hàng đợi Nợ 31–60 ngày = ô 31–60 ngày của từng khách, cả khách ngoài các kênh", [(x["customer"], x["value"]) for x in queue] ==
+			[(npp[0], 20e6), (dl[0], 3e6), (other[0], 2e6)], queue)
+		got = {r["customer"]: (r["phai_thu"], r["closed"]) for r in npp_payment.get_npp_payment()["rows"]}      # đến hạn trước ngày chốt 05/12
+		c("Thanh toán NPP: có cả NPP đã ngừng còn nợ đến hạn, có đánh dấu", got == {npp[0]: (20e6, False), npp[1]: (12e6, False), npp[4]: (11e6, True)}, got)
 
 		bad = []
 		for ch in ("npp", "mt", "dulich"):
@@ -478,7 +481,7 @@ def rename_(w):
 def explore_(w):
 	print("\n── Khám phá ──")
 	a, b = "2026-11-01", "2026-12-24"
-	pa, pb = "2026-09-08", "2026-10-31"      # đúng 54 ngày liền trước
+	pa, pb = "2026-09-01", "2026-10-24"      # lùi đúng hai tháng: tháng cuối của hai kỳ cùng trôi qua 24 ngày
 	frappe.db.sql("UPDATE `tabSales Invoice` SET territory = NULL WHERE customer = %s", (of(w, "npp")[0],))
 	frappe.db.sql("UPDATE `tabSales Invoice` SET territory = '' WHERE customer = %s", (of(w, "npp")[1],))
 	bare = {"day": "2026-12-01", "customer": of(w, "npp")[2], "amount": 5_000_000, "item": None, "name": "Dòng ghi tay"}
@@ -493,7 +496,7 @@ def explore_(w):
 
 	keys = {"channel": lambda r: S.KENH_NHOM.get(r["customer_group"], "khac"), "customer": lambda r: r["customer"],
 		"item": lambda r: r["item_code"] or "", "item_group": lambda r: r["item_group"] or "", "month": lambda r: str(r["date"])[:7]}
-	moved = {**keys, "month": lambda r: str(r["date"] + datetime.timedelta(days=54))[:7]}   # tháng của kỳ này mà ngày đó đem so
+	moved = {**keys, "month": lambda r: f"{r['date'].year}-{r['date'].month + 2}"}   # tháng của kỳ này mà ngày đó đem so
 	gone = {"day": "2026-10-20", "customer": next(k for k in of(w, "dulich") if any(x["customer"] == k and str(x["date"]) > pb for x in w.live)), "amount": 4_000_000}
 	K.quit_live(w, gone["customer"], pb)
 	with K.billed(w, bare, gone), K.on(TODAY):
@@ -535,7 +538,28 @@ def explore_(w):
 			if got != [head, *want]:
 				bad.append((dim, got[:3], want[:2]))
 		c("file CSV: tên cột tiếng Việt, đủ dòng như trên màn (cả dòng Khác), số tròn không kèm .0", not bad, bad)
+		bad = []
+		for x, y, compare, *want in (
+				("2026-12-01", "2026-12-24", "prev", "2026-11-01", "2026-11-24"),      # Tháng này: mới 24 ngày thì so với 24 ngày đầu tháng trước
+				("2026-11-01", "2026-11-30", "prev", "2026-10-01", "2026-10-31"),      # cả tháng so với cả tháng
+				("2026-10-01", "2026-12-24", "prev", "2026-07-01", "2026-09-24"),      # Quý này
+				("2026-12-10", "2026-12-24", "prev", "2026-11-25", "2026-12-09"),      # không từ ngày 1: ngần ấy ngày liền trước
+				("2026-12-24", "2026-12-24", "prev", "2026-12-23", "2026-12-23"),
+				("2026-05-01", "2026-12-24", "yoy", "2025-05-01", "2025-12-24"),
+				("2027-02-01", "2027-02-28", "prev", "2027-01-01", "2027-01-31"),
+				("2028-02-01", "2028-02-29", "yoy", "2027-02-01", "2027-02-28")):
+			got = explore.get_revenue_breakdown("channel", x, y, compare=compare)["meta"]
+			if (got["period"], got["compare_period"]) != ({"from": x, "to": y}, {"from": want[0], "to": want[1]}):
+				bad.append((x, y, compare, want, got["compare_period"]))
+		c("kỳ so sánh là những ngày nào, trả kèm để màn ghi ra", not bad, bad)
+		c("ngày bắt đầu sau ngày kết thúc: báo lỗi, không trả bảng 0 đồng", K.err(explore.get_revenue_breakdown, "channel", b, a) == "ValidationError")
 	who = of(w, "npp")[2]
+	with K.billed(w, *[{"day": d, "customer": who, "amount": v * 1_000_000} for d, v in (("2026-11-05", 20), ("2026-11-28", 700), ("2026-12-05", 30))]), K.on(TODAY):
+		got = [explore.get_revenue_breakdown("customer", x, y, compare="prev")["rows"] for x, y in (("2026-12-01", TODAY), ("2026-11-01", "2026-11-30"))]
+		got, whole = (next(r for r in rows if r["key"] == who) for rows in got)
+		each = [naive(x, y, lambda r: r["customer"])[who] for x, y in (("2026-12-01", TODAY), ("2026-11-01", "2026-11-24"), ("2026-11-01", "2026-11-30"))]
+		c("Tháng này so kỳ trước: không cộng hoá đơn tháng trước ghi sau ngày 24", K.all_near([got["value"], got["prev_value"], whole["value"]], each)
+			and each[2] - each[1] >= 700e6, (got, whole, each))
 	with K.billed(w, {"day": "2025-11-20", "customer": who, "amount": 7_000_000}, {"day": "2025-12-20", "customer": who, "amount": 9_000_000},
 			{"day": "2025-12-28", "customer": who, "amount": 90_000_000}), K.on(TODAY):
 		got = {r["key"]: r["prev_value"] for r in explore.get_revenue_breakdown("month", a, b, compare="yoy")["rows"]}

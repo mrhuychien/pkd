@@ -159,8 +159,10 @@ def daily_(w):
 					if (got is None) != (e is None) or (got and not (K.same(got, e) and got["label"] == f"T{x.month}/{x.year}"
 							and got["mixed"] is False)):
 						bad.append((ch, "ref", got))
-				cur = (this or K.expect(w, a, b, channel=ch, hist=False))["gross"]
+				cur = (this or K.so_far(w, a, b, channel=ch, hist=False))["gross"]
 				done, g = passed == b.day, ly["gross"] if ly else None
+				if not near(sum(x["gross"] for x in d["days"]), K.so_far(w, a, b, channel=ch, hist=False)["gross"]):
+					bad.append((ch, "số từng ngày", d["days"][-2:]))
 				if not (ok_pct(r["growth_pct"], grow(cur, g) if ly and done else None)
 						and ok_pct(r["reached_pct"], part(cur, g) if ly and not done else None)) or r["gap"]:
 					bad.append((ch, "so cả tháng năm trước", r))
@@ -231,8 +233,8 @@ def want_governance(w, day, ch) -> dict:
 			rev12[x["customer"]] = rev12.get(x["customer"], 0) + x["amount"]
 		flow.append({"key": m, "gross": sum(g for g, _ in old.values()) + sum(x["amount"] for x in now if not x["is_return"]),
 			"returns": sum(r for _, r in old.values()) + sum(x["amount"] for x in now if x["is_return"]),
-			"buyers": len({k for k, v in old.items() if any(v)} | {x["customer"] for x in now}),
-			"invoices": None if old else len({x["invoice"] for x in now}), "old": bool(old),
+			"buyers": len({k for k, v in old.items() if v[0] > 0} | {x["customer"] for x in now if not x["is_return"]}),
+			"invoices": None if old else len({x["invoice"] for x in now if not x["is_return"]}), "old": bool(old),
 			"new": sum(1 for k, d in first.items() if ym(d) == m),
 			"lost": sum(1 for k, d in last.items() if ym(d) == m and (t - d).days > 90)})
 	c90, p90 = {}, {}
@@ -348,7 +350,7 @@ def tet_business_(w, days=("2026-12-24", "2027-02-20"), seasons=(2027, 2026, 202
 
 					live, plive = year == 2027, False
 					full = year - 1 >= 2024
-					e, p = K.expect(w, a, b, channel=ch, **kw), K.expect(w, pa, pb, channel=ch, **kw)
+					e, p = K.so_far(w, a, b, channel=ch, **kw), K.so_far(w, pa, pb, channel=ch, **kw)
 					chk("tổng", K.same(d["totals"], e), (d["totals"], e))
 					chk("mùa trước", (K.same(d["prev"]["totals"], p) if full else d["prev"]["totals"] is None)
 						and d["prev"]["coverage"] == ("full" if full else "partial"), d["prev"])
@@ -356,22 +358,22 @@ def tet_business_(w, days=("2026-12-24", "2027-02-20"), seasons=(2027, 2026, 202
 					chk("mốc", d["history"] == {"cutover": CUT, "label": "T4/2026", "cur": not live, "prev": True, "gap": {"cur": [],
 						"prev": [] if full else [f"2022-{m:02d}" for m in range(5, 13)]}}, d["history"])
 					chk("kỳ", (d["period"]["start"], d["period"]["end"], d["prev"]["start"], d["prev"]["end"]) == (a, b, pa, pb))
-					every, tet = K.expect(w, a, b, by="channel", mode="current"), K.expect(w, a, b, by="channel", **kw)
+					every, tet = K.so_far(w, a, b, by="channel", mode="current"), K.so_far(w, a, b, by="channel", **kw)
 					for x in d["channels"]:
 						g, t = every.get(x["key"], K.ZERO), tet.get(x["key"], K.ZERO)
 						chk(f"kênh {x['key']}", K.same(x["tet"], t) and K.same(x["normal"], {k: g[k] - t[k] for k in K.ZERO}), x)
 					first = min([D(year - 1, 11, 1)] + [m for m, z in months_of(a, b) if any(v["gross"] or v["returns"] for v in
-						K.expect(w, m, z, by="channel", **kw).values())])
+						K.so_far(w, m, z, by="channel", **kw).values())])
 					axis = [(m, z) for m, z in months_of(a, b) if m >= first]
 					chk("trục tháng", [x["key"] for x in d["months"]] == [m.year * 100 + m.month for m, _ in axis], d["months"][:1])
-					chk("ô tháng", all(K.same(x, K.expect(w, m, z, channel=ch, **kw)) for x, (m, z) in zip(d["months"], axis)))
+					chk("ô tháng", all(K.same(x, K.so_far(w, m, z, channel=ch, **kw)) for x, (m, z) in zip(d["months"], axis)))
 					for i, (m, z) in enumerate(axis):
-						v = K.expect(w, m, z, by="channel", **kw)
+						v = K.so_far(w, m, z, by="channel", **kw)
 						chk("kênh × tháng", all(near(d["channel_months"][s][k][i], v.get(k, K.ZERO)[s]) for k in CH for s in ("gross", "returns")), m)
-					allgoods = K.expect(w, a, b, channel=ch, mode="current")
+					allgoods = K.so_far(w, a, b, channel=ch, mode="current")
 					chk("ngành hàng", all_near([x["net"] for x in d["nganh_hang"]], [allgoods["net"] - e["net"], e["net"]]))
 					for t in d["customer_tables"]:
-						cu, pr = (K.expect(w, *s, by="customer", channel=t["key"], **kw) for s in ((a, b), (pa, pb)))
+						cu, pr = (K.so_far(w, *s, by="customer", channel=t["key"], **kw) for s in ((a, b), (pa, pb)))
 						rows = {r["customer"]: r for r in t["rows"]}
 						live_keys = {k for x in (cu, pr) for k, v in x.items() if v["gross"] or v["returns"]}
 						chk(f"bảng {t['key']}: đủ khách", set(rows) == live_keys, set(rows) ^ live_keys)
@@ -387,14 +389,14 @@ def tet_business_(w, days=("2026-12-24", "2027-02-20"), seasons=(2027, 2026, 202
 						tc, tp = ({s: sum(v[s] for v in x.values()) for s in K.ZERO} for x in (cu, pr))
 						chk(f"bảng {t['key']}: tổng", K.same(t["total"], tc) and near(t["total"]["prev_net"], tp["net"]) and ok_pct(
 							t["total"]["attain_pct"], pc(tc["net"], float(tp["net"]) * 1.15) if full and tp["net"] >= 1_000_000 else None), t["total"])
-					cu = K.expect(w, a, b, by="customer", channel=ch, **kw)
+					cu = K.so_far(w, a, b, by="customer", channel=ch, **kw)
 					best = sorted((v["net"] for v in cu.values() if v["net"] > 0), reverse=True)
 					top = d["top_customers"]
 					chk("10 khách đầu", all_near([r["net"] for r in top["rows"]], best[:10]) and near(top["total"], sum(best))
 						and near(top["rest"]["net"], sum(best[10:])) and all(near(r["net"], cu[r["customer"]]["net"]) and
 						r["route"] == (None if r["customer"].startswith("ls:") else f"/khach/{r['customer']}")
 						and not r["label"].startswith("ls:") for r in top["rows"]), top["rows"][:2])
-					it = K.expect(w, a, b, by="item", channel=ch, **kw)
+					it = K.so_far(w, a, b, by="item", channel=ch, **kw)
 					got = {(r["item_code"], r["item_name"]): r for r in d["products"]}
 					want = {}
 					for k, v in it.items():

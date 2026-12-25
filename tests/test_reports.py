@@ -105,35 +105,35 @@ def business_errors(w, d, ch, a, b, pa, pb, p):
 			out.append(f"{name} {str(detail)[:160]}")
 
 	def money(x, a, b, ch=ch, **kw):
-		return K.same(x, K.expect(w, a, b, channel=ch, **kw))
+		return K.same(x, K.so_far(w, a, b, channel=ch, **kw))
 
 	chk("tổng", money(d["totals"], a, b), d["totals"])
 	chk("tổng năm trước", money(d["prev"]["totals"], pa, pb), d["prev"]["totals"])
 	for who, rows, x, y in (("", d["months"], a, b), (" năm trước", d["prev"]["months"], pa, pb)):
 		ms = list(months_of(x, y))
 		chk("tháng" + who, [r["key"] for r in rows] == [m.strftime("%Y-%m") for m, _ in ms] and all(
-			K.same(r, K.expect(w, str(m), str(e), channel=ch), ("gross", "returns")) for r, (m, e) in zip(rows, ms)))
-	by = K.expect(w, a, b, by="channel")
+			K.same(r, K.so_far(w, str(m), str(e), channel=ch), ("gross", "returns")) for r, (m, e) in zip(rows, ms)))
+	by = K.so_far(w, a, b, by="channel")
 	chk("từng kênh", [x["key"] for x in d["channels"]] == list(CH) and all(K.same(x, by.get(x["key"], K.ZERO))
 		for x in d["channels"]))
-	byp = K.expect(w, pa, pb, by="channel")
+	byp = K.so_far(w, pa, pb, by="channel")
 	chk("từng kênh năm trước", all(near(v, byp.get(k, K.ZERO)["net"]) for k, v in d["prev"]["channels_net"].items()))
 	for i, (m, e) in enumerate(months_of(a, b)):
-		x = K.expect(w, str(m), str(e), by="channel")
+		x = K.so_far(w, str(m), str(e), by="channel")
 		if not all(near(d["channel_months"][s][k][i], x.get(k, K.ZERO)[s], 2) for k in CH for s in ("gross", "returns")):
 			chk("kênh × tháng", False, m)
-	kinds = K.expect(w, a, b, by="kind", channel=ch)
+	kinds = K.so_far(w, a, b, by="kind", channel=ch)
 	tet = kinds.get("tet", {}).get("net", 0)
 	chk("ngành hàng", all_near([n["net"] for n in d["nganh_hang"]], [sum(v["net"] for v in kinds.values()) - tet, tet]),
 		d["nganh_hang"])
-	cust = K.expect(w, a, b, by="customer", channel=ch)
+	cust = K.so_far(w, a, b, by="customer", channel=ch)
 	top = sorted(cust, key=lambda k: -cust[k]["net"])[:20]
 	chk("20 khách đầu", all_near([r["net"] for r in d["top_customers"]], [cust[k]["net"] for k in top])
 		and all(near(r["net"], cust[r["customer"]]["net"]) for r in d["top_customers"]))
 	chk("khách của hệ thống cũ: không đường dẫn, có tên", all(r["old_only"] is (r["customer"].startswith("ls:")) and
 		r["route"] == (None if r["old_only"] else f"/khach/{r['customer']}") and not r["customer_name"].startswith("ls:")
 		for r in d["top_customers"] + d["ref_customers"]))
-	item = K.expect(w, a, b, by="item", channel=ch)
+	item = K.so_far(w, a, b, by="item", channel=ch)
 	for key, field in (("top_products_revenue", "net"), ("top_products_qty", "qty")):
 		best = sorted((v[field] for v in item.values()), reverse=True)[:10]
 		chk(key, all_near([r[field] for r in d[key]], best), (d[key][:2], best[:2]))
@@ -147,20 +147,20 @@ def business_errors(w, d, ch, a, b, pa, pb, p):
 	if out:
 		return out
 	cur, prv = (p[1], p[2]), (p[3], p[4])
-	e = [K.expect(w, *t, channel=ch) for t in (cur, prv)]
+	e = [K.so_far(w, *t, channel=ch) for t in (cur, prv)]
 	chk("tổng của cặp", all(all_near(x["totals"][s], [v[s] for v in e]) for s in ("gross", "returns", "net")), x["totals"])
-	e = [K.expect(w, *t, by="channel") for t in (cur, prv)]
+	e = [K.so_far(w, *t, by="channel") for t in (cur, prv)]
 	chk("kênh của cặp", all(all_near(v, [t.get(k, K.ZERO)["net"] for t in e]) for k, v in x["channels_net"].items()))
-	e = [K.expect(w, *t, by="kind", channel=ch) for t in (cur, prv)]
+	e = [K.so_far(w, *t, by="kind", channel=ch) for t in (cur, prv)]
 	tt = [(sum(v["net"] for v in t.values()) - t.get("tet", {}).get("net", 0), t.get("tet", {}).get("net", 0)) for t in e]
 	chk("ngành hàng của cặp", all(all_near(n["compare"], [t[i] for t in tt]) for i, n in enumerate(d["nganh_hang"])), d["nganh_hang"])
-	e = [K.expect(w, *t, by="customer", channel=ch) for t in (cur, prv)]
+	e = [K.so_far(w, *t, by="customer", channel=ch) for t in (cur, prv)]
 	chk("khách của cặp", all(all_near(r["compare"], [t.get(r["customer"], {}).get("net", 0) for t in e])
 		for r in d["top_customers"] + d["ref_customers"]))
 	big = sorted((k for k in e[1] if e[1][k]["net"] > 0), key=lambda k: -e[1][k]["net"])[:20]
 	chk("khách lớn năm trước nay ngoài top 20", [r["customer"] for r in d["ref_customers"]] ==
 		[k for k in big if k not in {r["customer"] for r in d["top_customers"]}][:10], d["ref_customers"][:2])
-	e = [K.expect(w, *t, by="item", channel=ch) for t in (cur, prv)]
+	e = [K.so_far(w, *t, by="item", channel=ch) for t in (cur, prv)]
 	chk("mã hàng của cặp", all(all_near(r["compare"], [_item(t, r) for t in e]) for r in d["top_products_revenue"] + d["top_products_qty"]))
 	return out
 
@@ -245,7 +245,7 @@ def fiscal_years(w):
 # ═══ Bản đồ tỉnh ═════════════════════════════════════════════════════════════
 def province_errors(w, d, ch, a, b, p):
 	out = []
-	e = K.expect(w, a, b, by="province", channel=ch)
+	e = K.so_far(w, a, b, by="province", channel=ch)
 	got = {r["province"]: r for r in d["provinces"]}
 	unknown = {k for k in e if not geo.CANON.get(geo._norm(k))}
 	want = {k: v for k, v in e.items() if k not in unknown}
@@ -258,7 +258,7 @@ def province_errors(w, d, ch, a, b, p):
 		return out + ([] if x is None and all(r["compare"] is None for r in d["provinces"]) else ["chưa so được"])
 	if not x or (x["label"], x["start"], x["end"], x["prev_start"], x["prev_end"]) != p:
 		return [*out, f"cặp kỳ {x}"]
-	q = [K.expect(w, *t, by="province", channel=ch) for t in ((p[1], p[2]), (p[3], p[4]))]
+	q = [K.so_far(w, *t, by="province", channel=ch) for t in ((p[1], p[2]), (p[3], p[4]))]
 	if not all(all_near(r["compare"], [t.get(k, {}).get("net", 0) for t in q]) for k, r in got.items()):
 		out.append("tỉnh của cặp")
 	if {k for t in q for k in t if geo.CANON.get(geo._norm(k))} - set(got):

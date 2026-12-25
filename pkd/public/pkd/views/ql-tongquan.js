@@ -53,7 +53,7 @@ export async function render({ container, query }) {
 
         <div class="kd-grid-2 kd-mt-3 kd-ql-dep">
             <div class="kd-card"><h3 class="kd-font-bold">Phân khúc vòng đời ${noun}</h3><div id="kd-ql-seg" class="kd-mt-2"></div></div>
-            <div class="kd-card"><h3 class="kd-font-bold">Mức độ tập trung (Pareto)</h3><div id="kd-ql-conc" class="kd-mt-2"></div></div>
+            <div class="kd-card"><h3 class="kd-font-bold">Mức độ tập trung (Pareto<span class="kd-ql-ky"></span>)</h3><div id="kd-ql-conc" class="kd-mt-2"></div></div>
         </div>
 
         <h3 class="kd-font-bold kd-mt-3">🩺 Giám sát &amp; sức khoẻ kênh</h3>
@@ -61,6 +61,7 @@ export async function render({ container, query }) {
 
         <div class="kd-card kd-mt-3 kd-ql-dep">
             <h3 class="kd-font-bold">Danh sách ${noun}</h3>
+            <p class="kd-text-sm kd-text-muted">Doanh số là của kỳ đang chọn<span class="kd-ql-ky"></span>. Hạng xếp theo doanh số bình quân một tháng của 12 tháng gần nhất, chọn kỳ nào cũng vậy.</p>
             <div class="kd-ql-filters kd-mt-3">
                 <input id="kd-ql-search" class="kd-dh-search" placeholder="Tìm ${noun}...">
                 <select id="kd-ql-f-rank"><option value="">Mọi hạng</option><option value="A">Hạng A</option><option value="B">Hạng B</option><option value="C">Hạng C</option></select>
@@ -119,6 +120,7 @@ async function loadData(months) {
         others(true);
         _rows = data.customers || [];
         _old = !!data.history;
+        document.querySelectorAll('.kd-ql-ky').forEach((e) => { e.textContent = `, ${data.months === 1 ? 'tháng này' : `${data.months} tháng`}`; });
         renderKpis(data);
         renderRisk(data.risk || {});
         renderSeg(data.segments || {});

@@ -52,7 +52,7 @@ function renderRows(rows, stopped) {
     root.innerHTML = html`
         <div class="kd-kpi-grid">
             <div class="kd-kpi-card"><div class="kd-kpi-label">${noun} cần xử lý</div><div class="kd-kpi-value">${rows.length}</div></div>
-            <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng giá trị rủi ro</div><div class="kd-kpi-value danger">${formatVNDShort(totalRisk)}</div><div class="kd-kpi-sub">Nợ quá hạn + doanh số đang mất</div></div>
+            <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng giá trị rủi ro</div><div class="kd-kpi-value danger">${formatVNDShort(totalRisk)}</div><div class="kd-kpi-sub">Nợ quá hạn, cộng một tháng doanh số (bình quân 12 tháng) của khách suy giảm, ngủ đông, mất</div></div>
         </div>
         <div class="kd-card kd-mt-3">
             <p class="kd-text-sm kd-text-muted">Sắp theo <strong>giá trị rủi ro</strong> (không theo số lượng) — xử lý từ trên xuống.</p>${more}

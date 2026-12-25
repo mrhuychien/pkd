@@ -89,6 +89,10 @@ const NHOM = {
             T.same(`${o}: Cần xử lý: khách đã ngừng chỉ có việc thu nợ`, (await dongBang(a.locator('#kd-ac-body'))).filter((r) => r.NPP.startsWith(F)).map((r) => [r['Phân khúc'], r['Hành động']]), [['đã ngừng', 'Gọi thu nợ']]);
             await T.sach(a, `Cần xử lý ${o}`);
             await a.context().close();
+            const tt = await w.mo('#/npp-tt', { dt });
+            T.same(`${o}: Thanh toán NPP: khách đã ngừng còn hoá đơn đến hạn vẫn có trong bảng, có nhãn`, (await dongBang(tt.locator('#kd-tt-table'))).filter((r) => r.NPP.startsWith(F)).map((r) => [r.NPP.startsWith(`${F} đã ngừng`), r['Còn nợ đến hạn']]), [[true, '4,8 tr 2 HĐ · hạn 27/08/2026']]);   // hoá đơn thứ ba đến hạn sau ngày chốt 05/12
+            await T.sach(tt, `Thanh toán NPP ${o}`);
+            await tt.context().close();
         }
     },
 
@@ -99,6 +103,10 @@ const NHOM = {
         T.same('Kênh NPP: trong 90 ngày', [/^Từ 3 nhóm trong 90 ngày trở lên · \d+ NPP chưa đủ$/.test((await oSo(npp, 'Mua đủ nhóm hàng'))[1]), await khoi(npp, 'Mua chưa đủ 3 nhóm trong 90 ngày').count(),
             /% có mua trong 90 ngày qua · tháng này: \d+$/.test((await oSo(npp, 'NPP còn mua hàng'))[1])], [true, 1, true]);
         T.same('trang Khách: trong 12 tháng', await khoi(a, 'Cơ cấu nhóm hàng (đã mua trong 12 tháng)').count(), 1);
+        const cuoi = async (f) => { const p = await w.mo(`#/khach/${E(A)}`, sua('get_customer_detail', f)), r = (await dongBang(khoi(p, 'Cơ cấu nhóm hàng'))).at(-1); await p.context().close(); return [r['Nhóm hàng'], r['Doanh số'], r['%']]; };
+        T.same('trang Khách: nhiều nhóm hơn bảng chứa được thì có dòng "Khác", đủ nhóm thì không', [await cuoi((d) => { d.mix_rest = { count: 2, amount: 3e6, pct: 4.2 }; }), (await cuoi(() => {}))[0].startsWith('Khác')], [['Khác (2 nhóm)', '3,0 tr', '4.2%'], false]);
+        const am = async (amount) => { const p = await w.mo('#/', sua('get_overview', (d) => { d.mix_rest = { count: 2, amount }; })), c = p.locator('#kd-ov-mix-note'), ra = await c.isVisible() ? sq(await c.innerText()) : ''; await p.context().close(); return ra; };
+        T.same('Tổng quan: nhóm hàng trả về nhiều hơn bán ra không vẽ được trên biểu đồ tròn thì nói ra; lẻ vài hào thì thôi', [await am(-3e6), await am(-0.4)], ['Không vẽ 2 nhóm hàng còn lại: trả về nhiều hơn bán ra, cộng lại -3,0 tr.', '']);
         const mot = [/^\d+\/\d+ nhóm hàng kênh bán 12 tháng qua$/.test((await oSo(q, 'Độ đa dạng'))[1]), await nhom()];
         await T.chonO(q, '#kd-d-period', '3');
         T.same('Chi tiết khách: theo kỳ đang chọn, trên số nhóm kênh bán 12 tháng qua', [...mot, await nhom()], [true,
@@ -112,6 +120,7 @@ const NHOM = {
         const cum = await bieuDo(p, 'kd-bc-cum'), io = await bieuDo(p, 'kd-bc-inout'), trong = (l) => l.map((v) => (v == null ? 1 : 0)).join(''), DUNG = '000000001111';
         T.same('luỹ kế, bán ra, trả về: dừng ở tháng này, tháng chưa tới để trống', [cum.sets[0].data, io.sets[0].data, io.sets[1].data].map(trong), [DUNG, DUNG, DUNG]);
         T.same('đường năm trước đủ 12 tháng', trong(cum.sets[1].data), '0'.repeat(12));
+        for (const id of ['kd-bc-ch-gross', 'kd-bc-ch-returns']) T.same(`${id}, từng kênh theo tháng: tháng chưa tới cũng để trống`, (await bieuDo(p, id)).sets.map((s) => trong(s.data)), Array(5).fill(DUNG));
         T.same('trả về dưới nửa triệu: ghi 0, không ghi "-0"', [Object.is(io.sets[1].data[1], 0), await p.locator('#kd-bc-body .kd-month-tile').evaluateAll((l) => l.filter((e) => /-0$/.test(e.innerText.trim())).length)], [true, 0]);
         await p.context().close();
         const q = await w.mo('#/'), luy = await bieuDo(q, 'kd-bc-cum');
@@ -209,18 +218,37 @@ const NHOM = {
             await q.selectOption('#kd-ex-dim', 'customer'); await q.selectOption('#kd-ex-compare', 'prev');
             await T.bam(q, '#kd-ex-run');
             T.same(`${o}: bảng bị cắt thì nói còn bao nhiêu dòng, ghi tổng của mọi dòng`, [await q.locator('#kd-ex-result h3').innerText(), await chuCua(q.locator('#kd-ex-result p')), (await dongBang(q.locator('#kd-ex-result'))).length],
-                [`Kết quả (5 dòng đầu trong ${d.meta.count}, tải CSV để có đủ)`, [`Tổng: ${tong2[0]} · kỳ so sánh: ${tong2[1]}`], 5]);
+                [`Kết quả (5 dòng đầu trong ${d.meta.count}, tải CSV để có đủ)`, ['01/11/2026 – 24/12/2026 · mọi kênh · mọi nhóm hàng · so với 01/09/2026 – 24/10/2026', `Tổng: ${tong2[0]} · kỳ so sánh: ${tong2[1]}`], 5]);
             const [tep] = await Promise.all([q.waitForEvent('download'), q.click('#kd-ex-csv')]), chuTep = fs.readFileSync(await tep.path(), 'utf8');
             T.same(`${o}: tệp CSV có đủ mọi dòng`, chuTep.trim().split('\n').length, d.meta.count + 1);
             await T.sach(q, `Khám phá, bảng bị cắt ${o}`);
             await q.context().close();
         }
         const q = await w.mo('#/khampha', sua('get_revenue_breakdown', (x) => { if (x.meta?.compare) { x.rows = mat; x.meta.count = mat.length; } else { delete x.meta?.count; delete x.meta?.total; } }));
-        T.same('máy chủ bản cũ, chưa có tổng: vẫn ghi số dòng, không có câu tổng', [/^Kết quả \(\d+\)$/.test(await q.locator('#kd-ex-result h3').innerText()), await q.locator('#kd-ex-result p').count()], [true, 0]);
+        T.same('máy chủ bản cũ, chưa có tổng: vẫn ghi số dòng, không có câu tổng', [/^Kết quả \(\d+\)$/.test(await q.locator('#kd-ex-result h3').innerText()), await q.locator('#kd-ex-result p', { hasText: 'Tổng' }).count()], [true, 0]);
         await q.selectOption('#kd-ex-compare', 'prev');
         await T.bam(q, '#kd-ex-run');
         T.same('khách chỉ mua kỳ trước: có trong bảng, không vẽ cột 0 trên biểu đồ', [mat.length > 0, (await dongBang(q.locator('#kd-ex-result'))).length, await q.locator('#kd-ex-chart-card').isVisible()], [true, mat.length, false]);
         await q.context().close();
+
+        // Đổi bộ lọc mà chưa chạy lại: bảng mờ đi, có câu nói rõ. Tải CSV lúc đó thì bảng chạy lại, để bảng và tệp là một.
+        for (const dt of [false, true]) {
+            const r = await w.mo('#/khampha', { dt }), o = dt ? 390 : 1280, CU = '01/12/2026 – 24/12/2026 · mọi kênh · mọi nhóm hàng', MOI = '01/12/2026 – 24/12/2026 · kênh MT · mọi nhóm hàng';
+            const xem = async () => [await r.isVisible('#kd-ex-stale'), await r.$eval('#kd-ex-result', (e) => e.style.opacity), sq(await r.locator('#kd-ex-result p').first().innerText())], thay = [await xem()];
+            for (const v of ['mt', '', 'mt']) { await r.selectOption('#kd-ex-channel', v); thay.push(await xem()); }
+            await T.sach(r, `Khám phá, bộ lọc vừa đổi ${o}`);
+            const [tep] = await Promise.all([r.waitForEvent('download'), r.click('#kd-ex-csv')]), dongTep = fs.readFileSync(await tep.path(), 'utf8').trim().split('\n').length - 1;
+            await T.yen(r);
+            T.same(`${o}: đổi bộ lọc: bảng cũ mờ đi và nói rõ; đổi lại như cũ thì thôi; tải CSV thì bảng tính lại`, [...thay, await xem(), (await dongBang(r.locator('#kd-ex-result'))).length], [[false, '', CU], [true, '0.4', CU], [false, '', CU], [true, '0.4', CU], [false, '', MOI], dongTep]);
+            await r.context().close();
+        }
+        let goiNguoc = 0;
+        const n = await w.mo('#/khampha', { chan: (ten, a) => { if (ten === 'get_revenue_breakdown' && a.date_from > a.date_to) goiNguoc++; } });
+        await n.selectOption('#kd-ex-preset', 'custom'); await n.fill('#kd-ex-from', '2026-12-24'); await n.fill('#kd-ex-to', '2026-12-01');
+        const bao = [];
+        for (const nut of ['#kd-ex-run', '#kd-ex-csv']) { await T.bam(n, nut); bao.push(await n.locator('#kd-toast-mount').innerText()); }
+        T.same('ngày bắt đầu sau ngày kết thúc: nói ra, không gọi máy chủ', [bao.map((x) => x.includes('Khoảng ngày bị ngược: ngày bắt đầu sau ngày kết thúc')), goiNguoc], [[true, true], 0]);
+        await n.context().close();
     },
 
     /** Số sát ngưỡng đổi đơn vị; phần trăm âm rất nhỏ. */

@@ -400,11 +400,6 @@ class History:
 		w = self.window(start, end, **kw)
 		return (None if w["gap"] else flt(invoices(start, end)) + w["net"]), days
 
-	def monthly_average(self, invoices, today, **kw):
-		"""Thực bán bình quân một tháng của 12 tháng lịch gần nhất (tháng đang chạy tính theo số ngày đã qua); None khi thiếu số."""
-		net, days = self.revenue_12m(invoices, today, **kw)
-		return None if net is None else net / days * 365 / 12
-
 	# ── Một kênh theo danh sách khách hiện tại ───────────────────────────────
 	def roster_rows(self, channel, names, start, end, by="customer") -> dict:
 		"""rows() của khách đang thuộc kênh: `names` (danh sách khách hiện tại) + khách cũ chưa nối mà nhóm cũ thuộc kênh. Khách của

@@ -36,6 +36,7 @@ from pkd.api.utils import (
 	tet_date,
 	tet_dates_map,
 	tet_item_groups,
+	until_today,
 )
 
 WINDOW_MIN, WINDOW_MAX = 14, 200
@@ -57,14 +58,14 @@ def season_period(td, fys) -> tuple:
 
 def _season_cumulative(td, n, chf, chparams, item_group) -> dict:
 	"""{offset(-n..0): doanh số luỹ kế} trong cửa sổ [td-n, td]. chf/chparams = lọc kênh."""
-	params = {"tet": td, "start": add_days(td, -n), **chparams}
+	params = {"tet": td, "start": add_days(td, -n), "end": until_today(td), **chparams}
 	if item_group:
 		params["ig"] = item_group
 		q = f"""
 			SELECT DATEDIFF(si.posting_date, %(tet)s) AS off, SUM(sii.net_amount) AS amt
 			FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON si.name = sii.parent
 			WHERE si.docstatus = 1 AND IFNULL(si.is_opening, 'No') != 'Yes'
-			  AND si.posting_date BETWEEN %(start)s AND %(tet)s{chf}
+			  AND si.posting_date BETWEEN %(start)s AND %(end)s{chf}
 			  AND sii.item_group = %(ig)s
 			GROUP BY off
 		"""
@@ -73,7 +74,7 @@ def _season_cumulative(td, n, chf, chparams, item_group) -> dict:
 			SELECT DATEDIFF(si.posting_date, %(tet)s) AS off, SUM(si.net_total) AS amt
 			FROM `tabSales Invoice` si
 			WHERE si.docstatus = 1 AND IFNULL(si.is_opening, 'No') != 'Yes'
-			  AND si.posting_date BETWEEN %(start)s AND %(tet)s{chf}
+			  AND si.posting_date BETWEEN %(start)s AND %(end)s{chf}
 			GROUP BY off
 		"""
 	daily = {int(r.off): flt(r.amt) for r in frappe.db.sql(q, params, as_dict=True)}
@@ -168,7 +169,7 @@ def _sold_before_window(cur_tet, n, prev_tet, chf, chparams, item_group, so=None
 	end = add_days(cur_tet, -n - 1)
 	if end < start:
 		return None
-	params = {"s": start, "e": end, **chparams}
+	params = {"s": start, "e": until_today(end), **chparams}
 	rows = frappe.db.sql(
 		f"""
 		SELECT sii.item_group AS ig, MIN(si.posting_date) AS first_d, COALESCE(SUM(sii.net_amount), 0) AS amt
@@ -235,7 +236,7 @@ def _dashboard(tet_year, channel, item_group, window, so) -> dict:
 	item_group = item_group or None
 
 	dates = tet_dates_map()  # ngày Tết: BC Settings (nguồn duy nhất) → dự phòng TET_DATES
-	cur_year = int(tet_year) if tet_year else pick_current_year(today, dates, _fiscal_years())
+	cur_year = cint(tet_year) or pick_current_year(today, dates, _fiscal_years())
 	cur_tet = tet_date(cur_year, dates)
 	if not cur_tet:
 		return {"available": False, "message": f"Chưa có mốc Tết cho năm {cur_year}."}

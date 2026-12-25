@@ -33,7 +33,7 @@ from pkd.api.report import (
 	previous_fy,
 	with_old_years,
 )
-from pkd.api.utils import _guard, channel_map, pct
+from pkd.api.utils import _guard, channel_map, pct, until_today
 
 # Cột ứng viên theo thứ tự ưu tiên (chỉ nhận identifier trong whitelist này —
 # tên cột được nội suy vào SQL nên TUYỆT ĐỐI không lấy từ input).
@@ -137,7 +137,7 @@ def get_province_sales(fiscal_year=None, channel=None, hist=None):
 
 def _sales_rows(start, end, channel, cmap, col) -> list[dict]:
 	"""Hoá đơn của [start, end] theo giá trị tỉnh GHI TRÊN DỮ LIỆU: [{prov, ret, gross, invoices, buyers}]."""
-	params: dict = {"s": start, "e": end}
+	params: dict = {"s": start, "e": until_today(end)}
 	chf = _group_filter_sql(channel, cmap, params)
 	if col:
 		# col lấy từ whitelist PROV_COLUMNS phía trên — không phải input.
@@ -146,8 +146,8 @@ def _sales_rows(start, end, channel, cmap, col) -> list[dict]:
 			SELECT si.`{col}` AS prov,
 			       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN si.net_total ELSE 0 END), 0) AS ret,
 			       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN 0 ELSE si.net_total END), 0) AS gross,
-			       COUNT(*) AS invoices,
-			       COUNT(DISTINCT si.customer) AS buyers
+			       SUM(IFNULL(si.is_return, 0) = 0) AS invoices,
+			       COUNT(DISTINCT IF(IFNULL(si.is_return, 0) = 0, si.customer, NULL)) AS buyers
 			FROM `tabSales Invoice` si
 			WHERE si.docstatus = 1
 			  AND IFNULL(si.is_opening, 'No') != 'Yes'
@@ -164,7 +164,7 @@ def _sales_rows(start, end, channel, cmap, col) -> list[dict]:
 		SELECT si.customer AS cust,
 		       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN si.net_total ELSE 0 END), 0) AS ret,
 		       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN 0 ELSE si.net_total END), 0) AS gross,
-		       COUNT(*) AS invoices
+		       SUM(IFNULL(si.is_return, 0) = 0) AS invoices
 		FROM `tabSales Invoice` si
 		WHERE si.docstatus = 1
 		  AND IFNULL(si.is_opening, 'No') != 'Yes'
@@ -189,7 +189,7 @@ def _sales_rows(start, end, channel, cmap, col) -> list[dict]:
 		a["ret"] += flt(r.ret)
 		a["gross"] += flt(r.gross)
 		a["invoices"] += int(r.invoices)
-		a["buyers"] += 1
+		a["buyers"] += 1 if r.invoices else 0
 	return [frappe._dict(prov=k, **v) for k, v in agg.items()]
 
 

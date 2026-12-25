@@ -3,7 +3,7 @@
 
 Quy ước số liệu thống nhất toàn app:
 - Quét TOÀN BỘ Sales Invoice đã submit trong tháng (không lọc cây kênh); loại
-  hoá đơn opening; doanh số TRƯỚC VAT (net_total).
+  hoá đơn opening và hoá đơn ghi ngày sau hôm nay; doanh số TRƯỚC VAT (net_total).
 - Bán ra = hoá đơn thường; trả về = hoá đơn is_return (net_total ÂM); thực bán
   = bán ra + trả về. Cùng gốc với ô tháng "Kinh doanh chung" và KPI MTD.
 - Kênh theo nhóm khách GHI TRÊN HOÁ ĐƠN (snapshot si.customer_group) → 3 kênh
@@ -23,7 +23,7 @@ from frappe.utils import add_months, cint, flt, get_first_day, get_last_day, get
 from pkd.api._history import growth, reached, with_history
 from pkd.api._metrics import customer_names
 from pkd.api.report import BC_CHANNELS, BC_FILTERS
-from pkd.api.utils import _guard, channel_map, pct, run_rate
+from pkd.api.utils import _guard, channel_map, pct, run_rate, until_today
 
 _DOW = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]   # date.weekday(): 0 = Thứ Hai
 
@@ -106,7 +106,7 @@ def _daily_sales(nam, thang, channel, so) -> dict:
 		  AND si.posting_date BETWEEN %(s)s AND %(e)s
 		GROUP BY si.posting_date, si.customer_group, si.customer
 		""",
-		{"s": m_start, "e": m_end},
+		{"s": m_start, "e": until_today(m_end)},
 		as_dict=True,
 	)
 
@@ -160,7 +160,7 @@ def _daily_sales(nam, thang, channel, so) -> dict:
 		  AND si.posting_date BETWEEN %(s)s AND %(e)s
 		GROUP BY si.posting_date, si.customer_group
 		""",
-		{"s": p_start, "e": p_end},
+		{"s": p_start, "e": until_today(p_end)},
 		as_dict=True,
 	)
 	p_days = p_end.day

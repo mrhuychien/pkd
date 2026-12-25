@@ -139,7 +139,7 @@ def _governance(channel, so) -> dict:
 				o = old_months.setdefault(ym, {"gross": 0.0, "returns": 0.0, "buyers": set()})
 				o["gross"] += v["gross"]
 				o["returns"] += v["returns"]
-				if v["gross"] or v["returns"]:
+				if v["gross"] > 0:
 					o["buyers"].add(k)
 				rev12[k] = rev12.get(k, 0.0) + v["net"]
 		if old_months:
@@ -149,6 +149,7 @@ def _governance(channel, so) -> dict:
 				FROM `tabSales Invoice` si
 				WHERE si.docstatus = 1
 				  AND IFNULL(si.is_opening, 'No') != 'Yes'
+				  AND IFNULL(si.is_return, 0) = 0
 				  AND si.posting_date BETWEEN %(m12)s AND %(old_end)s{cond}
 				""",
 				{**params, "old_end": so.end},
@@ -171,8 +172,8 @@ def _governance(channel, so) -> dict:
 	m_rows = frappe.db.sql(
 		f"""
 		SELECT DATE_FORMAT(si.posting_date, '%%Y-%%m') AS ym,
-		       COUNT(DISTINCT si.customer) AS buyers,
-		       COUNT(*) AS invoices,
+		       COUNT(DISTINCT CASE WHEN IFNULL(si.is_return, 0) = 0 THEN si.customer END) AS buyers,
+		       SUM(IFNULL(si.is_return, 0) = 0) AS invoices,
 		       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN si.net_total ELSE 0 END), 0) AS returns,
 		       COALESCE(SUM(CASE WHEN si.is_return = 1 THEN 0 ELSE si.net_total END), 0) AS gross
 		FROM `tabSales Invoice` si
@@ -315,14 +316,13 @@ def _governance(channel, so) -> dict:
 		"no_buy_amount": sum(a for _, a in no_buy),
 	}
 
-	# ── Nhịp đạt mục tiêu MTD theo kênh (dưới nhịp = cảnh báo sớm).
-	# Dùng BÁN RA (gross) — cùng gốc với KPI toàn phòng/ô tháng Kinh doanh chung.
-	from pkd.api.overview import _rev_split_by_group, _targets_by_channel, _to_channels
+	# ── Nhịp đạt chỉ tiêu MTD theo kênh (dưới nhịp = cảnh báo sớm): thực bán ÷ chỉ tiêu, như Tổng quan và màn Chỉ tiêu.
+	from pkd.api.overview import _rev_by_group, _targets_by_channel, _to_channels
 
 	period = period_mtd(today)
 	pace = pace_pct(period)
 	cmap = channel_map()
-	ch_mtd = _to_channels(_rev_split_by_group(period["start"], period["end"])[0], cmap)
+	ch_mtd = _to_channels(_rev_by_group(period["start"], period["end"]), cmap)
 	targets = _targets_by_channel(period["end"].year, period["end"].month)
 	keys = [channel] if channel else list(CHANNEL_KEYS)
 	pace_channels = []

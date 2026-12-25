@@ -306,6 +306,11 @@ def expect(w, a, b, by=None, kind=None, channel=None, mode="old", live=True, his
 	return {k: signed(v) for k, v in out.items()}
 
 
+def so_far(w, a, b, **kw) -> dict:
+	"""expect() của [a, b] tính tới hôm nay (K.on): hoá đơn ghi trước cho ngày mai chưa phải doanh số."""
+	return expect(w, a, min(str(b), str(frappe.utils.nowdate())), **kw)
+
+
 def near(a, b, tol=1.0) -> bool:
 	"""Hai số tiền bằng nhau tới `tol` đồng (số cũ làm tròn đồng theo từng ô)."""
 	return a is not None and b is not None and abs(float(a) - float(b)) <= tol

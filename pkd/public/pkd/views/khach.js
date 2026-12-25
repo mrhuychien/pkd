@@ -78,7 +78,7 @@ function renderBody(container, d) {
                     { key: 'item_group', label: 'Nhóm hàng', render: (r) => escapeHtml(r.item_group || '(trống)') },
                     { key: 'amount', label: 'Doanh số', render: (r) => formatVNDShort(r.amount) },
                     { key: 'pct', label: '%', render: (r) => r.pct != null ? r.pct.toFixed(1) + '%' : '—' },
-                ], rows: d.top_sku_mix,
+                ], rows: [...d.top_sku_mix, ...(d.mix_rest?.count ? [{ item_group: `Khác (${d.mix_rest.count} nhóm)`, ...d.mix_rest }] : [])],
             }) : `<div class="kd-text-sm kd-text-muted">${h ? 'Không mua trong 12 tháng qua.' : 'Chưa có dữ liệu.'}</div>`}</div>
 
         ${p.channel === 'mt' && (d.outlets || []).length ? `

@@ -291,7 +291,7 @@ async function loadSlow() {
             pageSize: 10,
             render: (slice) => `
             <table class="kd-table"><thead><tr><th>SKU</th><th>Bán cuối</th><th class="kd-text-end">Số ngày</th><th class="kd-text-end">Thùng (12T)</th></tr></thead>
-            <tbody>${slice.map((r) => `<tr><td data-label="SKU">${escapeHtml(r.item_name)}</td><td data-label="Bán cuối">${formatDate(r.last_sold)}</td><td data-label="Số ngày" class="kd-text-end">${r.days_since}</td><td data-label="Thùng" class="kd-text-end">${formatNumber(r.qty)}</td></tr>`).join('')}</tbody></table>`,
+            <tbody>${slice.map((r) => `<tr><td data-label="SKU">${escapeHtml(r.item_name)}</td><td data-label="Bán cuối">${formatDate(r.last_sold)}</td><td data-label="Số ngày" class="kd-text-end">${r.days_since}</td><td data-label="Thùng" class="kd-text-end">${r.qty === null ? '—' : formatNumber(r.qty)}</td></tr>`).join('')}</tbody></table>`,
         }) + note;
     } catch (err) { if (fresh()) showError(root, err, loadSlow); }
 }

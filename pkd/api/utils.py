@@ -197,22 +197,28 @@ def shift_period(period: dict, months: int) -> dict:
 	}
 
 
-def shift_range(date_from, date_to, mode: str) -> tuple:
-	"""Dịch 1 khoảng ngày bất kỳ (dùng cho Khám phá compare).
+def shift_range(date_from, date_to, mode) -> tuple:
+	"""Kỳ so sánh của một khoảng ngày bất kỳ (Khám phá): (từ, đến, bước); bước = (n, "MONTH" | "DAY") cộng vào một ngày của kỳ so sánh
+	thì ra ngày tương ứng của kỳ này. mode khác "prev", "yoy" → (None, None, None).
 
-	- 'prev': lùi đúng độ dài khoảng (new_to = from-1 ngày; new_from = new_to-span).
-	- 'yoy' : lùi 12 tháng, giữ nguyên độ dài (dịch cả 2 mốc).
-	Trả (new_from, new_to) hoặc (None, None) nếu mode không hợp lệ.
-	"""
+	- "yoy": đúng các ngày đó năm trước.
+	- "prev", khoảng bắt đầu ngày 1: lùi nguyên số tháng của khoảng, giữ số ngày đã trôi như mọi màn khác — 01–24/12 so với 01–24/11 chứ
+	  không phải 07–30/11, quý này so với quý trước. Khoảng khác: đúng ngần ấy ngày liền trước.
+	Lùi theo tháng thì ngày cuối tháng ứng với ngày cuối tháng."""
 	df, dt = getdate(date_from), getdate(date_to)
+	months = 12 if mode == "yoy" else (dt.year - df.year) * 12 + dt.month - df.month + 1 if mode == "prev" and df.day == 1 else 0
+	if months:
+		end = getdate(add_months(dt, -months))
+		return getdate(add_months(df, -months)), getdate(get_last_day(end)) if dt == getdate(get_last_day(dt)) else end, (months, "MONTH")
 	if mode == "prev":
-		span = (dt - df).days
-		new_to = add_days(df, -1)
-		new_from = add_days(new_to, -span)
-		return new_from, new_to
-	if mode == "yoy":
-		return add_months(df, -12), add_months(dt, -12)
-	return None, None
+		days = (dt - df).days + 1
+		return getdate(add_days(df, -days)), getdate(add_days(df, -1)), (days, "DAY")
+	return None, None, None
+
+
+def until_today(day):
+	"""Ngày cuối của một kỳ, không quá hôm nay: hoá đơn ghi ngày sau hôm nay chưa tính vào doanh số của màn nào."""
+	return min(getdate(day), getdate(nowdate()))
 
 
 # ─── Tỷ lệ (luôn guard chia 0) ──────────────────────────────────────────────

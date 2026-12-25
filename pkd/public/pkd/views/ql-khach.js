@@ -219,7 +219,7 @@ async function drillOutlet(customer, outlet) {
                     <div>
                         <h4 class="kd-font-bold kd-text-sm">Cơ cấu nhóm hàng (kỳ)</h4>
                         ${(d.by_group || []).length ? `<table class="kd-table kd-mt-2"><thead><tr><th>Nhóm</th><th class="kd-text-end">DS</th><th class="kd-text-end">Thùng</th><th class="kd-text-end">%</th></tr></thead>
-                        <tbody>${d.by_group.map((g) => `<tr><td data-label="Nhóm">${escapeHtml(g.item_group)}</td><td data-label="DS" class="kd-text-end">${formatVNDShort(g.revenue)}</td><td data-label="Thùng" class="kd-text-end">${formatNumber(g.qty)}</td><td data-label="%" class="kd-text-end">${(g.pct || 0).toFixed(1)}%</td></tr>`).join('')}</tbody></table>` : '<div class="kd-text-sm kd-text-muted">Chưa có dữ liệu.</div>'}
+                        <tbody>${d.by_group.map((g) => `<tr><td data-label="Nhóm">${escapeHtml(g.item_group)}</td><td data-label="DS" class="kd-text-end">${formatVNDShort(g.revenue)}</td><td data-label="Thùng" class="kd-text-end">${g.qty === null ? '—' : formatNumber(g.qty)}</td><td data-label="%" class="kd-text-end">${(g.pct || 0).toFixed(1)}%</td></tr>`).join('')}</tbody></table>` : '<div class="kd-text-sm kd-text-muted">Chưa có dữ liệu.</div>'}
                     </div>
                     <div>
                         <h4 class="kd-font-bold kd-text-sm">Hoá đơn gần nhất</h4>

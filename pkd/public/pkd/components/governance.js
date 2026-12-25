@@ -108,7 +108,7 @@ export function governanceHtml(d, { source = true } = {}) {
 
         ${(pace.channels || []).length ? `
         <div class="kd-card kd-mt-2">
-            <div class="kd-text-sm"><b>Nhịp đạt chỉ tiêu tháng này</b> (dưới nhịp &gt;5 điểm % = cảnh báo sớm):</div>
+            <div class="kd-text-sm"><b>Nhịp đạt chỉ tiêu tháng này</b> (thực bán ÷ chỉ tiêu; dưới nhịp &gt;5 điểm % = cảnh báo sớm):</div>
             <div class="kd-mt-2" style="display:flex;flex-wrap:wrap;gap:8px;">${paceChips}</div>
         </div>` : ''}
 

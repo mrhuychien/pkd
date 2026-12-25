@@ -11,11 +11,11 @@ from __future__ import annotations
 
 import frappe
 from frappe import _
-from frappe.utils import add_months, add_days, flt, get_first_day, getdate, nowdate
+from frappe.utils import add_months, flt, get_first_day, getdate, nowdate
 
 from pkd.api._debt_gl import aging, channel_debt
 from pkd.api._history import growth, month_label, plus_old, twelve_months, with_history
-from pkd.api._metrics import life_segment, order_stats, rev_90
+from pkd.api._metrics import life_segment, monthly_average, order_stats, rank_of, rev_90
 from pkd.api.report import _fiscal_years, with_old_years
 from pkd.api.utils import _guard, channel_of_group, get_settings, iso, pct
 
@@ -89,19 +89,10 @@ def _series_12m_customer(customer, today, so=None):
 	return out
 
 
-def _rank(avg_monthly, settings):
-	if avg_monthly is None:
-		return None
-	if avg_monthly >= flt(settings.hang_a_vnd):
-		return "A"
-	if avg_monthly >= flt(settings.hang_b_vnd):
-		return "B"
-	return "C"
-
-
 @frappe.whitelist()
 def get_customer_detail(customer, hist=None):
-	"""Hồ sơ + 12m + nhịp + segment + nợ + SKU mix + 20 HĐ + (MT: outlets) + display.
+	"""Hồ sơ + 12m + nhịp + segment + nợ + SKU mix + 20 HĐ + (MT: outlets) + display. "12 tháng" = 12 tháng lịch gần nhất, tháng đang chạy
+	tính đến hôm nay. top_sku_mix: 12 nhóm hàng lớn nhất, % trên MỌI nhóm; mix_rest {count, amount, pct}: các nhóm còn lại.
 
 	hist=1 và có số hệ thống cũ → series_12m[] thêm ly, old; profile.avg_monthly / hang (None khi 12 tháng qua có tháng thiếu
 	  số), segment, top_sku_mix gồm số cũ; thêm
@@ -120,15 +111,9 @@ def _customer_detail(customer, so) -> dict:
 	)
 	channel = channel_of_group(cust.customer_group)
 
-	mix_after = add_months(today, -12)   # SKU mix: sau ngày này
-	span = None
-	if so:
-		start12 = twelve_months(today)[0]
-		avg_monthly = so.monthly_average(lambda start, end: _net(customer, start, end), today, customers=[customer])
-		mix_after = add_days(start12, -1)
-		span = so.spans().get(customer)
-	else:
-		avg_monthly = _net(customer, add_days(mix_after, 1), today) / 12.0
+	start12 = twelve_months(today)[0]
+	avg_monthly = monthly_average([customer], today, so)[customer]
+	span = so.spans().get(customer) if so else None
 	when = order_stats([customer], today).get(customer, {})
 	segment = life_segment(span, when.get("first"), when.get("last"), *rev_90([customer], today, so)[customer], today, settings)
 	cycle = {
@@ -148,19 +133,19 @@ def _customer_detail(customer, so) -> dict:
 		SELECT sii.item_group AS ig, SUM(sii.net_amount) AS amt
 		FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON si.name = sii.parent
 		WHERE si.docstatus = 1 AND IFNULL(si.is_opening, 'No') != 'Yes'
-		  AND si.customer = %(c)s AND si.posting_date > %(y1)s
+		  AND si.customer = %(c)s AND si.posting_date BETWEEN %(s)s AND %(e)s
 		GROUP BY sii.item_group ORDER BY amt DESC, sii.item_group
 		""",
-		{"c": customer, "y1": mix_after},
+		{"c": customer, "s": start12, "e": today},
 		as_dict=True,
 	)
 	mix = {r.ig: flt(r.amt) for r in sku_rows}
 	if so:
 		mix = plus_old(mix, so.rows(start12, today, by="group", customers=[customer]))
 		mix = dict(sorted(mix.items(), key=lambda x: (-x[1], x[0] or "")))   # dòng hoá đơn có thể không ghi nhóm hàng
-	mix = dict(list(mix.items())[:12])
 	sku_total = sum(mix.values())
-	top_sku_mix = [{"item_group": g, "amount": v, "pct": pct(v, sku_total)} for g, v in mix.items()]
+	top_sku_mix = [{"item_group": g, "amount": v, "pct": pct(v, sku_total)} for g, v in list(mix.items())[:12]]
+	rest = list(mix.values())[12:]
 
 	# 20 HĐ gần nhất.
 	invoices = [
@@ -175,7 +160,7 @@ def _customer_detail(customer, so) -> dict:
 			"Sales Invoice",
 			filters={"customer": customer, "docstatus": 1},
 			fields=["name", "posting_date", "grand_total", "outstanding_amount", "status"],
-			order_by="posting_date desc",
+			order_by="posting_date desc, name desc",
 			limit=20,
 		)
 	]
@@ -187,7 +172,7 @@ def _customer_detail(customer, so) -> dict:
 			"group": cust.customer_group,
 			"channel": channel,
 			"territory": cust.territory,
-			"hang": _rank(avg_monthly, settings),
+			"hang": rank_of(avg_monthly),
 			"avg_monthly": avg_monthly,
 			"orders": when.get("orders", 0),
 		},
@@ -196,6 +181,7 @@ def _customer_detail(customer, so) -> dict:
 		"segment": segment,
 		"debt": debt,
 		"top_sku_mix": top_sku_mix,
+		"mix_rest": {"count": len(rest), "amount": sum(rest), "pct": pct(sum(rest), sku_total)},
 		"invoices": invoices,
 	}
 
@@ -205,23 +191,23 @@ def _customer_detail(customer, so) -> dict:
 
 	# MT: outlets theo shipping_address_name.
 	if channel == "mt":
-		result["outlets"] = _customer_outlets(customer, today)
+		result["outlets"] = _customer_outlets(customer, start12, today)
 
 	# Trưng bày (salep) — try/except.
 	result["display"] = _display_for(customer)
 	return result
 
 
-def _customer_outlets(customer, today):
+def _customer_outlets(customer, start, today):
 	rows = frappe.db.sql(
 		"""
-		SELECT si.shipping_address_name AS addr, SUM(si.net_total) AS amt, MAX(si.posting_date) AS last_o
+		SELECT si.shipping_address_name AS addr, SUM(si.net_total) AS amt, MAX(IF(IFNULL(si.is_return, 0) = 0, si.posting_date, NULL)) AS last_o
 		FROM `tabSales Invoice` si
 		WHERE si.docstatus = 1 AND IFNULL(si.is_opening, 'No') != 'Yes'
-		  AND si.customer = %(c)s AND si.posting_date > %(y1)s
+		  AND si.customer = %(c)s AND si.posting_date BETWEEN %(s)s AND %(e)s
 		GROUP BY si.shipping_address_name ORDER BY amt DESC, si.shipping_address_name
 		""",
-		{"c": customer, "y1": add_months(today, -12)},
+		{"c": customer, "s": start, "e": today},
 		as_dict=True,
 	)
 	return [

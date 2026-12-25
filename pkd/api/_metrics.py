@@ -13,7 +13,7 @@ from __future__ import annotations
 import frappe
 from frappe.utils import add_days, flt, getdate
 
-from pkd.api._history import lifetime
+from pkd.api._history import lifetime, plus_old, twelve_months
 from pkd.api.utils import get_settings
 
 # Xếp hạng segment từ TỐT → XẤU (để phát hiện "rớt segment").
@@ -72,6 +72,34 @@ def rev_90(customers, ref, so=None) -> dict:
 		{"who": tuple(customers), "ref": ref, "w90": add_days(ref, -90), "w180": add_days(ref, -180)}, as_dict=True)
 	got = {r.customer: (flt(r.cur), None if partial else flt(r.prev)) for r in rows}
 	return {k: got.get(k, (0.0, None if partial else 0.0)) for k in customers}
+
+
+def monthly_average(customers, today, so=None) -> dict:
+	"""{khách: thực bán bình quân một tháng trong 12 tháng gần nhất} — một con số cho mọi màn, không theo kỳ đang xem: để xếp hạng A / B / C
+	và tính giá trị rủi ro. 12 tháng như twelve_months(), chia theo số ngày nên tháng đang chạy không kéo số xuống. so: cộng số hệ thống
+	cũ; có tháng không hệ thống nào đủ số → None cho mọi khách."""
+	customers = tuple(customers)
+	start, end, days = twelve_months(today)
+	sold = {r["customer"]: flt(r["amount"]) for r in frappe.db.sql(
+		"""
+		SELECT customer, SUM(net_total) AS amount FROM `tabSales Invoice`
+		WHERE docstatus = 1 AND IFNULL(is_opening, 'No') != 'Yes' AND posting_date BETWEEN %s AND %s AND customer IN %s
+		GROUP BY customer
+		""", (start, end, customers), as_dict=True)}
+	if so:
+		old = so.window(start, end, by="customer", customers=customers)
+		if old["gap"]:
+			return dict.fromkeys(customers)
+		sold = plus_old(sold, old["rows"])
+	return {c: sold.get(c, 0.0) / days * 365 / 12 for c in customers}
+
+
+def rank_of(monthly) -> str | None:
+	"""Hạng A / B / C của một khách theo monthly_average(), ngưỡng ở PKD Settings; None khi thiếu số."""
+	s = get_settings()
+	if monthly is None:
+		return None
+	return "A" if monthly >= (flt(s.hang_a_vnd) or 200_000_000) else "B" if monthly >= (flt(s.hang_b_vnd) or 100_000_000) else "C"
 
 
 def order_stats(customers, ref_date=None) -> dict:

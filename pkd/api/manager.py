@@ -16,6 +16,9 @@ Doanh số loại opening; công nợ GL giữ opening; so kỳ period-aligned.
 hist=1 (xem _history): tiền của các tháng trước ERPNext lấy ở hệ thống cũ, theo khách HIỆN thuộc kênh + khách cũ chưa nối mà
 nhóm cũ thuộc kênh. Số đơn, thùng, độ phủ, nhịp đặt hàng chỉ có trên hoá đơn ERPNext (history.partial = kỳ đang xem có tháng của
 hệ thống cũ nên các số đó chưa đủ kỳ). % so kỳ lấy từ History.compare(): chỉ so các tháng mà hai bên đều đủ số.
+
+Hàng bán (_sold): tiền và "đã mua chưa" tính MỌI đơn vị tính, chỉ số thùng mới lọc BOX_UOMS; chỉ trả hàng thì không phải là mua.
+"đơn" = hoá đơn bán, phiếu trả không tính. Hoá đơn ghi ngày sau hôm nay chưa tính vào đâu, trừ công nợ.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from frappe import _
 from frappe.utils import (
 	add_days,
 	add_months,
+	cint,
 	date_diff,
 	flt,
 	get_first_day,
@@ -36,6 +40,7 @@ from pkd.api._debt_gl import aging, channel_debt, gl_balances, group_debt, owes
 from pkd.api._history import (
 	came_back,
 	growth,
+	lifetime,
 	month_label,
 	of_roster,
 	old_only,
@@ -44,7 +49,7 @@ from pkd.api._history import (
 	span_label,
 	with_history,
 )
-from pkd.api._metrics import life_segment, order_stats, rev_90
+from pkd.api._metrics import life_segment, monthly_average, order_stats, rank_of, rev_90
 from pkd.api.customer import customer_history, yearly_sales
 from pkd.api.debt import dso
 from pkd.api.report import _fiscal_years, _pick_fy, fy_history, fy_pair, previous_fy, with_old_years
@@ -141,13 +146,23 @@ def _canon(p: str) -> str:
 	return p
 
 
-def _rank_thresholds():
-	s = get_settings()
-	return flt(s.hang_a_vnd) or 200_000_000, flt(s.hang_b_vnd) or 100_000_000
+_SOLD_BY = {"item": "sii.item_code, i.item_name, i.item_group", "group": "i.item_group"}
 
 
-def _rank_of(avg_month, rank_a, rank_b) -> str:
-	return "A" if avg_month >= rank_a else ("B" if avg_month >= rank_b else "C")
+def _sold(by, customers, start, end, where="", params=()) -> list[dict]:
+	"""Hàng bán của các khách này trong [start, end], gộp theo mã hàng (by "item") hay nhóm hàng ("group"), nhiều tiền trước:
+	[{item_code, item_name, item_group, revenue, qty, buyers}]. revenue: mọi đơn vị tính; qty: số THÙNG, None = không dòng nào bán theo
+	thùng; buyers: số khách có mua, chỉ trả hàng thì không tính. Dòng không ghi mã hàng bị bỏ."""
+	cols = _SOLD_BY[by]
+	return [{**r, "revenue": flt(r["revenue"]), "qty": None if r["qty"] is None else flt(r["qty"]), "buyers": int(r["buyers"])}
+		for r in frappe.db.sql(
+			f"""SELECT {cols}, SUM(sii.net_amount) AS revenue, SUM(IF(sii.uom IN %s, sii.qty, NULL)) AS qty,
+			          COUNT(DISTINCT IF(IFNULL(si.is_return,0)=0, si.customer, NULL)) AS buyers
+			   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
+			   JOIN `tabItem` i ON sii.item_code=i.item_code
+			   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
+			     AND IFNULL(si.is_opening,'No')!='Yes' {where}
+			   GROUP BY {cols} ORDER BY revenue DESC, {cols}""", (BOX_UOMS, tuple(customers), start, end, *params), as_dict=True)]
 
 
 def _growth_block(so, value, start, today, months, revenue) -> dict:
@@ -193,13 +208,12 @@ def overview(channel: str, months: int = 3, hist=None) -> dict:
 	  history {cutover, label, partial, gap: tháng của kỳ này không hệ thống nào đủ số}. dso None khi gap."""
 	_guard()
 	_check_channel(channel)
-	months = max(1, min(int(months or 3), 36))
+	months = max(1, min(cint(months) or 3, 36))
 	return with_history(hist, lambda so: _overview(channel, months, so))
 
 
 def _overview(channel, months, so) -> dict:
 	settings = get_settings()
-	rank_a, rank_b = _rank_thresholds()
 	today = getdate()
 	start = get_first_day(add_months(today, -(months - 1)))
 	end = today  # kỳ hiện tại tính ĐẾN HÔM NAY (partial), không lấy cả tháng
@@ -233,7 +247,7 @@ def _overview(channel, months, so) -> dict:
 
 	# ── Per-customer (kỳ [start, today]) ────────────────────────────────
 	rev_rows = frappe.db.sql(
-		"""SELECT customer AS k, COALESCE(SUM(net_total),0) AS revenue, COUNT(*) AS orders
+		"""SELECT customer AS k, COALESCE(SUM(net_total),0) AS revenue, SUM(IFNULL(is_return,0)=0) AS orders
 		   FROM `tabSales Invoice`
 		   WHERE docstatus=1 AND customer IN %s AND posting_date BETWEEN %s AND %s
 		     AND IFNULL(is_opening,'No')!='Yes' GROUP BY customer""",
@@ -245,9 +259,9 @@ def _overview(channel, months, so) -> dict:
 		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
 		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
 		     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s GROUP BY si.customer""",
-		(names, start, end, tuple(BOX_UOMS)))
+		(names, start, end, BOX_UOMS))
 	bought = order_stats(names, today)
-	rev90 = rev_90(names, today, so)
+	rev90, monthly_avg = rev_90(names, today, so), monthly_average(names, today, so)
 
 	month = today.month
 	is_tet = month >= 11 or month <= 2
@@ -298,7 +312,6 @@ def _overview(channel, months, so) -> dict:
 
 		avg_cycle = when.get("avg_cycle")   # từ trước tới nay, không theo kỳ đang xem
 
-		rank = None if gap else _rank_of(rev / months, rank_a, rank_b)   # kỳ có tháng thiếu số thì bình quân tháng thấp giả
 		province = _resolve_province(c.get("territory"), c["customer_name"])
 		if province != "Khác":
 			resolved_ok += 1
@@ -310,7 +323,7 @@ def _overview(channel, months, so) -> dict:
 			"revenue": rev, "qty": qty, "debt": debt, "required_payment": req,
 			"orders": orders, "aov": (inv / orders) if orders else 0.0,
 			"last_order": str(last) if last else None, "days_since": days_since,
-			"status": status, "segment": segment, "rank": rank, "is_new": is_new,
+			"status": status, "segment": segment, "rank": rank_of(monthly_avg[name]), "is_new": is_new,
 			"avg_cycle": round(avg_cycle, 1) if avg_cycle else None, "overdue_reorder": when.get("late", False),
 			**({"is_back": is_back, "last_old": month_label(span[1]) if span and not last else None} if so else {})})
 	t_rev += sum(unlinked)
@@ -353,14 +366,14 @@ def _overview(channel, months, so) -> dict:
 	m24_start = get_first_day(add_months(today, -23))
 	m_rev = {r["m"]: flt(r["v"]) for r in frappe.db.sql(
 		"""SELECT DATE_FORMAT(posting_date,'%%m/%%Y') AS m, COALESCE(SUM(net_total),0) AS v
-		   FROM `tabSales Invoice` WHERE docstatus=1 AND customer IN %s AND posting_date >= %s
-		     AND IFNULL(is_opening,'No')!='Yes' GROUP BY m""", (names, m24_start), as_dict=True)}
+		   FROM `tabSales Invoice` WHERE docstatus=1 AND customer IN %s AND posting_date BETWEEN %s AND %s
+		     AND IFNULL(is_opening,'No')!='Yes' GROUP BY m""", (names, m24_start, today), as_dict=True)}
 	m_qty = {r["m"]: flt(r["v"]) for r in frappe.db.sql(
 		"""SELECT DATE_FORMAT(si.posting_date,'%%m/%%Y') AS m, COALESCE(SUM(sii.qty),0) AS v
 		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
-		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date >= %s
+		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
 		     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s GROUP BY m""",
-		(names, get_first_day(add_months(today, -11)), tuple(BOX_UOMS)), as_dict=True)}
+		(names, get_first_day(add_months(today, -11)), today, BOX_UOMS), as_dict=True)}
 	monthly = []
 	for offset in range(11, -1, -1):
 		key = getdate(add_months(today, -offset)).strftime("%m/%Y")
@@ -371,17 +384,9 @@ def _overview(channel, months, so) -> dict:
 		iso_key = lambda d: {f"{k[3:]}-{k[:2]}": v for k, v in d.items()}  # noqa: E731
 		monthly = _monthly_block(so, iso_key(m_rev), iso_key(m_qty), so.roster_months(channel, names, m24_start, today), today)
 
-	# Cùng điều kiện với tab Sản phẩm (_products): cùng nhóm hàng, cùng kỳ thì hai tab phải ra một số.
-	merge = bool(so) and (partial or so.touches(add_months(start, -months), add_months(today, -months)))
-	by_group = _groups_merged(names, start, end, so.roster_rows(channel, names, start, end, by="group")) if merge else [
-		{"item_group": r["item_group"], "revenue": flt(r["revenue"]), "qty": flt(r["qty"])}
-		for r in frappe.db.sql(
-			"""SELECT i.item_group, COALESCE(SUM(sii.net_amount),0) AS revenue, COALESCE(SUM(sii.qty),0) AS qty
-			   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
-			   JOIN `tabItem` i ON sii.item_code=i.item_code
-			   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
-			     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s
-			   GROUP BY i.item_group ORDER BY revenue DESC, i.item_group""", (names, start, end, tuple(BOX_UOMS)), as_dict=True)]
+	by_group = _sold("group", names, start, end)
+	if partial:
+		by_group = _groups_merged(by_group, so.roster_rows(channel, names, start, end, by="group"))
 
 	overdue_total = sum(v["overdue"] for v in cd.values())
 	over_90 = sum(v["buckets"]["over_90"] for v in cd.values())
@@ -413,32 +418,14 @@ def _overview(channel, months, so) -> dict:
 	}
 
 
-def _groups_merged(customers, start, end, old_rows) -> list:
-	"""[{item_group, revenue, qty None}] của kỳ có tháng hệ thống cũ, lớn → nhỏ. Cộng MỌI đơn vị tính ở cả hai nguồn (hệ thống cũ chỉ
-	có tiền và số hộp, không tách thùng) nên không có số thùng."""
-	money = plus_old(_sum_by_customer(
-		"""SELECT i.item_group AS k, COALESCE(SUM(sii.net_amount),0) AS v
-		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
-		   JOIN `tabItem` i ON sii.item_code=i.item_code
-		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
-		     AND IFNULL(si.is_opening,'No')!='Yes'
-		   GROUP BY i.item_group""", (tuple(customers), start, end)), old_rows)
+def _groups_merged(groups, old_rows) -> list:
+	"""_sold("group") của kỳ có tháng hệ thống cũ, cộng số cũ, lớn → nhỏ: [{item_group, revenue, qty None}]. Hệ thống cũ chỉ có tiền và số
+	hộp, không tách thùng, nên không có số thùng."""
+	money = plus_old({g["item_group"]: g["revenue"] for g in groups}, old_rows)
 	return [{"item_group": g, "revenue": v, "qty": None} for g, v in sorted(money.items(), key=lambda x: (-x[1], x[0] or ""))]
 
 
 # ─── Sản phẩm ────────────────────────────────────────────────────────────────
-def _item_money(customers, start, end) -> dict:
-	"""{item_code: doanh số dòng hoá đơn} trong [start, end], MỌI đơn vị tính — vế hoá đơn để ghép với số hệ thống cũ. Dòng không ghi
-	mã hàng bị bỏ, như ở các bảng sản phẩm khác."""
-	return _sum_by_customer(
-		"""SELECT sii.item_code AS k, COALESCE(SUM(sii.net_amount),0) AS v
-		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
-		   JOIN `tabItem` i ON sii.item_code=i.item_code
-		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
-		     AND IFNULL(si.is_opening,'No')!='Yes'
-		   GROUP BY sii.item_code""", (tuple(customers), start, end))
-
-
 def _item_labels(codes) -> dict:
 	"""{item_code: {item_name, item_group}} của các mã đang có trong ERPNext."""
 	codes = [c for c in codes if not old_only(c)]
@@ -446,26 +433,26 @@ def _item_labels(codes) -> dict:
 		fields=["name", "item_name", "item_group"])} if codes else {}
 
 
-def _merge_items(boxes, pair, money, old_rows) -> list:
-	"""Bảng mã hàng khi kỳ này hoặc kỳ trước có tháng của hệ thống cũ. boxes = các mã bán theo THÙNG trên hoá đơn [{item_code,
-	item_name, item_group, revenue, qty}]; pair = cặp kỳ so được (History.pair) | None;
-	money(a, b) / old_rows(a, b) = {mã: doanh số hoá đơn mọi đơn vị} / {mã: số cũ} trong [a, b], None = cả kỳ đang xem.
-	→ mỗi mã một dòng: revenue cả kỳ, mọi đơn vị tính, gồm số cũ (luôn cùng cách tính với hai số đem so); qty = số thùng trên hoá
-	đơn | None; compare [kỳ này, kỳ trước] của cặp kỳ | None, prev_revenue + growth_pct theo compare; chưa nối với mã nào: old_only."""
-	rows, cur, prev, labels = {r["item_code"]: dict(r) for r in boxes}, {}, {}, {}
+def _merge_items(rows, customers, start, end, pair, old_rows) -> list:
+	"""Bảng mã hàng khi kỳ này hoặc kỳ trước có tháng của hệ thống cũ. rows = các dòng của _sold("item") trong kỳ [start, end];
+	pair = cặp kỳ so được (History.pair) | None; old_rows(a, b) = {mã: số cũ} trong [a, b].
+	→ mỗi mã một dòng: revenue cả kỳ gồm số cũ; qty = số thùng trên hoá đơn | None; compare [kỳ này, kỳ trước] của cặp kỳ | None,
+	prev_revenue + growth_pct theo compare; chưa nối với mã nào: old_only."""
+	rows, cur, prev, labels = {r["item_code"]: dict(r) for r in rows}, {}, {}, {}
 
-	def total(a, b):
+	def plus(invoices, a, b):
 		old = old_rows(a, b)
 		labels.update(old)
-		return plus_old(money(a, b), old)
+		return plus_old(invoices, old)
 
-	for code, v in total(None, None).items():
+	for code, v in plus({code: r["revenue"] for code, r in rows.items()}, start, end).items():
 		if code in rows:
 			rows[code]["revenue"] = v
 		elif v:
 			rows[code] = {"item_code": code, "revenue": v, "qty": None}
 	if pair:
-		cur, prev = total(pair["start"], pair["end"]), total(pair["prev_start"], pair["prev_end"])
+		cur, prev = (plus({r["item_code"]: r["revenue"] for r in _sold("item", customers, a, b)}, a, b)
+			for a, b in ((pair["start"], pair["end"]), (pair["prev_start"], pair["prev_end"])))
 	known = _item_labels({c for c in {*rows, *cur, *prev} if c not in rows or "item_name" not in rows[c]})
 	out = []
 	for code in {*rows, *(c for c in {*cur, *prev} if cur.get(c) or prev.get(c))}:
@@ -484,14 +471,14 @@ def _merge_items(boxes, pair, money, old_rows) -> list:
 def products(channel: str, months: int = 3, hist=None) -> dict:
 	"""Phân tích sản phẩm theo kênh: top, movers, độ phủ. KHÔNG margin (QĐ #3).
 
-	hist=1 và có số hệ thống cũ → kỳ này hoặc kỳ trước có tháng của hệ thống cũ thì ghép tiền (mọi đơn vị tính) và so trên
+	hist=1 và có số hệ thống cũ → kỳ này hoặc kỳ trước có tháng của hệ thống cũ thì ghép tiền và so trên
 	`compare` {label, closed, start, end, prev_start, prev_end} | None: top[].compare [kỳ này, kỳ trước]; mã chỉ có ở hệ thống cũ:
 	old_only. Thùng, độ phủ chỉ tính trên hoá đơn. movers.new = mã mà khách của kênh chưa từng mua trước kỳ này, ở cả hai hệ thống;
 	movers.back = mã đã từng bán nhưng kỳ trước không bán, last = tháng bán gần nhất ("T2/2026").
 	history {cutover, label, partial, gap}."""
 	_guard()
 	_check_channel(channel)
-	months = max(1, min(int(months or 3), 36))
+	months = max(1, min(cint(months) or 3, 36))
 	return with_history(hist, lambda so: _products(channel, months, so))
 
 
@@ -508,48 +495,28 @@ def _products(channel, months, so) -> dict:
 		return {"meta": _meta(channel), "months": months, "top": [], "groups": [],
 			"coverage": [], "movers": {"up_abs": [], "up_pct": [], "down": [], "new": []}, **history}
 
-	cur = frappe.db.sql(
-		"""SELECT sii.item_code, i.item_name, i.item_group,
-		          COALESCE(SUM(sii.net_amount),0) AS rev, COALESCE(SUM(sii.qty),0) AS qty
-		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
-		   JOIN `tabItem` i ON sii.item_code=i.item_code
-		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
-		     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s
-		   GROUP BY sii.item_code, i.item_name, i.item_group ORDER BY rev DESC, sii.item_code""",
-		(names, start, end, tuple(BOX_UOMS)), as_dict=True)
-	prev_rows = frappe.db.sql(
-		"""SELECT sii.item_code, i.item_name, COALESCE(SUM(sii.net_amount),0) AS rev
-		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
-		   JOIN `tabItem` i ON sii.item_code=i.item_code
-		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
-		     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s
-		   GROUP BY sii.item_code, i.item_name""",
-		(names, prev_start, prev_end, tuple(BOX_UOMS)), as_dict=True)
-	prev = {r["item_code"]: flt(r["rev"]) for r in prev_rows}
-	name_of = {r["item_code"]: r["item_name"] for r in prev_rows}
+	items, prev_items = _sold("item", names, start, end), _sold("item", names, prev_start, prev_end)
+	prev = {r["item_code"]: r["revenue"] for r in prev_items}
+	name_of = {r["item_code"]: r["item_name"] for r in [*prev_items, *items]}
 	top = []
-	for r in cur:
-		rev = flt(r["rev"]); p = prev.get(r["item_code"], 0.0)
-		name_of[r["item_code"]] = r["item_name"]
-		top.append({"item_code": r["item_code"], "item_name": r["item_name"], "item_group": r["item_group"],
-			"revenue": rev, "qty": flt(r["qty"]),
-			"prev_revenue": p, "growth_pct": ((rev - p) / p * 100) if p else None})
+	for r in items:
+		p = prev.get(r["item_code"], 0.0)
+		top.append({**r, "prev_revenue": p, "growth_pct": ((r["revenue"] - p) / p * 100) if p > 0 else None})
 
 	pair = None
 	merged = bool(so) and (partial or so.touches(prev_start, prev_end))
 	if merged:
 		pair = so.pair(start, end, prev_start, prev_end)
-		top = _merge_items(top, pair, lambda a, b: _item_money(names, a or start, b or end),
-			lambda a, b: so.roster_rows(channel, names, a or start, b or end, by="item"))
+		top = _merge_items(top, names, start, end, pair, lambda a, b: so.roster_rows(channel, names, a, b, by="item"))
 
 	# Movers: gộp SKU rớt về 0 + SKU mới
-	cur_rev = {r["item_code"]: flt(r["rev"]) for r in cur}
+	cur_rev = {r["item_code"]: r["revenue"] for r in items}
 	movers = []
 	for code in set(cur_rev) | set(prev) if not merged else ():
 		rev = cur_rev.get(code, 0.0); p = prev.get(code, 0.0)
 		movers.append({"item_code": code, "item_name": name_of.get(code, code),
 			"revenue": rev, "prev_revenue": p, "delta": rev - p,
-			"growth_pct": ((rev - p) / p * 100) if p else None})
+			"growth_pct": ((rev - p) / p * 100) if p > 0 else None})
 	if pair:
 		movers = [{"item_code": r["item_code"], "item_name": r["item_name"], "revenue": r["compare"][0],
 			"prev_revenue": r["compare"][1], "delta": r["compare"][0] - r["compare"][1], "growth_pct": r["growth_pct"],
@@ -567,37 +534,17 @@ def _products(channel, months, so) -> dict:
 
 	total_kh = len(names)
 	coverage = sorted([
-		{"item_code": r["item_code"], "item_name": r["item_name"], "buyers": int(r["buyers"]),
-		 "total_npp": total_kh, "missing": total_kh - int(r["buyers"]), "revenue": flt(r["rev"]),
-		 "coverage_pct": (int(r["buyers"]) / total_kh * 100) if total_kh else 0}
-		for r in frappe.db.sql(
-			"""SELECT sii.item_code, i.item_name, COUNT(DISTINCT si.customer) AS buyers,
-			          COALESCE(SUM(sii.net_amount),0) AS rev
-			   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
-			   JOIN `tabItem` i ON sii.item_code=i.item_code
-			   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
-			     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s
-			   GROUP BY sii.item_code, i.item_name""", (names, start, end, tuple(BOX_UOMS)), as_dict=True)
-		if int(r["buyers"]) < total_kh],
+		{"item_code": r["item_code"], "item_name": r["item_name"], "buyers": r["buyers"], "total_npp": total_kh,
+		 "missing": total_kh - r["buyers"], "revenue": r["revenue"], "coverage_pct": r["buyers"] / total_kh * 100}
+		for r in items if 0 < r["buyers"] < total_kh],
 		key=lambda x: (x["coverage_pct"], -x["revenue"], x["item_code"] or ""))[:40]
 
-	groups = [
-		{"item_group": r["item_group"], "revenue": flt(r["rev"]), "qty": flt(r["qty"]),
-		 "buyers": int(r["buyers"]), "total_npp": total_kh,
-		 "coverage_pct": (int(r["buyers"]) / total_kh * 100) if total_kh else 0}
-		for r in frappe.db.sql(
-			"""SELECT i.item_group, COALESCE(SUM(sii.net_amount),0) AS rev, COALESCE(SUM(sii.qty),0) AS qty,
-			          COUNT(DISTINCT si.customer) AS buyers
-			   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
-			   JOIN `tabItem` i ON sii.item_code=i.item_code
-			   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
-			     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s
-			   GROUP BY i.item_group ORDER BY rev DESC, i.item_group""", (names, start, end, tuple(BOX_UOMS)), as_dict=True)]
-	if merged:
+	groups = [{**g, "total_npp": total_kh, "coverage_pct": g["buyers"] / total_kh * 100} for g in _sold("group", names, start, end)]
+	if partial:
 		on_invoice = {g["item_group"]: g for g in groups}
 		groups = [{**on_invoice.get(g["item_group"], {"qty": None, "buyers": None, "total_npp": total_kh, "coverage_pct": None}),
 			"item_group": g["item_group"], "revenue": g["revenue"]}
-			for g in _groups_merged(names, start, end, so.roster_rows(channel, names, start, end, by="group"))]
+			for g in _groups_merged(groups, so.roster_rows(channel, names, start, end, by="group"))]
 	return {"meta": _meta(channel), "months": months, "top": top, "groups": groups, "coverage": coverage,
 		"movers": {"up_abs": up_abs, "up_pct": up_pct, "down": down, "new": new_skus, **({"back": back_skus} if so else {})},
 		**history}
@@ -633,72 +580,49 @@ def _new_and_back(so, channel, names, rows, start, prev_start) -> tuple:
 		[{**r, "last": month_label(last[r["item_code"]])} for r in rows if last.get(r["item_code"], start) < prev_start][:10])
 
 
+def _not_buying(channel, months, column, value) -> list[dict]:
+	"""Khách của kênh có doanh số trong kỳ mà chưa mua mặt hàng nào có `column` = value: [{customer, customer_name, territory, revenue}]."""
+	_check_channel(channel)
+	months = max(1, min(cint(months) or 3, 36))
+	today = getdate()
+	start = get_first_day(add_months(today, -(months - 1)))
+	customers = _channel_customers(channel)
+	names = tuple(c["name"] for c in customers)
+	if not names or not value:
+		return []
+	bought = {r[0] for r in frappe.db.sql(
+		f"""SELECT DISTINCT si.customer FROM `tabSales Invoice Item` sii
+		   JOIN `tabSales Invoice` si ON sii.parent=si.name JOIN `tabItem` i ON sii.item_code=i.item_code
+		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s AND {column}=%s
+		     AND IFNULL(si.is_opening,'No')!='Yes' AND IFNULL(si.is_return,0)=0""", (names, start, today, value))}
+	revenue = _sum_by_customer(
+		"""SELECT customer AS k, COALESCE(SUM(net_total),0) AS v FROM `tabSales Invoice`
+		   WHERE docstatus=1 AND customer IN %s AND posting_date BETWEEN %s AND %s
+		     AND IFNULL(is_opening,'No')!='Yes' GROUP BY customer""", (names, start, today))
+	return sorted([{"customer": c["name"], "customer_name": c["customer_name"], "revenue": revenue[c["name"]],
+		"territory": _resolve_province(c.get("territory"), c["customer_name"])} for c in customers
+		if revenue.get(c["name"], 0.0) > 0 and c["name"] not in bought], key=lambda x: (-x["revenue"], x["customer_name"], x["customer"]))
+
+
 @frappe.whitelist()
 def sku_white_space(channel: str, item_code: str, months: int = 3) -> list[dict]:
 	"""Khách kênh có doanh số trong kỳ nhưng CHƯA mua `item_code` → cần thúc đẩy."""
 	_guard()
-	_check_channel(channel)
-	months = max(1, min(int(months or 3), 36))
-	today = getdate()
-	start = get_first_day(add_months(today, -(months - 1)))
-	end = today
-	names = _names_of(channel)
-	if not names or not item_code:
-		return []
-	bought = {r[0] for r in frappe.db.sql(
-		"""SELECT DISTINCT si.customer FROM `tabSales Invoice Item` sii
-		   JOIN `tabSales Invoice` si ON sii.parent=si.name
-		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
-		     AND sii.item_code=%s AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s""",
-		(names, start, end, item_code, tuple(BOX_UOMS)))}
-	rev_rows = frappe.db.sql(
-		"""SELECT customer AS k, COALESCE(SUM(net_total),0) AS v FROM `tabSales Invoice`
-		   WHERE docstatus=1 AND customer IN %s AND posting_date BETWEEN %s AND %s
-		     AND IFNULL(is_opening,'No')!='Yes' GROUP BY customer""", (names, start, end), as_dict=True)
-	info = {c["name"]: c for c in frappe.get_all(
-		"Customer", filters={"name": ["in", list(names)]}, fields=["name", "customer_name"])}
-	out = [{"customer": r["k"], "customer_name": (info.get(r["k"]) or {}).get("customer_name") or r["k"],
-		"revenue": flt(r["v"])} for r in rev_rows if r["k"] not in bought and flt(r["v"]) > 0]
-	out.sort(key=lambda x: (-x["revenue"], x["customer_name"], x["customer"]))
-	return out
+	return _not_buying(channel, months, "sii.item_code", item_code)
 
 
 @frappe.whitelist()
 def white_space(channel: str, item_group: str, months: int = 3) -> list[dict]:
 	"""Khách kênh đang phát sinh doanh số nhưng CHƯA mua nhóm `item_group` → cross-sell."""
 	_guard()
-	_check_channel(channel)
-	months = max(1, min(int(months or 3), 36))
-	today = getdate()
-	start = get_first_day(add_months(today, -(months - 1)))
-	end = today
-	names = _names_of(channel)
-	if not names or not item_group:
-		return []
-	bought = {r[0] for r in frappe.db.sql(
-		"""SELECT DISTINCT si.customer FROM `tabSales Invoice Item` sii
-		   JOIN `tabSales Invoice` si ON sii.parent=si.name JOIN `tabItem` i ON sii.item_code=i.item_code
-		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
-		     AND i.item_group=%s AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s""",
-		(names, start, end, item_group, tuple(BOX_UOMS)))}
-	rev_rows = frappe.db.sql(
-		"""SELECT customer AS k, COALESCE(SUM(net_total),0) AS v FROM `tabSales Invoice`
-		   WHERE docstatus=1 AND customer IN %s AND posting_date BETWEEN %s AND %s
-		     AND IFNULL(is_opening,'No')!='Yes' GROUP BY customer""", (names, start, end), as_dict=True)
-	info = {c["name"]: c for c in frappe.get_all(
-		"Customer", filters={"name": ["in", list(names)]}, fields=["name", "customer_name", "territory"])}
-	out = [{"customer": r["k"], "customer_name": (info.get(r["k"]) or {}).get("customer_name") or r["k"],
-		"territory": _resolve_province((info.get(r["k"]) or {}).get("territory"), (info.get(r["k"]) or {}).get("customer_name")),
-		"revenue": flt(r["v"])}
-		for r in rev_rows if r["k"] not in bought and flt(r["v"]) > 0]
-	out.sort(key=lambda x: (-x["revenue"], x["customer_name"], x["customer"]))
-	return out
+	return _not_buying(channel, months, "i.item_group", item_group)
 
 
 # ─── Mục tiêu theo khách (field custom_monthly_target của app npp) ──────────
 @frappe.whitelist()
 def targets(channel: str, months: int = 1, hist=None) -> dict:
-	"""% hoàn thành mục tiêu/khách. So theo TIẾN ĐỘ (pace), không so target cả kỳ.
+	"""% hoàn thành mục tiêu/khách. So theo TIẾN ĐỘ (pace), không so target cả kỳ. rows[].suggested: mục tiêu gợi ý một tháng = bình quân
+	3 tháng TRỌN gần nhất × 1,1, khách mới mua thì chia cho số tháng kể từ lần mua đầu; None = chưa có tháng trọn nào đủ số.
 
 	hist=1 và có số hệ thống cũ → doanh số kỳ gồm số cũ; rows[].ly + totals.ly = doanh số CẢ các tháng này năm trước (None khi
 	có tháng không hệ thống nào đủ số); history {cutover, label, ly_label "T12/2025" | "T10–T12/2025", unlinked + ly_unlinked
@@ -708,7 +632,7 @@ def targets(channel: str, months: int = 1, hist=None) -> dict:
 	if not _has_target_field():
 		return {"meta": _meta(channel), "available": False,
 			"message": "Mục tiêu từng khách do app NPP quản lý, site này chưa cài app đó. Chỉ tiêu theo kênh vẫn đặt được ở màn Chỉ tiêu."}
-	months = max(1, min(int(months or 1), 36))
+	months = max(1, min(cint(months) or 1, 36))
 	return with_history(hist, lambda so: _targets(channel, months, so))
 
 
@@ -740,12 +664,7 @@ def _targets(channel, months, so) -> dict:
 		loose = [[v["net"] for k, v in rows.items() if old_only(k)] for rows in (cur, old)]
 		extra = {"history": {**so.meta(), "ly_label": span_label(ly_start, ly_end),
 			**{k: {"count": len(x), "revenue": sum(x)} for k, x in zip(("unlinked", "ly_unlinked"), loose)}}}
-	# Gợi ý target: TB doanh số 3 tháng gần nhất × 1.1
-	sug_map = _sum_by_customer(
-		"""SELECT customer AS k, COALESCE(SUM(net_total),0) AS v FROM `tabSales Invoice`
-		   WHERE docstatus=1 AND customer IN %s AND posting_date BETWEEN %s AND %s
-		     AND IFNULL(is_opening,'No')!='Yes' GROUP BY customer""",
-		(names, get_first_day(add_months(today, -2)), today))
+	suggested = _suggested_targets(channel, names, today, by_customer, so)
 	total_days = (months - 1) * 30 + get_last_day(today).day
 	elapsed_days = (months - 1) * 30 + today.day
 	expected_pace = (elapsed_days / total_days * 100) if total_days else 0
@@ -759,7 +678,7 @@ def _targets(channel, months, so) -> dict:
 		rows.append({"customer": c["name"], "customer_name": c["customer_name"],
 			"territory": _resolve_province(c.get("territory"), c["customer_name"]),
 			"monthly_target": monthly_t, "target": target, "revenue": rev,
-			"suggested": round(sug_map.get(c["name"], 0.0) / 3 * 1.1, -3),
+			"suggested": suggested[c["name"]],
 			"attainment_pct": (rev / target * 100) if target else None,
 			**({"ly": None if ly_map is None else ly_map.get(c["name"], 0.0)} if so else {})})
 	rows.sort(key=lambda x: (x["attainment_pct"] is None, x["attainment_pct"] or 0))
@@ -768,6 +687,24 @@ def _targets(channel, months, so) -> dict:
 		"totals": {"target": t_target, "revenue": t_rev,
 			"attainment_pct": (t_rev / t_target * 100) if t_target else None,
 			**({"ly": None if ly_map is None else sum(r["ly"] for r in rows)} if so else {})}, **extra}
+
+
+def _suggested_targets(channel, names, today, by_customer, so) -> dict:
+	"""{khách: mục tiêu gợi ý một tháng, tròn nghìn} — xem targets(). Không lấy tháng đang chạy: chia đều cho 3 thì đầu tháng gợi ý thấp
+	hẳn. by_customer(từ, đến) = {khách: thực bán trên hoá đơn}."""
+	start, end = getdate(get_first_day(add_months(today, -3))), getdate(add_days(get_first_day(today), -1))
+	sold, spans = by_customer(start, end), so.spans() if so else {}
+	if so:
+		if so.window(start, end)["gap"]:
+			return dict.fromkeys(names)
+		sold = plus_old(sold, so.roster_rows(channel, names, start, end))
+	bought, out = order_stats(names, today), {}
+	for c in names:
+		when = bought.get(c, {})
+		first = lifetime(spans.get(c), when.get("first"), when.get("last"))[0]
+		months = min(3, (end.year - first.year) * 12 + end.month - first.month + 1) if first else 0
+		out[c] = max(0.0, round(sold.get(c, 0.0) / months * 1.1, -3)) if months > 0 else None
+	return out
 
 
 @frappe.whitelist()
@@ -917,6 +854,9 @@ def action_center(channel: str, hist=None) -> dict:
 	"""1 dòng/khách: health score + giá trị rủi ro + hành động gợi ý. Sort theo rủi ro. Khách đã ngừng (closed) chỉ có mặt khi còn nợ
 	quá hạn, để thu nợ: segment, avg_cycle None.
 
+	risk_value = nợ quá hạn + losing; losing = doanh số bình quân một tháng (_metrics.monthly_average) của khách Suy giảm / Ngủ đông / Mất:
+	khách nghỉ càng lâu số 90 ngày càng về 0, lấy số đó thì khách mất hẳn lại xếp cuối. Không đủ số để tính bình quân thì losing = 0.
+
 	hist=1: phân khúc tính cả lần mua ở hệ thống cũ (khách quen không phải "Mới"). Khách chỉ mua ở hệ thống cũ mà không nợ quá hạn
 	thì không vào danh sách này — đã nghỉ từ trước khi dùng ERPNext, xem ở bảng khách của Tổng quan kênh; history {cutover, label,
 	stopped: số khách như vậy đang ở phân khúc Ngủ đông / Mất}."""
@@ -938,7 +878,7 @@ def _action_center(channel, so) -> dict:
 		"Customer", filters={"name": ["in", list(names)]}, fields=["name", "customer_name", "territory"])}
 	spans = so.spans() if so else {}
 	bought = order_stats(names, today)
-	rev90 = rev_90(names, today, so)
+	rev90, monthly_avg = rev_90(names, today, so), monthly_average(names, today, so)
 
 	rows, stopped = [], 0
 	for c in names:
@@ -972,7 +912,7 @@ def _action_center(channel, so) -> dict:
 			health -= 10
 		health = max(0, min(100, health))
 
-		losing = (r90 / 3.0) if seg in ("Suy giảm", "Ngủ đông", "Mất") else 0.0
+		losing = max(0.0, monthly_avg[c] or 0.0) if seg in ("Suy giảm", "Ngủ đông", "Mất") else 0.0
 		risk_value = od + losing
 
 		if owes(od):
@@ -995,7 +935,7 @@ def _action_center(channel, so) -> dict:
 			"territory": _resolve_province(info.get("territory"), info.get("customer_name")),
 			"segment": seg, "closed": c in closed, "health": health, "debt": d, "overdue": od, "over90": o90,
 			"days_since": days_since, "avg_cycle": round(avg_cycle, 1) if avg_cycle else None,
-			"risk_value": risk_value, "action": action,
+			"risk_value": risk_value, "losing": losing, "action": action,
 		})
 
 	rows.sort(key=lambda x: (-x["risk_value"], x["customer"]))
@@ -1005,30 +945,27 @@ def _action_center(channel, so) -> dict:
 # ─── SKU chậm / chiều sâu danh mục ───────────────────────────────────────────
 @frappe.whitelist()
 def slow_skus(channel: str, days: int = 60) -> list[dict]:
-	"""SKU từng bán (12 tháng) trong kênh nhưng KHÔNG phát sinh đơn trong `days` ngày."""
+	"""SKU từng bán (12 tháng) trong kênh nhưng KHÔNG bán lần nào trong `days` ngày qua. qty = số thùng 12 tháng, None = không bán theo
+	thùng."""
 	_guard()
 	_check_channel(channel)
-	days = max(7, min(int(days or 60), 365))
+	days = max(7, min(cint(days) or 60, 365))
 	today = getdate()
 	names = _names_of(channel)
 	if not names:
 		return []
-	recent = {r[0] for r in frappe.db.sql(
-		"SELECT DISTINCT sii.item_code FROM `tabSales Invoice Item` sii "
-		"JOIN `tabSales Invoice` si ON sii.parent=si.name "
-		"WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date >= %s AND sii.uom IN %s",
-		(names, add_days(today, -days), tuple(BOX_UOMS)))}
 	rows = frappe.db.sql(
-		"""SELECT sii.item_code, i.item_name, MAX(si.posting_date) AS last_sold, COALESCE(SUM(sii.qty),0) AS qty
+		"""SELECT sii.item_code, i.item_name, MAX(IF(IFNULL(si.is_return,0)=0, si.posting_date, NULL)) AS last_sold,
+		          SUM(IF(sii.uom IN %s, sii.qty, NULL)) AS qty
 		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
 		   JOIN `tabItem` i ON sii.item_code=i.item_code
-		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date >= %s AND sii.uom IN %s
-		   GROUP BY sii.item_code, i.item_name ORDER BY last_sold ASC, sii.item_code""",
-		(names, add_days(today, -365), tuple(BOX_UOMS)), as_dict=True)
+		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s AND IFNULL(si.is_opening,'No')!='Yes'
+		   GROUP BY sii.item_code, i.item_name HAVING last_sold < %s ORDER BY last_sold ASC, sii.item_code""",
+		(BOX_UOMS, names, add_days(today, -365), today, add_days(today, -days)), as_dict=True)
 	return [
 		{"item_code": r["item_code"], "item_name": r["item_name"], "last_sold": str(r["last_sold"]),
-		 "qty": flt(r["qty"]), "days_since": date_diff(today, r["last_sold"])}
-		for r in rows if r["item_code"] not in recent
+		 "qty": None if r["qty"] is None else flt(r["qty"]), "days_since": date_diff(today, r["last_sold"])}
+		for r in rows
 	]
 
 
@@ -1037,8 +974,8 @@ def catalog_depth(channel: str, months: int = 3, thin: int = 5) -> dict:
 	"""Số SKU phân biệt mỗi khách mua (chiều sâu danh mục) — cờ 'mỏng danh mục'."""
 	_guard()
 	_check_channel(channel)
-	months = max(1, min(int(months or 3), 36))
-	thin = max(1, int(thin or 5))
+	months = max(1, min(cint(months) or 3, 36))
+	thin = max(1, cint(thin) or 5)
 	today = getdate()
 	start = get_first_day(add_months(today, -(months - 1)))
 	customers = _channel_customers(channel)
@@ -1049,8 +986,8 @@ def catalog_depth(channel: str, months: int = 3, thin: int = 5) -> dict:
 		"""SELECT si.customer AS k, COUNT(DISTINCT sii.item_code) AS v
 		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
 		   WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date BETWEEN %s AND %s
-		     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s GROUP BY si.customer""",
-		(names, start, today, tuple(BOX_UOMS)), as_dict=True)}
+		     AND IFNULL(si.is_opening,'No')!='Yes' AND IFNULL(si.is_return,0)=0 GROUP BY si.customer""",
+		(names, start, today), as_dict=True)}
 	rev_map = _sum_by_customer(
 		"""SELECT customer AS k, COALESCE(SUM(net_total),0) AS v FROM `tabSales Invoice`
 		   WHERE docstatus=1 AND customer IN %s AND posting_date BETWEEN %s AND %s
@@ -1096,7 +1033,6 @@ def customer_detail(channel: str, customer: str, months: int = 12, hist=None) ->
 
 def _customer_detail(channel, customer, months, so) -> dict:
 	settings = get_settings()
-	rank_a, rank_b = _rank_thresholds()
 	if not customer or not frappe.db.exists("Customer", customer):
 		frappe.throw(_("Khách không tồn tại"))
 	groups = set(groups_of(channel))
@@ -1108,7 +1044,7 @@ def _customer_detail(channel, customer, months, so) -> dict:
 	if _has_target_field():
 		monthly_target = flt(frappe.db.get_value("Customer", customer, "custom_monthly_target"))
 
-	months = max(1, min(int(months or 12), 36))
+	months = max(1, min(cint(months) or 12, 36))
 	today = getdate()
 	start = get_first_day(add_months(today, -(months - 1)))
 	end = today
@@ -1134,34 +1070,22 @@ def _customer_detail(channel, customer, months, so) -> dict:
 
 	# ── Kinh doanh ──────────────────────────────────────────────────────
 	revenue = inv_revenue = rev_between(start, end)
-	rev_12 = rev_between(get_first_day(add_months(today, -11)), today)
-	avg_monthly = rev_12 / 12.0
+	avg_monthly = monthly_average([customer], today, so)[customer]
 	if so:
 		revenue = merged(start, end)
 		growth_block = _growth_block(so, merged, start, today, months, revenue)
-		avg_monthly = so.monthly_average(rev_between, today, customers=[customer])
 	else:
 		prev_rev = rev_between(prev_start, prev_end)
 		ly_rev = rev_between(ly_start, ly_end)
 		growth_block = {"prev_revenue": prev_rev, "growth_pct": ((revenue - prev_rev) / prev_rev * 100) if prev_rev else None,
 			"ly_revenue": ly_rev, "yoy_pct": ((revenue - ly_rev) / ly_rev * 100) if ly_rev else None}
-	rank = None if avg_monthly is None else _rank_of(avg_monthly, rank_a, rank_b)
 
 	inv = frappe.db.sql(
 		"SELECT COUNT(*) AS n FROM `tabSales Invoice` WHERE docstatus=1 AND customer=%s "
-		"AND posting_date BETWEEN %s AND %s AND IFNULL(is_opening,'No')!='Yes'",
+		"AND posting_date BETWEEN %s AND %s AND IFNULL(is_opening,'No')!='Yes' AND IFNULL(is_return,0)=0",
 		(customer, start, end), as_dict=True)[0]
 	orders = int(inv["n"] or 0)
 	aov = (inv_revenue / orders) if orders else 0.0
-	qg = frappe.db.sql(
-		"SELECT COALESCE(SUM(sii.qty),0) AS qty, COUNT(DISTINCT sii.item_code) AS skus, "
-		"COUNT(DISTINCT i.item_group) AS grps "
-		"FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name "
-		"JOIN `tabItem` i ON sii.item_code=i.item_code "
-		"WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date BETWEEN %s AND %s "
-		"AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s",
-		(customer, start, end, tuple(BOX_UOMS)), as_dict=True)[0]
-	qty = flt(qg["qty"]); skus = int(qg["skus"] or 0); groups_bought_n = int(qg["grps"] or 0)
 
 	# ── Vòng đời / nhịp đặt (all-time) ──────────────────────────────────
 	when = order_stats([customer], today).get(customer, {})
@@ -1175,14 +1099,14 @@ def _customer_detail(channel, customer, months, so) -> dict:
 	trend_start = get_first_day(add_months(today, -11))
 	rev_by_m = {r["m"]: flt(r["v"]) for r in frappe.db.sql(
 		"SELECT DATE_FORMAT(posting_date,'%%Y-%%m') AS m, COALESCE(SUM(net_total),0) AS v "
-		"FROM `tabSales Invoice` WHERE docstatus=1 AND customer=%s AND posting_date>=%s "
-		"AND IFNULL(is_opening,'No')!='Yes' GROUP BY m", (customer, trend_start), as_dict=True)}
+		"FROM `tabSales Invoice` WHERE docstatus=1 AND customer=%s AND posting_date BETWEEN %s AND %s "
+		"AND IFNULL(is_opening,'No')!='Yes' GROUP BY m", (customer, trend_start, today), as_dict=True)}
 	qty_by_m = {r["m"]: flt(r["v"]) for r in frappe.db.sql(
 		"SELECT DATE_FORMAT(si.posting_date,'%%Y-%%m') AS m, COALESCE(SUM(sii.qty),0) AS v "
 		"FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name "
-		"WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date>=%s "
+		"WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date BETWEEN %s AND %s "
 		"AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s GROUP BY m",
-		(customer, trend_start, tuple(BOX_UOMS)), as_dict=True)}
+		(customer, trend_start, today, BOX_UOMS), as_dict=True)}
 	ly_by_m = {r["m"]: flt(r["v"]) for r in frappe.db.sql(
 		"SELECT DATE_FORMAT(posting_date,'%%Y-%%m') AS m, COALESCE(SUM(net_total),0) AS v "
 		"FROM `tabSales Invoice` WHERE docstatus=1 AND customer=%s AND posting_date>=%s AND posting_date<%s "
@@ -1224,81 +1148,46 @@ def _customer_detail(channel, customer, months, so) -> dict:
 	pace = (elapsed_days / total_days * 100) if total_days else 0
 
 	# ── Sản phẩm (không margin) ─────────────────────────────────────────
-	cur_sku = frappe.db.sql(
-		"SELECT sii.item_code, i.item_name, i.item_group, COALESCE(SUM(sii.net_amount),0) AS rev, "
-		"COALESCE(SUM(sii.qty),0) AS qty "
-		"FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name "
-		"JOIN `tabItem` i ON sii.item_code=i.item_code "
-		"WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date BETWEEN %s AND %s "
-		"AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s "
-		"GROUP BY sii.item_code, i.item_name, i.item_group ORDER BY rev DESC, sii.item_code",
-		(customer, start, end, tuple(BOX_UOMS)), as_dict=True)
-	prev_sku = {r["item_code"]: flt(r["rev"]) for r in frappe.db.sql(
-		"SELECT sii.item_code, COALESCE(SUM(sii.net_amount),0) AS rev "
-		"FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name "
-		"WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date BETWEEN %s AND %s "
-		"AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s GROUP BY sii.item_code",
-		(customer, prev_start, prev_end, tuple(BOX_UOMS)), as_dict=True)}
-	total_rev_sku = sum(flt(r["rev"]) for r in cur_sku) or 0.0
+	items = _sold("item", [customer], start, end)
+	prev_sku = {r["item_code"]: r["revenue"] for r in _sold("item", [customer], prev_start, prev_end)}
+	total_rev_sku = sum(r["revenue"] for r in items)
 	products_rows = []
-	for r in cur_sku:
-		rev = flt(r["rev"]); p = prev_sku.get(r["item_code"], 0.0)
-		products_rows.append({
-			"item_code": r["item_code"], "item_name": r["item_name"], "item_group": r["item_group"],
-			"revenue": rev, "qty": flt(r["qty"]),
-			"pct_of_total": (rev / total_rev_sku * 100) if total_rev_sku else 0,
+	for r in items:
+		rev = r["revenue"]; p = prev_sku.get(r["item_code"], 0.0)
+		products_rows.append({**r, "pct_of_total": (rev / total_rev_sku * 100) if total_rev_sku else 0,
 			"prev_revenue": p, "delta": rev - p,
-			"growth_pct": ((rev - p) / p * 100) if p else None})
-	bought_skus = {r["item_code"] for r in cur_sku}
+			"growth_pct": ((rev - p) / p * 100) if p > 0 else None})
+	bought_skus = {r["item_code"] for r in items if r["buyers"]}
 	pair, with_old = None, bool(so) and (partial or so.touches(prev_start, prev_end))
 	if with_old:
 		pair = so.pair(start, end, prev_start, prev_end)
-		products_rows = [r for r in _merge_items(products_rows, pair, lambda a, b: _item_money([customer], a or start, b or end),
-			lambda a, b: old_rows(a or start, b or end, by="item")) if r["revenue"] or r["qty"]]
+		products_rows = [r for r in _merge_items(products_rows, [customer], start, end, pair, lambda a, b: old_rows(a, b, by="item"))
+			if r["revenue"] or r["qty"]]
 		total_rev_sku = sum(r["revenue"] for r in products_rows)
 		for r in products_rows:
 			r["delta"] = r["compare"][0] - r["compare"][1] if pair else None
 			r["pct_of_total"] = (r["revenue"] / total_rev_sku * 100) if total_rev_sku else 0
-		bought_skus |= {r["item_code"] for r in products_rows}
-		skus = len(products_rows)
+		bought_skus |= {k for k, v in old_rows(start, end, by="item").items() if v["gross"] > 0}
 
 	# ── Nhóm hàng ───────────────────────────────────────────────────────
-	cur_grp = frappe.db.sql(
-		"SELECT i.item_group, COALESCE(SUM(sii.net_amount),0) AS rev, COALESCE(SUM(sii.qty),0) AS qty "
-		"FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name "
-		"JOIN `tabItem` i ON sii.item_code=i.item_code "
-		"WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date BETWEEN %s AND %s "
-		"AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s "
-		"GROUP BY i.item_group ORDER BY rev DESC, i.item_group", (customer, start, end, tuple(BOX_UOMS)), as_dict=True)
-	bought_groups = {r["item_group"] for r in cur_grp}
-	total_grp_rev = sum(flt(r["rev"]) for r in cur_grp) or 0.0
-	by_group = [{"item_group": r["item_group"], "revenue": flt(r["rev"]), "qty": flt(r["qty"]),
-		"pct": (flt(r["rev"]) / total_grp_rev * 100) if total_grp_rev else 0} for r in cur_grp]
-	if with_old:
-		by_group = _groups_merged([customer], start, end, old_rows(start, end, by="group"))
-		total_grp_rev = sum(r["revenue"] for r in by_group)
-		by_group = [{**r, "pct": (r["revenue"] / total_grp_rev * 100) if total_grp_rev else 0} for r in by_group]
-		bought_groups |= {r["item_group"] for r in by_group if r["revenue"] > 0}
+	by_group = _sold("group", [customer], start, end)
+	bought_groups = {g["item_group"] for g in by_group if g["buyers"]}
+	if partial:
+		sold = old_rows(start, end, by="group")
+		by_group = _groups_merged(by_group, sold)
+		bought_groups |= {k for k, v in sold.items() if v["gross"] > 0}
+	total_grp_rev = sum(g["revenue"] for g in by_group)
+	by_group = [{**g, "pct": (g["revenue"] / total_grp_rev * 100) if total_grp_rev else 0} for g in by_group]
 	names = _names_of(channel) or (customer,)   # kênh chỉ còn khách đã ngừng
-	chan_groups = [r[0] for r in frappe.db.sql(
-		"SELECT i.item_group FROM `tabSales Invoice Item` sii "
-		"JOIN `tabSales Invoice` si ON sii.parent=si.name JOIN `tabItem` i ON sii.item_code=i.item_code "
-		"WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date>=%s "
-		"AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s "
-		"GROUP BY i.item_group ORDER BY COALESCE(SUM(sii.net_amount),0) DESC, i.item_group",
-		(names, add_days(today, -365), tuple(BOX_UOMS)))]
-	chan_old = bool(so) and so.touches(add_days(today, -365), today)
-	if chan_old:
+	year_ago = add_days(today, -365)
+	on_sale = _sold("group", names, year_ago, today)
+	chan_groups = [g["item_group"] for g in on_sale if g["buyers"]]
+	if so and so.touches(year_ago, today):
 		# Các nhóm kênh đang bán cũng tính cả hệ thống cũ, trừ nhóm cũ không còn mã hàng nào trên ERPNext.
-		sold = so.roster_rows(channel, names, add_days(today, -365), today, by="group")
+		sold = so.roster_rows(channel, names, year_ago, today, by="group")
 		gone = {g for g, v in sold.items() if not v["linked"]} - set(chan_groups)
-		chan_groups = [r["item_group"] for r in _groups_merged(names, add_days(today, -365), today, sold)
-			if r["revenue"] > 0 and r["item_group"] not in gone]
-		if not with_old:   # cùng cách đếm với chan_groups: mọi đơn vị tính
-			bought_groups |= {r["item_group"] for r in _groups_merged([customer], start, end, {}) if r["revenue"] > 0}
-	if with_old or chan_old:
-		bought_groups &= set(chan_groups)   # nhóm kênh không còn bán: không tính vào độ phủ
-		groups_bought_n = len(bought_groups)
+		chan_groups = [r["item_group"] for r in _groups_merged(on_sale, sold) if r["revenue"] > 0 and r["item_group"] not in gone]
+	bought_groups &= set(chan_groups)   # nhóm kênh không còn bán: không tính vào độ phủ
 	total_groups = len(chan_groups)
 	coverage_pct = (len(bought_groups) / total_groups * 100) if total_groups else 0
 	not_bought = [g for g in chan_groups if g not in bought_groups]
@@ -1306,18 +1195,8 @@ def _customer_detail(channel, customer, months, so) -> dict:
 	# ── SKU chưa nhập: mã kênh đang bán mà khách này CHƯA nhập (cơ hội) ──
 	total_kh = len(names)
 	products_not_bought = [
-		{"item_code": r["item_code"], "item_name": r["item_name"], "channel_revenue": flt(r["rev"]),
-		 "buyers": int(r["buyers"]), "total_npp": total_kh}
-		for r in frappe.db.sql(
-			"SELECT sii.item_code, i.item_name, COALESCE(SUM(sii.net_amount),0) AS rev, "
-			"COUNT(DISTINCT si.customer) AS buyers "
-			"FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name "
-			"JOIN `tabItem` i ON sii.item_code=i.item_code "
-			"WHERE si.docstatus=1 AND si.customer IN %s AND si.posting_date>=%s "
-			"AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s "
-			"GROUP BY sii.item_code, i.item_name ORDER BY rev DESC, sii.item_code",
-			(names, add_days(today, -365), tuple(BOX_UOMS)), as_dict=True)
-		if r["item_code"] not in bought_skus][:25]
+		{"item_code": r["item_code"], "item_name": r["item_name"], "channel_revenue": r["revenue"], "buyers": r["buyers"], "total_npp": total_kh}
+		for r in _sold("item", names, year_ago, today) if r["buyers"] and r["item_code"] not in bought_skus][:25]
 
 	# ── Lịch thanh toán + các khoản đã thu ──────────────────────────────
 	open_invoices = [
@@ -1333,7 +1212,7 @@ def _customer_detail(channel, customer, months, so) -> dict:
 			for r in frappe.get_all(
 				"Payment Entry",
 				filters={"party_type": "Customer", "party": customer, "docstatus": 1, "payment_type": "Receive"},
-				fields=["name", "posting_date", "paid_amount"], order_by="posting_date desc", limit=15)]
+				fields=["name", "posting_date", "paid_amount"], order_by="posting_date desc, name desc", limit=15)]
 	except Exception:
 		payments = []
 
@@ -1382,7 +1261,7 @@ def _customer_detail(channel, customer, months, so) -> dict:
 			"customer": customer, "customer_name": cinfo.get("customer_name") or customer,
 			"territory": _resolve_province(cinfo.get("territory"), cinfo.get("customer_name")),
 			"since": str(getdate(cinfo.get("creation"))) if cinfo.get("creation") else None,
-			"segment": seg, "rank": rank, "avg_monthly": avg_monthly,
+			"segment": seg, "rank": rank_of(avg_monthly), "avg_monthly": avg_monthly,
 			"first_order": str(first) if first else None, "last_order": str(last) if last else None,
 			"days_since": days_since, "orders_all": when.get("orders", 0), "closed": bool(cinfo.get("disabled")),
 			"avg_cycle": round(avg_cycle, 1) if avg_cycle else None,
@@ -1391,7 +1270,8 @@ def _customer_detail(channel, customer, months, so) -> dict:
 		},
 		"sales": {
 			"revenue": revenue, **growth_block,
-			"qty": qty, "orders": orders, "aov": aov, "skus": skus, "groups_bought": groups_bought_n,
+			"qty": sum(r["qty"] or 0.0 for r in items), "orders": orders, "aov": aov, "skus": len(bought_skus),
+			"groups_bought": len(bought_groups),
 			"monthly": monthly,
 		},
 		"finance": {
@@ -1453,7 +1333,7 @@ def _sales_matrix(channel, fiscal_year, so) -> dict:
 			"months": [], "rows": [], "totals": {}, **extra}
 	names = tuple(c["name"] for c in customers)
 
-	end = min(fy_end, get_last_day(today))  # tới hết tháng hiện tại
+	end = min(fy_end, today)
 	months = []
 	d = get_first_day(fy_start)
 	while getdate(d) <= end:
@@ -1554,7 +1434,7 @@ def mt_chain_outlets(customer: str, months: int = 12) -> dict:
 	_guard()
 	settings = get_settings()
 	chain_name = _mt_chain_guard(customer)
-	months = max(1, min(int(months or 12), 36))
+	months = max(1, min(cint(months) or 12, 36))
 	today = getdate()
 	start = get_first_day(add_months(today, -(months - 1)))
 	prev_start = add_months(start, -months)
@@ -1565,7 +1445,7 @@ def mt_chain_outlets(customer: str, months: int = 12) -> dict:
 	# Kỳ hiện tại — invoice level per outlet ('' = thiếu địa chỉ).
 	cur = frappe.db.sql(
 		"""SELECT IFNULL(si.shipping_address_name,'') AS outlet,
-		          COALESCE(SUM(si.net_total),0) AS revenue, COUNT(*) AS orders,
+		          COALESCE(SUM(si.net_total),0) AS revenue, SUM(IFNULL(si.is_return,0)=0) AS orders,
 		          MAX(IF(IFNULL(si.is_return,0)=0, si.posting_date, NULL)) AS last_inv,
 		          MIN(IF(IFNULL(si.is_return,0)=0, si.posting_date, NULL)) AS first_inv,
 		          COUNT(DISTINCT IF(IFNULL(si.is_return,0)=0, si.posting_date, NULL)) AS times
@@ -1591,14 +1471,14 @@ def mt_chain_outlets(customer: str, months: int = 12) -> dict:
 		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
 		   WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date BETWEEN %s AND %s
 		     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s
-		   GROUP BY k""", (customer, start, today, tuple(BOX_UOMS)), as_dict=True)}
+		   GROUP BY k""", (customer, start, today, BOX_UOMS), as_dict=True)}
 
 	groups_map = {r["k"]: int(r["v"]) for r in frappe.db.sql(
 		"""SELECT IFNULL(si.shipping_address_name,'') AS k, COUNT(DISTINCT sii.item_group) AS v
 		   FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
 		   WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date BETWEEN %s AND %s
-		     AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s
-		   GROUP BY k""", (customer, start, today, tuple(BOX_UOMS)), as_dict=True)}
+		     AND IFNULL(si.is_opening,'No')!='Yes' AND IFNULL(si.is_return,0)=0
+		   GROUP BY k""", (customer, start, today), as_dict=True)}
 
 	# Ma trận tháng per outlet (trong cửa sổ kỳ).
 	monthly_by: dict = {}
@@ -1699,7 +1579,7 @@ def mt_outlet_detail(customer: str, outlet: str, months: int = 12) -> dict:
 	outlet = shipping_address_name; truyền NO_ADDR để soi bucket thiếu địa chỉ."""
 	_guard()
 	_mt_chain_guard(customer)
-	months = max(1, min(int(months or 12), 36))
+	months = max(1, min(cint(months) or 12, 36))
 	today = getdate()
 	start = get_first_day(add_months(today, -(months - 1)))
 
@@ -1714,34 +1594,24 @@ def mt_outlet_detail(customer: str, outlet: str, months: int = 12) -> dict:
 		title = _address_titles([outlet]).get(outlet) or outlet
 
 	# Cơ cấu nhóm hàng trong kỳ (không margin).
-	by_group = frappe.db.sql(
-		f"""SELECT i.item_group, COALESCE(SUM(sii.net_amount),0) AS revenue, COALESCE(SUM(sii.qty),0) AS qty
-		    FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
-		    JOIN `tabItem` i ON sii.item_code=i.item_code
-		    WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date BETWEEN %s AND %s
-		      AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s AND {addr_cond}
-		    GROUP BY i.item_group ORDER BY revenue DESC, i.item_group""",
-		(customer, start, today, tuple(BOX_UOMS)) + addr_params, as_dict=True)
-	total_grp = sum(flt(r["revenue"]) for r in by_group) or 0.0
-	by_group_out = [
-		{"item_group": r["item_group"], "revenue": flt(r["revenue"]), "qty": flt(r["qty"]),
-		 "pct": (flt(r["revenue"]) / total_grp * 100) if total_grp else 0}
-		for r in by_group]
+	by_group = _sold("group", [customer], start, today, f"AND {addr_cond}", addr_params)
+	total_grp = sum(g["revenue"] for g in by_group)
+	by_group = [{**g, "pct": (g["revenue"] / total_grp * 100) if total_grp else 0} for g in by_group]
 
 	# Xu hướng 12 tháng gần nhất (độc lập kỳ chọn) — doanh số + thùng.
 	trend_start = get_first_day(add_months(today, -11))
 	rev_m = {r["m"]: flt(r["v"]) for r in frappe.db.sql(
 		f"""SELECT DATE_FORMAT(si.posting_date,'%%Y-%%m') AS m, COALESCE(SUM(si.net_total),0) AS v
 		    FROM `tabSales Invoice` si
-		    WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date>=%s
+		    WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date BETWEEN %s AND %s
 		      AND IFNULL(si.is_opening,'No')!='Yes' AND {addr_cond} GROUP BY m""",
-		(customer, trend_start) + addr_params, as_dict=True)}
+		(customer, trend_start, today) + addr_params, as_dict=True)}
 	qty_m = {r["m"]: flt(r["v"]) for r in frappe.db.sql(
 		f"""SELECT DATE_FORMAT(si.posting_date,'%%Y-%%m') AS m, COALESCE(SUM(sii.qty),0) AS v
 		    FROM `tabSales Invoice Item` sii JOIN `tabSales Invoice` si ON sii.parent=si.name
-		    WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date>=%s
+		    WHERE si.docstatus=1 AND si.customer=%s AND si.posting_date BETWEEN %s AND %s
 		      AND IFNULL(si.is_opening,'No')!='Yes' AND sii.uom IN %s AND {addr_cond} GROUP BY m""",
-		(customer, trend_start, tuple(BOX_UOMS)) + addr_params, as_dict=True)}
+		(customer, trend_start, today, BOX_UOMS) + addr_params, as_dict=True)}
 	monthly = []
 	for i in range(12):
 		dm = getdate(add_months(trend_start, i))
@@ -1765,7 +1635,7 @@ def mt_outlet_detail(customer: str, outlet: str, months: int = 12) -> dict:
 		"outlet": outlet,
 		"title": title,
 		"months": months,
-		"by_group": by_group_out,
+		"by_group": by_group,
 		"monthly": monthly,
 		"invoices": invoices,
 	}
