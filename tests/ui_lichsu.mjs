@@ -520,6 +520,25 @@ them('Bàn phím', async (d, tag, errors) => {
     await phim('Escape');
     check(`${tag} Enter ở tên khách mở hộp, tiêu điểm vào nút Đóng; Esc đóng hộp, tiêu điểm về đúng tên đó`, trongHop[0].chu === 'Đóng hộp' && trongHop[1] === ten
         && (await dang()).chu === ten && !await page.$('#kd-modal-mount .kd-modal-content'), [trongHop, await dang()]);
+    // Kéo chuột bôi đen một con số để chép: thả chuột không mở hộp, nhưng bấm hay Enter ở tên khách của chính dòng đó thì vẫn mở
+    const hop = () => page.isVisible('#kd-modal-mount .kd-modal-content');
+    const [x1, x2, y] = await page.evaluate(() => { const r = document.createRange(), dong = document.querySelector('#kd-ls-table tbody tr');
+        dong.scrollIntoView({ block: 'center' });
+        r.selectNodeContents([...dong.cells].slice(1).find((c) => /\d/.test(c.textContent)));
+        const o = r.getBoundingClientRect();
+        return [o.left - 1, o.right + 1, o.top + o.height / 2]; });
+    await page.mouse.move(x1, y);
+    await page.mouse.down();
+    await page.mouse.move(x2, y, { steps: 5 });
+    await page.mouse.up();
+    const thay = [/\d/.test(await page.evaluate(() => getSelection().toString())), await hop()];
+    await page.click('#kd-ls-table .kd-ls-name');
+    thay.push(await hop());
+    await phim('Escape');
+    await phim('Enter');
+    thay.push(await hop());
+    await phim('Escape');
+    same(`${tag} bôi đen một số: thả chuột không mở hộp; bấm tên khách, Enter ở tên khách thì mở`, thay, [true, false, true, true]);
     return page;
 });
 

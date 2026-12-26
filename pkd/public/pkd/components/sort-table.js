@@ -118,7 +118,7 @@ function redraw(id) {
     again?.focus({ preventScroll: true });
 }
 
-/** Vừa kéo chuột bôi đen chữ trong dòng này (để chép một con số): không phải bấm vào dòng. */
+/** Vừa kéo chuột bôi đen chữ trong dòng này (để chép một con số): không phải bấm vào dòng. Bấm hay Enter ở nút trong dòng thì vẫn là mở. */
 function selecting(tr) {
     const s = window.getSelection();
     return !!s && !s.isCollapsed && tr.contains(s.anchorNode);
@@ -158,7 +158,7 @@ document.addEventListener('click', (e) => {
         return;
     }
     const tr = e.target.closest('[data-st-row]');
-    if (tr && !e.target.closest('a') && !selecting(tr)) {
+    if (tr && !e.target.closest('a') && (e.target.closest('button') || !selecting(tr))) {
         const st = REG.get(tr.dataset.stRow);
         if (st?.onRowClick) st.onRowClick(st.rows[Number(tr.dataset.i)], e);
     }
