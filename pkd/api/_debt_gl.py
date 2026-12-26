@@ -43,52 +43,57 @@ def group_balances(groups=None) -> dict:
 		{"groups": tuple(groups or ())})}
 
 
+def allocate(balance, invoices, today=None) -> list[dict]:
+	"""Số dư GL nằm ở những hoá đơn nào: phân bổ vào các HĐ MỚI NHẤT (đối trừ HĐ cũ trước). invoices: [{posting_date, due_date,
+	outstanding_amount, …}]. Trả các HĐ còn nợ, mới nhất trước, mỗi HĐ thêm owed: phần còn nợ; due: hạn trả, không ghi thì 30 ngày từ ngày
+	HĐ (assumed); days: số ngày quá hạn, ≤ 0 = còn trong hạn."""
+	today, remaining, out = today or getdate(), flt(balance), []
+	for inv in sorted(invoices, key=lambda x: getdate(x["posting_date"]), reverse=True):
+		if remaining < 0.5:   # hết, hoặc chỉ còn phần lẻ do trừ số thực
+			break
+		owed = min(flt(inv.get("outstanding_amount")), remaining)
+		if owed <= 0:
+			continue
+		remaining -= owed
+		due = getdate(inv["due_date"]) if inv.get("due_date") else getdate(add_days(getdate(inv["posting_date"]), 30))
+		out.append({**inv, "owed": owed, "due": due, "assumed": not inv.get("due_date"), "days": date_diff(today, due)})
+	return out
+
+
+def _bucket(days) -> str:
+	return "current" if days <= 0 else "d1_30" if days <= 30 else "d31_60" if days <= 60 else "d61_90" if days <= 90 else "over_90"
+
+
 def debt_breakdown(balance, invoices, today=None) -> dict:
-	"""Phân bổ số dư GL vào các HĐ MỚI NHẤT (đối trừ HĐ cũ trước), chia tuổi nợ
-	phần đã phân bổ. invoices: [{posting_date, due_date, outstanding_amount}].
+	"""Chia tuổi nợ phần số dư GL đã phân bổ vào hoá đơn (allocate).
 	Trả {overdue, in_term, oldest_days: quá hạn lâu nhất (0 = còn trong hạn), buckets{current,d1_30,d31_60,d61_90,over_90}}."""
-	today = today or getdate()
 	balance, oldest = flt(balance), 0
 	buckets = {"current": 0.0, "d1_30": 0.0, "d31_60": 0.0, "d61_90": 0.0, "over_90": 0.0}
-	if balance > 0:
-		remaining = balance
-		for inv in sorted(invoices, key=lambda x: getdate(x["posting_date"]), reverse=True):
-			if remaining < 0.5:   # hết, hoặc chỉ còn phần lẻ do trừ số thực
-				break
-			out = flt(inv.get("outstanding_amount"))
-			if out <= 0:
-				continue
-			alloc = out if out <= remaining else remaining
-			remaining -= alloc
-			due = getdate(inv["due_date"]) if inv.get("due_date") else add_days(getdate(inv["posting_date"]), 30)
-			age = date_diff(today, due)
-			if owes(alloc):
-				oldest = max(oldest, age)
-			if age <= 0:
-				buckets["current"] += alloc
-			elif age <= 30:
-				buckets["d1_30"] += alloc
-			elif age <= 60:
-				buckets["d31_60"] += alloc
-			elif age <= 90:
-				buckets["d61_90"] += alloc
-			else:
-				buckets["over_90"] += alloc
+	for inv in allocate(balance, invoices, today):
+		buckets[_bucket(inv["days"])] += inv["owed"]
+		if owes(inv["owed"]):
+			oldest = max(oldest, inv["days"])
 	in_term = buckets["current"]
 	overdue = balance - in_term
 	return {"overdue": overdue if overdue >= 0.5 else 0.0, "in_term": in_term, "oldest_days": oldest, "buckets": buckets}
+
+
+def open_invoices(customers) -> dict:
+	"""{khách: [hoá đơn mà trên chứng từ còn nợ, mới nhất trước]}. Khách trả rồi mà chưa gắn vào hoá đơn thì hoá đơn đó vẫn ở đây."""
+	out: dict = {}
+	for r in frappe.db.sql(
+		"SELECT customer, name, posting_date, due_date, grand_total, outstanding_amount FROM `tabSales Invoice` "
+		"WHERE docstatus=1 AND customer IN %s AND outstanding_amount>0 ORDER BY posting_date DESC, name DESC",
+		(tuple(customers),), as_dict=True):
+		out.setdefault(r["customer"], []).append(r)
+	return out
 
 
 def _debts(balances: dict, today=None) -> dict:
 	today = today or getdate()
 	if not balances:
 		return {}
-	inv_by: dict = {}
-	for r in frappe.db.sql(
-		"SELECT customer, posting_date, due_date, outstanding_amount FROM `tabSales Invoice` "
-		"WHERE docstatus=1 AND customer IN %s AND outstanding_amount>0 ORDER BY posting_date DESC, name DESC",
-		(tuple(balances),), as_dict=True):
-		inv_by.setdefault(r["customer"], []).append(r)
+	inv_by = open_invoices(balances)
 	out = {}
 	for c, b in balances.items():
 		invoices = inv_by.get(c, [])
@@ -110,6 +115,20 @@ def group_debt(groups=None, today=None) -> dict:
 	lượt: màn nào cần nợ của nhiều kênh thì gọi một lần rồi lọc theo "group"."""
 	found = group_balances(groups)
 	return {c: {**v, "group": found[c][1]} for c, v in _debts({c: b for c, (b, _) in found.items()}, today).items()}
+
+
+def credit_limits(customers) -> dict:
+	"""{khách: hạn mức tín dụng} của các khách có đặt hạn mức; đặt ở nhiều công ty thì cộng lại."""
+	out: dict = {}
+	for r in frappe.get_all("Customer Credit Limit", filters={"parenttype": "Customer", "parent": ["in", list(customers)]},
+			fields=["parent", "credit_limit"]):
+		out[r["parent"]] = out.get(r["parent"], 0.0) + flt(r["credit_limit"])
+	return {c: v for c, v in out.items() if v > 0}
+
+
+def oldest_days(v) -> int | None:
+	"""Quá hạn lâu nhất của một khách trong channel_debt(): 0 = còn trong hạn, None = nợ quá hạn không ứng với hoá đơn nào nên không biết."""
+	return v["oldest_days"] or (None if owes(v["overdue"]) else 0)
 
 
 def aging(debts) -> dict:

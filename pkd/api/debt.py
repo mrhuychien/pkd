@@ -11,7 +11,7 @@ from __future__ import annotations
 import frappe
 from frappe.utils import add_months, flt, getdate, nowdate
 
-from pkd.api._debt_gl import aging, group_debt, owes
+from pkd.api._debt_gl import aging, group_debt, oldest_days, owes
 from pkd.api._history import with_history
 from pkd.api._metrics import customer_names
 from pkd.api.utils import CHANNEL_KEYS, CHANNEL_KEYS_EXT, CHANNEL_LABELS, _guard, channel_map, groups_of
@@ -45,8 +45,7 @@ def dso(owed, today, so=None, channel=None, customer=None) -> float | None:
 
 
 def top_debtors(debts, limit=20) -> list[dict]:
-	"""Khách nợ nhiều nhất trong channel_debt(): [{customer, customer_name, outstanding, oldest_days, route}]. oldest_days: 0 = còn trong
-	hạn, None = nợ không ứng với hoá đơn nào nên không biết."""
+	"""Khách nợ nhiều nhất trong channel_debt(): [{customer, customer_name, outstanding, oldest_days (xem _debt_gl.oldest_days), route}]."""
 	rows = sorted(((k, v) for k, v in debts.items() if owes(v["balance"])), key=lambda x: (-x[1]["balance"], x[0]))[:limit]
 	names = customer_names([k for k, _ in rows])
 	return [
@@ -54,7 +53,7 @@ def top_debtors(debts, limit=20) -> list[dict]:
 			"customer": k,
 			"customer_name": names.get(k) or k,
 			"outstanding": v["balance"],
-			"oldest_days": v["oldest_days"] or (None if owes(v["overdue"]) else 0),
+			"oldest_days": oldest_days(v),
 			"route": f"/khach/{k}",
 		}
 		for k, v in rows

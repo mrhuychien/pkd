@@ -14,6 +14,7 @@ import * as api from '../lib/api.js';
 import { debounce, escapeHtml, formatCurrency, formatNumber } from '../lib/format.js';
 import { customerHref } from '../lib/links.js';
 import { calcGrowth, fmtDate, fmtMoney, fmtPct, growthClass, growthText } from '../lib/figures.js';
+import { norm } from '../lib/plain.js';
 import { banner } from '../components/banner.js';
 import { loadChartLib, chartRegistry, CH_COLORS } from '../components/chart.js';
 import { sortTable } from '../components/sort-table.js';
@@ -97,9 +98,6 @@ function tMonths(yms) {
     return runs.map((r) => (r.length > 2 ? `${tMonth(r[0])}–${tMonth(r[r.length - 1])}` : r.map(tMonth).join(', '))).join(', ');
 }
 const shortFy = (label) => String(label).replace(/^\d\d(\d\d–)/, '$1');   // "2025–26" → "25–26"; "2025" giữ nguyên
-// Tìm không dấu: "da nang" khớp "Đà Nẵng"; nhiều khoảng trắng coi như một.
-const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase()
-    .replace(/\s+/g, ' ').trim();
 
 function shiftYm(ym, n) {
     const i = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + n;

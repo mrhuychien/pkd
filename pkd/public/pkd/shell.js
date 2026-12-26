@@ -9,7 +9,7 @@ import * as store from './lib/store.js';
 
 // Dấu vết build — đổi mỗi lần sửa shell/routes. Gõ `PKD.build` trong Console
 // để biết trình duyệt đang chạy bản nào (chẩn đoán shell cũ/mới tức thì).
-const BUILD = 'path-r9';
+const BUILD = 'path-r10';
 
 // ─── 1. Sanity check ───────────────────────────────────────────────────
 if (!window.PKD_CONTEXT) {
@@ -52,6 +52,8 @@ const VIEW_MODULES = {
     '/chitieu'  : () => import(withV('./views/chitieu.js')),
     '/khampha'  : () => import(withV('./views/khampha.js')),
     '/khach'    : () => import(withV('./views/khach.js')),
+    '/congno'   : () => import(withV('./views/congno.js')),
+    '/congno/:id': () => import(withV('./views/congno-khach.js')),
     // Bộ "Quản lý kênh" (port từ app npp) — kênh chọn qua ?k=npp|mt|dulich
     '/ql-ov'    : () => import(withV('./views/ql-tongquan.js')),
     '/ql-sp'    : () => import(withV('./views/ql-sanpham.js')),
@@ -79,6 +81,7 @@ const TITLES = {
     '/chitieu'  : 'Chỉ tiêu',
     '/khampha'  : 'Khám phá',
     '/khach'    : 'Chi tiết khách',
+    '/congno'   : 'Công nợ',
     '/ql-ov'    : 'Quản lý kênh',
     '/ql-sp'    : 'QL · Sản phẩm',
     '/ql-khach' : 'QL · Chi tiết KH',
@@ -111,10 +114,10 @@ async function renderRoute(routeKey, ctx) {
     }
 }
 
-// ─── 5b. Desktop nav ngang (8 mục; CSS ẩn trên mobile) ─────────────────
+// ─── 5b. Desktop nav ngang (CSS ẩn trên mobile) ────────────────────────
 const DESK_NAV = [
     ['/', '🏠 Tổng quan'], ['/theongay', '📅 Theo ngày'], ['/lichsu', '🕰 Lịch sử bán hàng'],
-    ['/npp', '📦 NPP'], ['/mt', '🏬 MT'], ['/dulich', '🧳 Du lịch'],
+    ['/npp', '📦 NPP'], ['/mt', '🏬 MT'], ['/dulich', '🧳 Du lịch'], ['/congno', '💰 Công nợ'],
     ['/ql-ov', '🛠 Quản lý kênh'],
     ['/trungbay', '🎁 Trưng bày'], ['/tet', '🧧 Tết'], ['/chitieu', '🎯 Chỉ tiêu'], ['/khampha', '🔍 Khám phá'],
 ];
@@ -138,13 +141,15 @@ function highlightDesktopNav(path) {
 }
 
 // ─── 6. Routes ─────────────────────────────────────────────────────────
-const simple = ['/', '/theongay', '/lichsu', '/npp', '/mt', '/dulich', '/them', '/trungbay', '/tet', '/chitieu', '/khampha',
+const simple = ['/', '/theongay', '/lichsu', '/npp', '/mt', '/dulich', '/them', '/trungbay', '/tet', '/chitieu', '/khampha', '/congno',
                 '/ql-ov', '/ql-sp', '/ql-khach', '/ql-target', '/ql-alert', '/ql-debt', '/ql-ds', '/quan-tri', '/npp-tt'];
 simple.forEach((r) => {
     router.add(r, ({ query }) => { highlightActiveRoute(r); return renderRoute(r, { query }); });
 });
 // Drill-down khách (mở từ mọi bảng/queue).
 router.add('/khach/:id', ({ params, query }) => { highlightActiveRoute('/khach'); return renderRoute('/khach', { params, query }); });
+// Công nợ của một khách: vẫn trong mục Công nợ của menu.
+router.add('/congno/:id', ({ params, query }) => { highlightActiveRoute('/congno'); return renderRoute('/congno/:id', { params, query }); });
 
 // ─── 7. Header title + back button sync ────────────────────────────────
 router.setBeforeNavigate(({ path }) => {

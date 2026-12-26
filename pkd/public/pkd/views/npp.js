@@ -84,7 +84,8 @@ function renderBody(d) {
                     : `Chưa NPP nào mua trong ${days} ngày qua`}</div>${erpOnly('div', 'kd-kpi-sub')}</div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng nợ NPP</div>
                 <div class="kd-kpi-value ${some(owed) ? 'danger' : ''}">${formatVNDShort(owed)}</div>
-                <div class="kd-kpi-sub">DSO ${dsoText(debt.dso)}${some(debt.buckets?.advance) ? ` · đã trừ ${formatVNDShort(debt.buckets.advance)} khách trả trước` : ''}</div></div>
+                <div class="kd-kpi-sub">DSO ${dsoText(debt.dso)}${some(debt.buckets?.advance) ? ` · đã trừ ${formatVNDShort(debt.buckets.advance)} khách trả trước` : ''}</div>
+                <a class="kd-link kd-no-more" href="#/congno?kenh=npp">Xem từng khách</a></div>
         </div>
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold">Doanh số 12 tháng</h3>

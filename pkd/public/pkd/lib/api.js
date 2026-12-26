@@ -99,6 +99,12 @@ export const history = {
     matrix:   (dim, channel, refresh) => call('pkd.api.history.get_matrix', { dim, channel, refresh }),
 };
 
+// Công nợ của một khách và sổ chi tiết; danh sách mọi khách: cached.debtList. from, to: "YYYY-MM-DD", '' = không giới hạn
+export const debt = {
+    customer: (customer)           => call('pkd.api.congno.get_customer_debt', { customer }),
+    ledger:   (customer, from, to) => call('pkd.api.congno.get_ledger', { customer, from_date: from, to_date: to }),
+};
+
 // Chính sách thanh toán NPP — danh sách cảnh báo cho kế toán
 export const getNppPayment       = (nam, thang) => call('pkd.api.npp_payment.get_npp_payment', { nam, thang });
 
@@ -120,6 +126,7 @@ export const getCustomerDetail   = (customer)  => report('pkd.api.customer.get_c
 export const cached = {
     overview() { return store.ensure('overview', () => getOverview(), store.TTL.SHORT); },
     itemGroups() { return store.ensure('item_groups', () => getItemGroups(), store.TTL.LONG); },
+    debtList() { return store.ensure('debt_list', () => call('pkd.api.congno.get_debt_list'), store.TTL.SHORT); },
 };
 
 export { call };  // escape hatch

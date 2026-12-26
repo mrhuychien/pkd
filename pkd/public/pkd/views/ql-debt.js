@@ -46,7 +46,8 @@ function renderDebt(d) {
         <div class="kd-kpi-grid">
             <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng công nợ kênh</div>
                 <div class="kd-kpi-value">${formatVNDShort(t.debt || 0)}</div>
-                <div class="kd-kpi-sub">Theo sổ cái · kênh ${escapeHtml(CHANNEL_LABEL[_k])}</div></div>
+                <div class="kd-kpi-sub">Theo sổ cái · kênh ${escapeHtml(CHANNEL_LABEL[_k])}</div>
+                <a class="kd-link kd-no-more" href="#/congno?kenh=${_k}">Xem từng khách</a></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Nợ quá hạn</div>
                 <div class="kd-kpi-value ${some(t.overdue) ? 'danger' : ''}">${formatVNDShort(t.overdue || 0)}</div>
                 <div class="kd-kpi-sub">${t.npp_with_debt || 0} ${escapeHtml(noun)} có nợ quá hạn</div></div>

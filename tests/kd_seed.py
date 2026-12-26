@@ -241,12 +241,23 @@ def owe() -> None:
 
 
 def ledger() -> None:
-	"""Sổ cái khớp với hoá đơn: mỗi khách một bút toán = tổng "còn nợ" của các hoá đơn đã duyệt."""
+	"""Sổ cái khớp với hoá đơn: mỗi hoá đơn đã duyệt một dòng; phần đã thu của các hoá đơn trong tháng là một phiếu thu của khách, ghi ngày
+	hoá đơn cuối cùng của tháng đó. Số dư của khách = tổng "còn nợ" của các hoá đơn."""
 	frappe.db.sql("DELETE FROM `tabGL Entry` WHERE name LIKE 'GLE-%'")
-	for i, (name, owed) in enumerate(frappe.db.sql("SELECT customer, SUM(outstanding_amount) FROM `tabSales Invoice` "
-			"WHERE docstatus = 1 GROUP BY customer ORDER BY customer")):
-		insert("GL Entry", name=f"GLE-{i:04d}", posting_date="2026-05-31", account="131 - HGC", party_type="Customer", party=name, debit=owed,
-			credit=0, is_cancelled=0)
+	paid: dict = {}
+
+	def entry(who, day, time, kind, voucher, amount):
+		insert("GL Entry", name=f"GLE-{voucher}", posting_date=day, creation=f"{day} {time}", account="131 - HGC", party_type="Customer", party=who,
+			voucher_type=kind, voucher_no=voucher, debit=max(amount, 0), credit=max(-amount, 0), is_opening="No", is_cancelled=0)
+
+	for who, name, day, total, left in frappe.db.sql("SELECT customer, name, posting_date, grand_total, outstanding_amount FROM `tabSales Invoice` "
+			"WHERE docstatus = 1 ORDER BY customer, posting_date, name"):
+		entry(who, day, "09:00:00", "Sales Invoice", name, total)
+		month = paid.setdefault((who, str(day)[:7]), [day, 0])
+		month[:] = [day, month[1] + total - left]
+	for i, ((who, _month), (day, amount)) in enumerate(paid.items()):
+		if amount:
+			entry(who, day, "17:00:00", "Payment Entry", f"PE-{i:04d}", -amount)
 	frappe.db.commit()
 
 

@@ -4,6 +4,7 @@ import * as api from '../lib/api.js';
 import { daysText, monthText } from '../lib/days.js';
 import { percent } from '../lib/percent.js';
 import { agingNote, some, unmatchedNote } from '../components/aging.js';
+import { debtHref } from '../components/debt.js';
 import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
 import { loadChartLib, chartRegistry } from '../components/chart.js';
@@ -61,7 +62,8 @@ function renderBody(container, d) {
                 <div class="kd-kpi-sub">TB tháng ${h && p.avg_monthly == null ? '—' : formatVNDShort(p.avg_monthly || 0)} · ${formatNumber(p.orders || 0)} đơn${h ? ' trên ERPNext' : ''}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Công nợ</div>
                 <div class="kd-kpi-value ${some(debt.outstanding) ? 'danger' : ''}">${formatVNDShort(debt.outstanding || 0)}</div>
-                <div class="kd-kpi-sub">${some(-debt.outstanding) ? 'Khách đang trả trước' : `Quá 90 ngày: ${formatVNDShort(debt.buckets?.d90p || 0)}${some(debt.buckets?.unknown) ? ` · không rõ tuổi nợ: ${formatVNDShort(debt.buckets.unknown)}` : ''}`}</div></div>
+                <div class="kd-kpi-sub">${some(-debt.outstanding) ? 'Khách đang trả trước' : `Quá 90 ngày: ${formatVNDShort(debt.buckets?.d90p || 0)}${some(debt.buckets?.unknown) ? ` · không rõ tuổi nợ: ${formatVNDShort(debt.buckets.unknown)}` : ''}`}</div>
+                <a class="kd-link kd-no-more" href="${debtHref(p.name)}">Chi tiết công nợ</a></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Nhịp tái đặt</div>
                 <div class="kd-kpi-value">${cyc.avg_days != null ? daysText(cyc.avg_days) : '—'}</div>
                 <div class="kd-kpi-sub">${!cyc.last_order && h?.last ? `Mua gần nhất ${escapeHtml(h.last)}, ở hệ thống cũ`

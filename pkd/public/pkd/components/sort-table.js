@@ -15,8 +15,10 @@ let seq = 0;
  * @param {number}   [opts.pageSize=10]
  * @param {string}   [opts.sortKey]   sắp xếp ban đầu
  * @param {'asc'|'desc'} [opts.sortDir='desc']
+ * @param {number}   [opts.page=0]    trang mở đầu; bảng nay ngắn hơn thì là trang cuối
+ * @param {function} [opts.onChange]  ({page, sortKey, sortDir}) => void, sau mỗi lần người xem sắp xếp hay sang trang
  * @param {object}   [opts.totalRow]  dòng tổng {key: HTML đã dựng sẵn} — tính trên MỌI dòng, đứng cuối mỗi trang
- * @param {function} [opts.onRowClick] (row) => void; dòng chỉ mang số thứ tự, không mang mã nào trong thuộc tính
+ * @param {function} [opts.onRowClick] (row, event) => void; dòng chỉ mang số thứ tự, không mang mã nào trong thuộc tính
  * @param {boolean}  [opts.scrollButtons=true]
  */
 export function sortTable(opts) {
@@ -25,11 +27,12 @@ export function sortTable(opts) {
     const id = 'st' + (++seq);
     if (REG.size > 100) REG.delete(oldestGone() ?? REG.keys().next().value);
     const st = {
-        columns: opts.columns, rows: rows.slice(), pageSize: opts.pageSize || 10, page: 0,
+        columns: opts.columns, base: rows.slice(), rows: rows.slice(), pageSize: opts.pageSize || 10, page: opts.page || 0,
         sortKey: opts.sortKey || null, sortDir: opts.sortDir || 'desc',
-        totalRow: opts.totalRow || null, onRowClick: opts.onRowClick || null,
+        totalRow: opts.totalRow || null, onRowClick: opts.onRowClick || null, onChange: opts.onChange || null,
         scrollButtons: opts.scrollButtons !== false,
     };
+    st.page = Math.min(st.page, Math.ceil(rows.length / st.pageSize) - 1);
     REG.set(id, st);
     applySort(st);
     return `<div class="kd-ls-table-wrap" data-st="${id}">${inner(id)}</div>`;
@@ -48,16 +51,19 @@ function sortVal(col, row) {
     return v === null || v === undefined ? -Infinity : v;
 }
 
+/** Luôn sắp từ thứ tự nhận vào: các dòng bằng nhau đứng như nhau dù trước đó đã sắp theo cột nào, nên dựng lại bảng thì vẫn y như cũ. */
 function applySort(st) {
     const col = st.sortKey && st.columns.find((c) => c.key === st.sortKey);
     if (!col) return;
     const dir = st.sortDir === 'asc' ? 1 : -1;
-    st.rows.sort((a, b) => {
+    st.rows = st.base.slice().sort((a, b) => {
         const x = sortVal(col, a), y = sortVal(col, b);
         if (typeof x === 'string' || typeof y === 'string') return String(x).localeCompare(String(y), 'vi') * dir;
         return (x - y) * dir;
     });
 }
+
+const changed = ({ onChange, page, sortKey, sortDir }) => onChange?.({ page, sortKey, sortDir });
 
 const left = (c) => (c.align === 'left' ? 'kd-ls-left' : '');
 
@@ -122,6 +128,7 @@ document.addEventListener('click', (e) => {
         st.page = 0;
         applySort(st);
         redraw(th.dataset.stSort);
+        changed(st);
         return;
     }
     const pg = e.target.closest('[data-st-page]');
@@ -131,6 +138,7 @@ document.addEventListener('click', (e) => {
         const pages = Math.max(1, Math.ceil(st.rows.length / st.pageSize));
         st.page = Math.min(Math.max(0, st.page + Number(pg.dataset.dir)), pages - 1);
         redraw(pg.dataset.stPage, false);
+        changed(st);
         return;
     }
     const sc = e.target.closest('[data-st-scroll]');
@@ -142,6 +150,6 @@ document.addEventListener('click', (e) => {
     const tr = e.target.closest('[data-st-row]');
     if (tr && !e.target.closest('a')) {
         const st = REG.get(tr.dataset.stRow);
-        if (st?.onRowClick) st.onRowClick(st.rows[Number(tr.dataset.i)]);
+        if (st?.onRowClick) st.onRowClick(st.rows[Number(tr.dataset.i)], e);
     }
 });

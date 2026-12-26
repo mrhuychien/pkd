@@ -6,6 +6,7 @@ import { turn } from '../lib/turn.js';
 import { percent } from '../lib/percent.js';
 import { agingNote, some, tint, unmatchedNote } from '../components/aging.js';
 import { banner } from '../components/banner.js';
+import { debtHref } from '../components/debt.js';
 import { showError } from '../components/error-state.js';
 import { paged } from '../components/data-table.js';
 import { qlNav, channelOf, CHANNEL_LABEL, CHANNEL_NOUN } from '../components/ql-nav.js';
@@ -316,7 +317,8 @@ function renderAll(d) {
         <h3 class="kd-font-bold kd-mt-3">Tài chính</h3>
         <div class="kd-kpi-grid">
             <div class="kd-kpi-card"><div class="kd-kpi-label">Tổng công nợ</div><div class="kd-kpi-value ${f.debt > 0 ? 'danger' : ''}">${formatVNDShort(f.debt || 0)}</div>
-                <div class="kd-kpi-sub">${some(-f.debt) ? 'Khách đang trả trước' : `DSO ${dsoText(f.dso)}`} · theo sổ cái</div></div>
+                <div class="kd-kpi-sub">${some(-f.debt) ? 'Khách đang trả trước' : `DSO ${dsoText(f.dso)}`} · theo sổ cái</div>
+                <a class="kd-link kd-no-more" href="${debtHref(p.customer)}">Chi tiết công nợ</a></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Nợ quá hạn</div><div class="kd-kpi-value ${f.overdue > 0 ? 'danger' : ''}">${formatVNDShort(f.overdue || 0)}</div>
                 <div class="kd-kpi-sub">>90 ngày: ${formatVNDShort((f.buckets || {}).over_90 || 0)}</div></div>
             <div class="kd-kpi-card"><div class="kd-kpi-label">Hạn mức tín dụng</div>

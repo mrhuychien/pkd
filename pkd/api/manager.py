@@ -36,7 +36,7 @@ from frappe.utils import (
 	getdate,
 )
 
-from pkd.api._debt_gl import aging, channel_debt, gl_balances, group_debt, owes
+from pkd.api._debt_gl import aging, channel_debt, credit_limits, gl_balances, group_debt, owes
 from pkd.api._history import (
 	came_back,
 	growth,
@@ -783,21 +783,11 @@ def receivables(channel: str) -> dict:
 		 "overdue": v, "closed": k in closed} for k, v in overdue_by.items()], key=lambda x: (-x["overdue"], x["customer"]))[:20]
 
 	credit = []
-	try:
-		lim: dict = {}
-		for r in frappe.get_all("Customer Credit Limit",
-				filters={"parenttype": "Customer", "parent": ["in", list(names)]},
-				fields=["parent", "credit_limit"]):
-			_acc(lim, r["parent"], flt(r["credit_limit"]))
-		for k, climit in lim.items():
-			if climit <= 0:
-				continue
-			out = max(0.0, cd.get(k, {}).get("balance", 0.0))
-			credit.append({"customer": k, "customer_name": (info.get(k) or {}).get("customer_name") or k,
-				"credit_limit": climit, "outstanding": out, "usage_pct": out / climit * 100, "closed": k in closed})
-		credit.sort(key=lambda x: (-x["usage_pct"], x["customer"]))
-	except Exception:
-		credit = []
+	for k, climit in credit_limits(names).items():
+		out = max(0.0, cd.get(k, {}).get("balance", 0.0))
+		credit.append({"customer": k, "customer_name": (info.get(k) or {}).get("customer_name") or k,
+			"credit_limit": climit, "outstanding": out, "usage_pct": out / climit * 100, "closed": k in closed})
+	credit.sort(key=lambda x: (-x["usage_pct"], x["customer"]))
 	return {"meta": _meta(channel), "buckets": buckets, "top": top, "credit": credit,
 		"totals": {"debt": all_["total"], "overdue": sum(v["overdue"] for v in cd.values()), "unknown": all_["unknown"], "advance": all_["advance"],
 			"current": buckets["current"], "npp_with_debt": len(overdue_by)}}
@@ -1142,14 +1132,7 @@ def _customer_detail(channel, customer, months, so) -> dict:
 		"SELECT name, posting_date, due_date, grand_total, outstanding_amount "
 		"FROM `tabSales Invoice` WHERE docstatus=1 AND customer=%s AND outstanding_amount>0 "
 		"ORDER BY COALESCE(due_date,posting_date) ASC", (customer,), as_dict=True)
-	credit_limit = 0.0
-	try:
-		for r in frappe.get_all("Customer Credit Limit",
-				filters={"parenttype": "Customer", "parent": customer},
-				fields=["credit_limit"]):
-			credit_limit += flt(r["credit_limit"])
-	except Exception:
-		credit_limit = 0.0
+	credit_limit = credit_limits([customer]).get(customer, 0.0)
 	credit_usage_pct = (debt / credit_limit * 100) if credit_limit else None
 
 	# ── Mục tiêu ────────────────────────────────────────────────────────

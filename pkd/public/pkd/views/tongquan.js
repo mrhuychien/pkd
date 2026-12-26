@@ -185,6 +185,7 @@ function renderKpis(ov) {
             <div class="kd-kpi-value ${some(over30) ? 'danger' : ''}">${formatVNDShort(over30)}</div>
             <div class="kd-kpi-sub">Tổng nợ ${formatVNDShort(ag.total || 0)} · DSO ${dsoText(ag.dso)}</div>${some(ag.unknown) ? `
             <div class="kd-kpi-sub">Chưa kể ${formatVNDShort(ag.unknown)} không rõ tuổi nợ</div>` : ''}
+            <a class="kd-link kd-no-more" href="#/congno">Xem từng khách</a>
         </div>
     `;
 }
