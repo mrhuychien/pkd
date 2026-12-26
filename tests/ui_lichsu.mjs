@@ -389,9 +389,9 @@ them('Menu', async (d, tag, errors) => {
     await page.evaluate(() => { window.__dau = 1; });
     await page.click('.kd-menu-item');
     await xong(page);
-    same(`${tag} bấm → mở màn ngay trong trang (không tải lại), tiêu đề đúng; thanh dưới vẫn sáu mục, "Thêm" sáng`,
+    same(`${tag} bấm → mở màn ngay trong trang (không tải lại), tiêu đề đúng; thanh dưới bảy mục, "Thêm" sáng`,
         [await page.evaluate(() => window.__dau), await hashOf(page), await txt(page, '#kd-header-title'), ...await muc(page, '.kd-nav-item')],
-        [1, '#/lichsu', 'Lịch sử bán hàng', 'Tổng quan', 'Theo ngày', 'NPP', 'MT', 'Du lịch', 'Thêm *']);
+        [1, '#/lichsu', 'Lịch sử bán hàng', 'Tổng quan', 'Theo ngày', 'NPP', 'MT', 'Du lịch', 'Công nợ', 'Thêm *']);
     same(`${tag} thanh trên: ngay sau Theo ngày, đang sáng`, (await muc(rong, '#kd-desktop-nav a')).slice(0, 4),
         ['🏠 Tổng quan', '📅 Theo ngày', '🕰 Lịch sử bán hàng *', '📦 NPP']);
     await cho(3300);   // kd.html so bản shell sau khi tải xong 3 giây
@@ -449,8 +449,10 @@ them('Bảng khách', async (d, tag, errors) => {
     await page.uncheck('#kd-ls-recent');
     const tat = await soBang(page, `${tag} tắt công tắc:`, o, mt, 'khach', { gan: false }), bat = choBang(o, mt, 'khach').list;
     await page.check('#kd-ls-recent');
-    // Không dấu ↔ có dấu; chữ hoa, d ↔ đ; mã khách; khách đã nghỉ (công tắc đang ẩn); khoá "ls:LSK-…" của khách cũ thì không tìm được
-    for (const [q, n] of [['sieu thi', 7], ['DAI LY', 1], ['kh-thu-0101', 1], [tat.list.find((r) => !bat.includes(r)).customer, 0], ['LSK', 0]]) {
+    // Không dấu ↔ có dấu, kể cả dấu gõ rời (Unicode tổ hợp); chữ hoa, d ↔ đ; thừa dấu cách, cả trong tên khách; mã khách; khách đã nghỉ
+    // (công tắc đang ẩn); khoá "ls:LSK-…" của khách cũ thì không tìm được
+    for (const [q, n] of [['sieu thi', 7], ['Siêu thị'.normalize('NFD'), 7], ['DAI LY', 1], [' showroom   thu 02 ', 3], ['kh-thu-0101', 1],
+        [tat.list.find((r) => !bat.includes(r)).customer, 0], ['LSK', 0]]) {
         await tim(page, q);
         check(`${tag} tìm "${q}" ra ${n} khách`, (await soBang(page, `${tag} tìm "${q}":`, o, mt, 'khach', { q })).list.length === n);
     }
@@ -465,6 +467,11 @@ them('Bảng khách', async (d, tag, errors) => {
         const g = (await docHet(page)).rows.map((r) => f(list[rows.findIndex((x) => x[0] === r[0])]));
         same(`${tag} bấm tiêu đề ${ten}`, g, list.map(f).sort((x, y) => chieu * (x - y)));
     }
+    // Hơn chục khách chưa mua gì năm 26–27 cùng là 0: phải đứng theo thứ tự máy chủ trả, không theo cột vừa sắp trước đó
+    for (const c of ['name', 'y2026']) await page.click(`#kd-ls-table th[data-key="${c}"]`);
+    const muon = mt.rows.filter((r) => bat.includes(r)).sort((x, y) => y.net[4] - x.net[4]);
+    same(`${tag} sắp theo tên rồi theo 26–27: khách bằng nhau đứng theo thứ tự máy chủ trả`, (await docHet(page)).rows.map((r) => r[0]),
+        muon.map((r) => rows[list.indexOf(r)][0]));
     return page;
 });
 

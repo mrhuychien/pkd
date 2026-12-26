@@ -32,8 +32,9 @@ function dung(khoa, dau, sau, chan) {
 }
 
 /** dau: màn mở sẵn; truoc: việc có phản hồi bị giữ; sau: lựa chọn sau cùng. loi: phản hồi muộn là lỗi máy chủ. file: giữ file này thay vì phản hồi;
- *  ham: chỉ giữ phản hồi của hàm này. muon: còn giữ thì màn chưa thể đúng, chỉ so sau khi thả. mo: màn mở thẳng để lấy màn đúng, nếu khác dau. */
-async function ca({ ten, dau = '#/them', truoc, sau, khoa = ten, loi = false, file = null, ham = null, muon = false, mo = dau, chan = null }) {
+ *  ham: chỉ giữ phản hồi của hàm này. muon: còn giữ thì màn chưa thể đúng, chỉ so sau khi thả. mo: màn mở thẳng để lấy màn đúng, nếu khác dau.
+ *  them: việc làm sau khi thả, màn đang xem phải còn bấm được như thường. */
+async function ca({ ten, dau = '#/them', truoc, sau, khoa = ten, loi = false, file = null, ham = null, muon = false, mo = dau, chan = null, them = null }) {
     const p = await w.mo(dau, { chan });
     let giu = true, tha, n = 0;
     const cua = new Promise((ok) => { tha = ok; });
@@ -52,15 +53,19 @@ async function ca({ ten, dau = '#/them', truoc, sau, khoa = ten, loi = false, fi
     for (let i = 0; i < 160 && !kip; i++) { kip = J(await man(p)) === J(can); if (!kip) await cho(50); }
     tha();
     await cho(60); await T.yen(p);
+    if (them) { await them(p); await cho(50); await T.yen(p); }
+    const dich = them ? await dung(`${khoa}, làm thêm`, mo, async (q) => { await sau(q); await cho(50); await T.yen(q); await them(q); }, chan) : can;
     const cuoi = await man(p), hong = p.loi.filter((x) => !(loi && x.startsWith('500')));
-    T.check(ten, n > 0 && kip && J(cuoi) === J(can) && !hong.length, J({ giu: n, kip, loi: hong.slice(0, 2),
-        lech: cuoi.chu !== can.chu ? [cuoi.chu.slice(0, 160), can.chu.slice(0, 160)] : J(cuoi.chon) !== J(can.chon) ? [cuoi.chon, can.chon] : J(cuoi.ve) !== J(can.ve) ? 'biểu đồ' : '' }));
+    T.check(ten, n > 0 && kip && J(cuoi) === J(dich) && !hong.length, J({ giu: n, kip, loi: hong.slice(0, 2),
+        lech: cuoi.chu !== dich.chu ? [cuoi.chu.slice(0, 160), dich.chu.slice(0, 160)] : J(cuoi.chon) !== J(dich.chon) ? [cuoi.chon, dich.chon]
+            : J(cuoi.ve) !== J(dich.ve) ? 'biểu đồ' : '' }));
     await p.context().close();
 }
 
 const ROI = ['/', '/theongay', '/lichsu', '/npp', '/mt', '/dulich', '/trungbay', '/tet', '/chitieu', '/khampha', '/npp-tt', `/khach/${E(A)}`,
+    '/congno', `/congno/${E(A)}`,
     '/ql-ov?k=npp', '/ql-sp?k=npp', `/ql-khach?k=npp&c=${E(A)}`, '/ql-target?k=npp', '/ql-alert?k=npp', '/ql-debt?k=npp', '/ql-ds?k=npp'];
-const QL = (r, k = 'npp') => `#/${r}?k=${k}`, KH = (c) => `${QL('ql-khach')}&c=${E(c)}`;
+const QL = (r, k = 'npp') => `#/${r}?k=${k}`, KH = (c) => `${QL('ql-khach')}&c=${E(c)}`, NO = (c) => `#/congno/${E(c)}`;
 const chuoi = (i) => (p) => p.evaluate((k) => document.querySelectorAll('.kd-mt-chain')[k].click(), i);
 const doiKy = (r, sel, a, b) => ({ ten: `${r}: chọn ${a} tháng rồi ${b} tháng`, dau: QL(r), truoc: chon(sel, a), sau: chon(sel, b) });
 /** Màn có ô chọn: [màn, ô chọn, giá trị chọn trước, giá trị chọn sau]. */
@@ -96,7 +101,26 @@ const CAC_CA = [
     ...O_CHON.map(([dau, sel, a, b]) => ({ ten: `${dau} ${sel}: chọn ${a} rồi ${b}`, dau, truoc: chon(sel, a), sau: chon(sel, b) })),
     ...[...O_CHON, [QL('ql-ov'), '#kd-ql-period', '12'], [QL('ql-sp'), '#kd-sp-period', '12'], [QL('ql-target'), '#kd-tg2-period', '12'], [KH(A), '#kd-d-period', '3'], [KH(A), '#kd-d-pick', C],
         [QL('ql-ds'), '#kd-ds-year', '2024-2025']].map(([dau, sel, a]) => ({ ten: `${dau} ${sel}: chọn ${a} rồi rời màn`, khoa: 'them', dau, truoc: chon(sel, a), sau: toi('#/them') })),
+    // tab Công nợ: danh sách, trang một khách (hai lời gọi, sổ chi tiết hỏi sau); đổi kỳ sổ, khách A rồi khách B: ui_congno.mjs
+    { ten: 'rời /congno/<mã> khi file của màn chưa tải xong', khoa: 'them', truoc: toi(NO(A)), sau: toi('#/them'), dau: '#/quan-tri',
+        file: '/views/congno-khach.js' },
+    { ten: 'rời /congno/<mã> khi chỉ còn chờ sổ chi tiết', khoa: 'them', truoc: toi(NO(A)), sau: toi('#/them'), dau: '#/quan-tri', ham: 'get_ledger' },
+    { ten: 'congno/<mã>: chọn 12 tháng rồi rời màn', khoa: 'them', dau: NO(A), truoc: bam('[data-period="m12"]'), sau: toi('#/them') },
+    { ten: 'congno: danh sách chưa về đã mở một khách', truoc: toi('#/congno'), sau: toi(NO(A)) },
+    { ten: 'congno: một khách chưa về đã quay ra danh sách', truoc: toi(NO(A)), sau: toi('#/congno') },
+    { ten: 'congno: mở kênh NPP rồi kênh MT, nút chọn kênh vẫn chạy', truoc: toi('#/congno?kenh=npp'), sau: toi('#/congno?kenh=mt'),
+        them: bam('[data-channel="dulich"]') },
+    { ten: 'congno: khách A chưa về đã sang hồ sơ của họ', truoc: toi(NO(A)), sau: toi(`#/khach/${E(A)}`) },
+    { ten: 'congno: sổ chi tiết của khách A chưa về đã sang khách C', truoc: toi(NO(A)), sau: toi(NO(C)), ham: 'get_ledger' },
     // phản hồi muộn là lỗi: không được báo lỗi đè lên màn đang đúng
+    ...[['/congno', {}], [`/congno/${E(A)}`, {}], [`/congno/${E(A)}`, { ham: 'get_ledger' }]].map(([r, x]) => ({
+        ten: `rời ${decodeURIComponent(r)}, ${x.ham ? 'sổ chi tiết' : 'phản hồi'} là lỗi`, loi: true, khoa: 'them', truoc: toi(`#${r}`), sau: toi('#/them'),
+        dau: '#/quan-tri', ...x })),
+    { ten: 'congno: danh sách lỗi khi đã mở một khách', loi: true, khoa: 'congno: danh sách chưa về đã mở một khách', truoc: toi('#/congno'), sau: toi(NO(A)) },
+    { ten: 'congno: khách A lỗi khi đã quay ra danh sách', loi: true, khoa: 'congno: một khách chưa về đã quay ra danh sách', truoc: toi(NO(A)),
+        sau: toi('#/congno') },
+    { ten: 'congno: sổ chi tiết của khách A lỗi khi đã sang khách C', loi: true, khoa: 'congno: sổ chi tiết của khách A chưa về đã sang khách C',
+        truoc: toi(NO(A)), sau: toi(NO(C)), ham: 'get_ledger' },
     { ten: 'rời Tổng quan, phản hồi là lỗi', loi: true, khoa: 'them', truoc: toi('#/'), sau: toi('#/them'), dau: '#/quan-tri' },
     { ten: 'ql-ov: NPP lỗi khi đã sang MT', loi: true, khoa: 'ql-ov: đổi kênh NPP sang MT', truoc: toi(QL('ql-ov')), sau: toi(QL('ql-ov', 'mt')) },
     { ten: 'ql-alert: NPP lỗi khi đã sang MT', loi: true, khoa: 'ql-alert: đổi kênh NPP sang MT', truoc: toi(QL('ql-alert')), sau: toi(QL('ql-alert', 'mt')) },

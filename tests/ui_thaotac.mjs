@@ -8,7 +8,7 @@ import { chay, cho, coSieuThi, haiSieuThi, J, chu, hong, man, oSo, tien } from '
 
 const CONG = (process.env.UI_PORTS || '8224').split(','), CHON = process.argv.slice(2);
 const A = 'NPP Thử Nghiệm A', B = 'NPP Thử Nghiệm B', C = 'NPP Thử Nghiệm C', D = 'NPP Thử Nghiệm D', QL = '#/ql-target?k=npp', HOP = '#kd-modal-mount';
-const E = encodeURIComponent, MAN = ['/', '/theongay', '/lichsu', '/lichsu?t=khach', '/npp', '/mt', '/dulich', '/trungbay', '/tet', '/chitieu', '/khampha', '/npp-tt', '/quan-tri', `/khach/${E(A)}`,
+const E = encodeURIComponent, MAN = ['/', '/theongay', '/lichsu', '/lichsu?t=khach', '/npp', '/mt', '/dulich', '/congno', `/congno/${E(A)}`, '/trungbay', '/tet', '/chitieu', '/khampha', '/npp-tt', '/quan-tri', `/khach/${E(A)}`,
     '/ql-ov?k=npp', '/ql-sp?k=npp', `/ql-khach?k=npp&c=${E(A)}`, `/ql-khach?k=mt&c=${E(D)}`, '/ql-target?k=npp', '/ql-alert?k=npp', '/ql-debt?k=npp', '/ql-ds?k=npp'];
 const KHONG_RO = 'không rõ dấu chấm, phẩy là hàng nghìn hay phần lẻ (viết liền như 150000000 cũng được)', QUA_NHO = 'số quá nhỏ: ghi đủ số đồng, hoặc thêm "tr", "tỷ"', KHONG_DOC = 'không đọc được số tiền (viết như 150.000.000, 150 tr, 1,5 tỷ)';
 let T, w;
@@ -668,7 +668,8 @@ const NHOM = {
             ['/ql-ov?k=npp', chon('#kd-ql-period', '12'), la('overview'), '.kd-ql-dep, #kd-ql-kpis .kd-kpi-card'], ['/ql-sp?k=npp', chon('#kd-sp-period', '12'), la('products'), '#kd-sp-main, #kd-sp-old'], ['/ql-target?k=npp', chon('#kd-tg2-period', '12'), la('targets'), '#kd-tg2-totals .kd-kpi-card, #kd-tg2-table table'],
             [`/ql-khach?k=npp&c=${E(A)}`, chon('#kd-d-period', '3'), la('customer_detail'), '#kd-d-body .kd-card'], ['/ql-ds?k=npp', chon('#kd-ds-year', '2024-2025'), la('sales_matrix'), 'table'], ['/theongay', chon('#kd-dd-channel', 'mt'), la('get_daily_sales'), '#kd-dd-body .kd-stat-tile'],
             ['/chitieu', chon('#kd-tg-year', '2025'), la('get_targets'), 'table'], ['/', chon('#kd-bc-channel', 'mt'), la('get_business_report'), '#kd-bc-body .kd-card'], ['/', chon('#kd-gov-channel', 'mt'), la('get_governance'), '#kd-gov-body .kd-card'], ['/tet', chon('#kd-tet-channel', 'mt'), la('get_tet_business'), '#kd-tb-body .kd-card'],
-            ['/lichsu', chon('#kd-ls-k', 'mt'), la('get_overview'), '#kd-ls-body .kd-ls-kpis']];
+            ['/lichsu', chon('#kd-ls-k', 'mt'), la('get_overview'), '#kd-ls-body .kd-ls-kpis'],
+            [`/congno/${E(A)}`, (p) => p.click('[data-period="all"]'), la('get_ledger'), '#kd-no-ledger table, #kd-no-ledger .kd-no-flow']];
         const motViec = async ([r, lam, trung, cu, nen]) => {
             const xong = async (p) => { await lam(p); await cho(50); await T.yen(p); };
             const mau = await w.mo(`#${r}`, { chan: nen }); await xong(mau);
@@ -929,9 +930,11 @@ const NHOM = {
 
     /** Thanh dưới trên điện thoại: màn nào cũng sáng đúng một mục; màn mở từ "Thêm" thì sáng "Thêm". */
     async thanhduoi() {
-        const p = await w.mo('#/them', { dt: true }), MUC = { '/': 'Tổng quan', '/theongay': 'Theo ngày', '/npp': 'NPP', '/mt': 'MT', '/dulich': 'Du lịch' }, thay = [], dung = [];
+        const p = await w.mo('#/them', { dt: true }), thay = [], dung = [];
+        const MUC = { '/': 'Tổng quan', '/theongay': 'Theo ngày', '/npp': 'NPP', '/mt': 'MT', '/dulich': 'Du lịch', '/congno': 'Công nợ', [`/congno/${E(A)}`]: 'Công nợ' };
         for (const r of MAN.filter((x) => !x.startsWith('/khach/'))) {
-            await p.evaluate((h) => { location.hash = h; }, `#${r}`); await cho(60);
+            // đi từ một màn sáng mục khác: mục của màn trước còn sáng thì lộ ra
+            for (const h of [MUC[r] ? '#/them' : '#/npp', `#${r}`]) { await p.evaluate((x) => { location.hash = x; }, h); await cho(60); }
             thay.push([r, await p.$$eval('#kd-bottom-nav .kd-active', (l) => l.map((e) => e.innerText.trim()))]);
             dung.push([r, [MUC[r] || 'Thêm']]);
         }

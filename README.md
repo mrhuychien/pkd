@@ -77,11 +77,24 @@ chưa cài `bc`, `bc` bản cũ, chưa nạp, đang tắt, hay đọc số cũ b
 **Cập nhật**: `bc` trước (từ bản `bc-p12-r4`: mở `/bc`, gõ `BC.build` trong Console), `pkd` sau, rồi `bench migrate` + `bench restart`. `bc` còn bản cũ hơn thì
 phần số cũ tự tắt và tab báo cần cập nhật.
 
+## Công nợ từng khách
+
+- **Tab Công nợ** (`#/congno`, `pkd.api.congno.get_debt_list`): mọi khách còn số dư, mỗi kênh một bảng, nợ nhiều đứng trước. Mỗi khách một dòng: công nợ, quá hạn, trễ lâu
+  nhất mấy ngày, năm ô tuổi nợ, hạn mức đã dùng bao nhiêu phần trăm. Khách chỉ lệch dưới 1.000đ không liệt kê, dưới bảng ghi có mấy khách như vậy. Lọc khách quá hạn, trả
+  trước, vượt hạn mức; tìm không dấu theo tên, mã, tỉnh. `#/congno?kenh=npp` mở sẵn một kênh.
+- **Trang của một khách** (`#/congno/<mã khách>`): nợ gồm những hoá đơn nào, tờ nào quá hạn bao lâu (`get_customer_debt`); sổ chi tiết của kỳ đang chọn, mở ra là 90 ngày: dư
+  đầu kỳ, từng chứng từ, còn nợ sau chứng từ đó (`get_ledger`). Kỳ có quá 1.000 chứng từ thì chỉ liệt kê 1.000 tờ mới nhất, các số cộng vẫn đủ cả kỳ.
+- **Đường vào**: "Xem từng khách" ở Tổng quan, Kênh NPP, Quản lý kênh › Công nợ; "Chi tiết công nợ" ở hồ sơ khách và Quản lý kênh › Chi tiết KH.
+- **Ai xem được**: mọi người có vai `Sales Dashboard`. Chỉ đọc, không ghi gì vào ERPNext.
+
 ## Cách tính, một luật cho mọi màn
 
 - **Công nợ**: số dư Phải thu trên sổ cái (`_debt_gl.py`), khớp báo cáo Accounts Receivable của ERPNext: gồm số dư đầu kỳ, bút toán, tiền trả chưa gắn vào hoá đơn.
-  Tính theo kênh hiện tại của khách. Khách đã ngừng dùng (disabled) mà còn nợ vẫn có mặt, kèm nhãn "đã ngừng". Khoản lẻ dưới 1.000đ không đếm là khách nợ,
-  không nhắc đòi. Riêng Thanh toán NPP (`npp_payment.py`) xét từng hoá đơn đến hạn nên lấy phần còn nợ ghi trên hoá đơn, cũng gồm NPP đã ngừng.
+  Tính theo kênh hiện tại của khách; tổng của kênh đã trừ khách trả trước. Khách đã ngừng dùng (disabled) mà còn nợ vẫn có mặt, kèm nhãn "đã ngừng". Khoản lẻ dưới
+  1.000đ không đếm là khách nợ, không nhắc đòi, nhưng vẫn cộng vào tổng. Riêng Thanh toán NPP (`npp_payment.py`) xét từng hoá đơn đến hạn nên lấy phần còn nợ ghi trên
+  hoá đơn, cũng gồm NPP đã ngừng.
+- **Quá hạn, tuổi nợ** (`_debt_gl.allocate`): tiền khách trả chưa gắn vào hoá đơn thì trừ vào tờ cũ nhất trước, nên số dư nằm ở các hoá đơn mới nhất. Hạn trả lấy trên hoá
+  đơn, không ghi thì 30 ngày từ ngày hoá đơn. Quá hạn = số dư trừ phần còn trong hạn: nợ không ứng với hoá đơn nào (ghi bằng bút toán) cũng là quá hạn, ghi "không rõ tuổi".
 - **DSO** (số ngày thu nợ, `debt.dso`): nợ ÷ doanh số bình quân một ngày trong 12 tháng gần nhất của chính những khách đó, không đổi theo kỳ đang chọn. Khách trả
   trước nhiều hơn nợ, chưa có doanh số, hay 12 tháng thiếu số → "—".
 - **Một lần mua** = một ngày có hoá đơn bán (`_metrics.order_stats`). Tách mấy hoá đơn trong ngày vẫn là một lần; trả hàng và hoá đơn đầu kỳ không phải lần mua. Chu kỳ,
@@ -118,6 +131,7 @@ pkd/
   modules.txt         # PKD
   api/                # utils, overview, channel, explore, debt, actions, targets, display, tet, customer…
                       # _history (cổng đọc số hệ thống cũ từ bc) + history (tab Lịch sử bán hàng)
+                      # _debt_gl (số dư, tuổi nợ theo sổ cái cho mọi màn) + congno (tab Công nợ)
   pkd/doctype/        # channel_sales_target (+ item), pkd_settings
   www/                # kd.py (get_context guard) + kd.html (shell + import map)
   public/pkd/         # shell.js/css, lib/, components/, views/
@@ -135,10 +149,12 @@ tests/run_all.sh      # cần repo bc cạnh repo này (hoặc BC_REPO=…), Mar
 Python thật của `pkd` trên Frappe giả + MariaDB thật (bộ giả của repo `bc`, `docs/verified/harness`), dữ liệu bán hàng bịa.
 
 - `test_*.py`: số trả về so với phép tính lại từ dòng trần. `test_cross.py`: cùng một số thì mọi màn nêu như nhau; `test_figures.py`: công nợ theo sổ cái, chu kỳ
-  đặt hàng, phân khúc khách, mặt hàng đổi tên, Khám phá, thứ tự dòng; `test_sales.py`: chỉ tiêu, hạng khách, giá trị rủi ro, hàng bán theo hộp, hàng trả, hoá đơn ngày
-  sau, kỳ so sánh, tham số sai; `test_targets.py`: số tiền gửi lên ghi đúng, số không rõ thì từ chối, hai người cùng sửa.
-- `ui_*.mjs`: trang `/kd` thật trong Chromium, chữ trên màn so với phản hồi thật. `ui_layout.mjs`: mọi màn ở sáu bề rộng không tràn, không cắt chữ;
+  đặt hàng, phân khúc khách, mặt hàng đổi tên, Khám phá, thứ tự dòng; `test_congno.py`: tab Công nợ (danh sách theo kênh, hoá đơn còn nợ, sổ chi tiết, ai được xem);
+  `test_sales.py`: chỉ tiêu, hạng khách, giá trị rủi ro, hàng bán theo hộp, hàng trả, hoá đơn ngày sau, kỳ so sánh, tham số sai; `test_targets.py`: số tiền gửi lên ghi
+  đúng, số không rõ thì từ chối, hai người cùng sửa.
+- `ui_*.mjs`: trang `/kd` thật trong Chromium, chữ trên màn so với phản hồi thật. `ui_layout.mjs`: mọi màn ở tám bề rộng không tràn, không cắt chữ;
   `ui_late.mjs`: rời màn, đổi kênh / khách / kỳ khi lượt trước chưa tải xong thì màn cuối vẫn đúng; `ui_thaotac.mjs`: gõ và dán số tiền, máy chủ báo lỗi, hộp
-  thoại, sang trang, bấm khi kênh mới chưa tải xong, tạo tài khoản; `ui_figures.mjs`: nợ, luỹ kế, chỉ tiêu tháng chưa tới, màn Tết đầu năm, Khám phá, cách viết số và chữ trên mọi màn.
+  thoại, sang trang, bấm khi kênh mới chưa tải xong, tạo tài khoản; `ui_congno.mjs`: tab Công nợ (lọc, tìm, sắp xếp, quay lại đúng chỗ đang xem, đổi kỳ của sổ);
+  `ui_figures.mjs`: nợ của một khách ở mọi màn là một số, luỹ kế, chỉ tiêu tháng chưa tới, màn Tết đầu năm, Khám phá, cách viết số và chữ trên mọi màn.
 
 **Repo công khai: không đưa tên khách, tên hàng hay số liệu thật vào đây.**

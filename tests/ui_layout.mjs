@@ -3,7 +3,7 @@
 // DB = BC_TEST_DB (mặc định pkd_test_ui_layout) + "_<cổng>", bị XOÁ và dựng lại; cổng = UI_PORTS, mặc định 8220.
 import { boCuc, chay, cho, sq, tang, tien } from './ui_lib.mjs';
 
-const MAN = ['/', '/theongay', '/lichsu', '/npp', '/mt', '/dulich', '/them', '/trungbay', '/tet', '/chitieu', '/khampha',
+const MAN = ['/', '/theongay', '/lichsu', '/npp', '/mt', '/dulich', '/congno', '/them', '/trungbay', '/tet', '/chitieu', '/khampha',
     '/ql-ov', '/ql-sp', '/ql-khach', '/ql-target', '/ql-alert', '/ql-debt', '/ql-ds', '/npp-tt'];
 const RONG = [1280, 1024, 820, 768, 390, 360, 344, 320], dt = (r) => r < 768;
 /** Phần khuất (px) cho phép ở 768 và 820px: bằng bản chưa có số cũ đo trên cùng dữ liệu; bảng mục tiêu thì ít hơn (bản đó 76) nhờ ô nhập thu hẹp. */
@@ -25,12 +25,13 @@ await chay({ ten: 'ui_layout', db: process.env.BC_TEST_DB || 'pkd_test_ui_layout
     const { check, same } = T;
     const w = await T.mayChu({ kieu: 'reports' });
     const nay = await w.api('pkd.api.report.get_business_report', { fiscal_year: '' });
-    const khach = nay.top_customers.find((r) => r.route).route;
+    const khach = nay.top_customers.find((r) => r.route).route, { rows: [no] } = await w.api('pkd.api.congno.get_debt_list');
+    const CA = [...MAN, khach, `/congno/${encodeURIComponent(no.customer)}`];
 
     console.log('\n── Mọi màn × tám bề rộng ──');
     const di = async (rong) => {
         const p = await w.mo('#/', { dt: dt(rong), rong }), hong = [];
-        for (const m of [...MAN, khach]) {
+        for (const m of CA) {
             await p.evaluate((h) => { location.hash = h; }, `#${m}`);
             await cho(50);
             await T.yen(p);
@@ -44,7 +45,7 @@ await chay({ ten: 'ui_layout', db: process.env.BC_TEST_DB || 'pkd_test_ui_layout
     };
     for (let i = 0; i < RONG.length; i += 2) {
         const hai = RONG.slice(i, i + 2), kq = await Promise.all(hai.map(di));
-        hai.forEach((r, j) => check(`${r}px: ${MAN.length + 1} màn không tràn ngang, không cắt chữ, không lỗi`, !kq[j].length, kq[j]));
+        hai.forEach((r, j) => check(`${r}px: ${CA.length} màn không tràn ngang, không cắt chữ, không lỗi`, !kq[j].length, kq[j]));
     }
 
     console.log('\n── Tổng quan trên máy tính bảng ──');
@@ -134,12 +135,14 @@ await chay({ ten: 'ui_layout', db: process.env.BC_TEST_DB || 'pkd_test_ui_layout
             await p.evaluate((h) => { location.hash = h; }, `#${m}`);
             await cho(50); await T.yen(p);
             const x = await p.evaluate((d) => ({ la: document.querySelectorAll('#kd-app [onmouseover]').length,
-                link: [...document.querySelectorAll('#kd-view a[href*="/khach/"]')].map((l) => decodeURIComponent(l.getAttribute('href')).endsWith(d)) }), doc);
+                link: [...document.querySelectorAll('#kd-view :is(a[href*="/khach/"], a[href*="/congno/"])')]
+                    .map((l) => decodeURIComponent(l.getAttribute('href')).endsWith(d)) }), doc);
             if (x.link.length) coLink.push(m);
             if (x.la || x.link.includes(false)) sai.push([m, x.la, x.link.filter((y) => !y).length]);
         }
         same('mọi màn: tên chỉ là chữ, link vẫn mở đúng khách', sai, []);
-        check('thử được trên các màn có link khách', ['/', '/npp', '/mt', '/dulich', '/trungbay', '/tet', '/ql-ov'].every((m) => coLink.includes(m)), coLink);
+        const phaiCo = ['/', '/npp', '/mt', '/dulich', '/congno', '/trungbay', '/tet', '/ql-ov'];
+        check('thử được trên các màn có link khách', phaiCo.every((m) => coLink.includes(m)), coLink);
         await p.close();
     }
 

@@ -17,7 +17,7 @@ import ls_seed as S  # noqa: E402
 import frappe  # noqa: E402  (giả)
 from kd_seed import Check, near, seed  # noqa: E402
 
-from pkd.api import actions, channel, customer, debt, explore, geo, governance, manager, npp_payment, overview, report, tet, tet_business  # noqa: E402
+from pkd.api import actions, channel, congno, customer, debt, explore, geo, governance, manager, npp_payment, overview, report, tet, tet_business  # noqa: E402
 
 c = Check()
 TODAY = "2026-12-24"
@@ -112,7 +112,8 @@ def debt_(w):
 		return all(near(b[k], sum(want[x][1].get(k, 0) for x in who_all)) for k in AGES)
 
 	with K.on(TODAY):
-		bad = []
+		bad, tab = [], congno.get_debt_list()
+		listed = {r["customer"]: r for r in tab["rows"]}
 		for who, (balance, ages, unknown, unmatched) in want.items():
 			ch = next(k for k in CH if who in of(w, k))
 			d = customer.get_customer_detail(who)["debt"]
@@ -129,7 +130,16 @@ def debt_(w):
 				row = next((r for r in manager.action_center(ch)["rows"] if r["customer"] == who), None)
 				if row and not (near(row["debt"], balance) and near(row["overdue"], late(who))):
 					bad.append(("Cần xử lý", who, row))
-		c("trang Khách = Chi tiết khách = bảng khách của kênh = Cần xử lý, có tiền chưa gắn hoá đơn, bút toán, trả trước", not bad, bad[:3])
+			one = congno.get_customer_debt(who)
+			for name, x, at in (("tab Công nợ, trang một khách", one, one["profile"]), ("tab Công nợ, danh sách", *[listed.get(who, {})] * 2)):
+				if not (near(x.get("debt"), balance) and near(x["overdue"], late(who)) and aged(x, [who]) and near(x["unknown"], unknown)
+						and (at["channel"], at["closed"]) == (ch, who in npp[4:])):
+					bad.append((name, who, x))
+			# Khách trả trước: trang này chỉ nói phần đã trừ vào hoá đơn, phần dư ra đã là số trả trước ghi ở đầu trang.
+			if not (near(one["unmatched"], unmatched if balance > 0 else 0) and near(congno.get_ledger(who)["closing"], balance)):
+				bad.append(("tab Công nợ, tiền chưa gắn hoá đơn, sổ chi tiết", who, one))
+		c("trang Khách = Chi tiết khách = bảng khách của kênh = Cần xử lý = tab Công nợ, có tiền chưa gắn hoá đơn, bút toán, trả trước", not bad, bad[:3])
+		c("tab Công nợ: đủ mọi khách còn số dư, không thừa ai", set(listed) == set(want), set(listed) ^ set(want))
 
 		chains = {r["customer"]: r["outstanding"] for r in channel.get_mt_dashboard()["chains"]}
 		c("bảng chuỗi MT: chuỗi mới chuyển từ NPP sang cũng có nợ, kể cả chuỗi chưa mua lần nào từ khi sang", all(near(chains.get(k), want[k][0])
@@ -150,7 +160,9 @@ def debt_(w):
 			total, overdue = sum(want[k][0] for k in who_all), sum(late(k) for k in who_all)
 			unknown, advance = sum(want[k][2] for k in who_all), -sum(min(0, want[k][0]) for k in who_all)
 			g, r, o, a = governance.get_governance(ch)["debt"], manager.receivables(ch), manager.overview(ch), debt.get_debt_aging(ch)
-			got = {"Giám sát": g["balance"], "Công nợ": r["totals"]["debt"], "Tổng quan kênh": o["totals"]["debt"], "tuổi nợ kênh": a["buckets"]["total"]}
+			t = next(x["totals"] for x in tab["channels"] if x["key"] == ch)
+			got = {"Giám sát": g["balance"], "Công nợ": r["totals"]["debt"], "Tổng quan kênh": o["totals"]["debt"], "tuổi nợ kênh": a["buckets"]["total"],
+				"tab Công nợ": t["debt"]}
 			if ch == "npp":
 				b = channel.get_npp_dashboard()["debt"]["buckets"]
 				got["Kênh NPP"] = b["total"]
@@ -158,19 +170,21 @@ def debt_(w):
 					bad.append(("ô tuổi nợ Kênh NPP", b))
 			if any(not near(v, total) for v in got.values()):
 				bad.append((ch, "tổng nợ", total, got))
-			got = {"Giám sát": g["overdue"], "Công nợ": r["totals"]["overdue"], "Tổng quan kênh": o["risk"]["overdue"]}
+			got = {"Giám sát": g["overdue"], "Công nợ": r["totals"]["overdue"], "Tổng quan kênh": o["risk"]["overdue"], "tab Công nợ": t["overdue"]}
 			if any(not near(v, overdue) for v in got.values()):
 				bad.append((ch, "quá hạn", overdue, got))
 			if not near(o["risk"]["over_90"], sum(want[k][1].get("over_90", 0) for k in who_all)):
 				bad.append((ch, "Tổng quan kênh, quá 90 ngày", o["risk"]))
 			if not (aged(r["buckets"], who_all) and near(r["totals"].get("unknown"), unknown) and near(r["totals"].get("advance"), advance)):
 				bad.append((ch, "ô tuổi nợ Công nợ", r["buckets"], r["totals"]))
+			if not (aged(t, who_all) and near(t["unknown"], unknown) and near(t["advance"], advance)):
+				bad.append((ch, "ô tuổi nợ tab Công nợ", t))
 			if not near(o["totals"].get("advance"), advance):
 				bad.append((ch, "Tổng quan kênh, khách trả trước", o["totals"]))
 			for b in (a["buckets"], next(x for x in a["by_channel"] if x["key"] == ch)):
 				if not near(sum(b[k] for k in ("current", "d1_30", "d31_60", "d61_90", "d90p")) + b.get("unknown", 0) - b.get("advance", 0), b["total"]):
 					bad.append((ch, "cộng các ô không ra tổng", b))
-		c("tổng nợ, quá hạn, tuổi nợ của từng kênh: Kênh NPP = Công nợ = Tổng quan kênh = Giám sát", not bad, bad[:3])
+		c("tổng nợ, quá hạn, tuổi nợ của từng kênh: Kênh NPP = Công nợ = Tổng quan kênh = Giám sát = tab Công nợ", not bad, bad[:3])
 		o, r = manager.overview("npp"), manager.receivables("npp")
 		c("khách đã ngừng còn nợ: tính vào tổng của kênh, nói rõ bao nhiêu", o["totals"].get("closed_debt") == {"count": 2, "debt": 46e6}
 			and [x["customer"] for x in r["top"] if x.get("closed")] == [npp[5], npp[4]] and not {*npp[4:]} & {x["customer"] for x in o["customers"]}, o["totals"])
@@ -180,6 +194,10 @@ def debt_(w):
 		total = sum(v[0] for v in want.values())
 		c("cả phòng: Tổng quan = Giám sát = cộng mọi khách, kể cả khách ngoài các kênh", near(a["total"], total) and near(g["balance"], total)
 			and aged(a, list(want)) and near(a.get("unknown"), 9e6) and near(a.get("advance"), 9e6), (total, a, g))
+		t = tab["totals"]
+		c("… = tab Công nợ, xem mọi kênh; cộng tổng các kênh cũng ra số đó", near(t["debt"], total) and near(t["overdue"], g["overdue"]) and aged(t, list(want))
+			and near(t["unknown"], 9e6) and near(t["advance"], 9e6)
+			and all(near(sum(x["totals"][k] for x in tab["channels"]), v) for k, v in t.items()), tab["channels"])
 
 
 # ═══ Chu kỳ đặt hàng ═════════════════════════════════════════════════════════
@@ -333,6 +351,10 @@ def small_(w):
 		c("Công nợ: chỉ khách nợ quá hạn từ 1.000 đồng; tổng vẫn cộng đủ", [x["customer"] for x in r["top"]] == [just] and r["totals"]["npp_with_debt"] == 1
 			and near(r["totals"]["debt"], 101_002_318.3, 0.01) and near(r["totals"]["overdue"], 999 + 1000 + 320, 0.5) and near(g["balance"], 101_002_318.3, 0.01),
 			(r["top"], r["totals"], g))
+		tab = congno.get_debt_list()
+		c("tab Công nợ: cũng vậy; khoản dưới 1.000 đồng có đánh dấu, không đếm là khách nợ", near(tab["totals"]["debt"], 101_002_318.3, 0.01)
+			and near(tab["totals"]["overdue"], 999 + 1000 + 320, 0.5) and (tab["totals"]["owing"], tab["totals"]["late"]) == (3, 1)
+			and [x["customer"] for x in tab["rows"] if x["small"]] == [penny], tab)
 		act = {x["customer"]: (x["action"], x["health"]) for x in manager.action_center("npp")["rows"]}
 		c("Cần xử lý: không gọi thu nợ vì mấy đồng lẻ, không trừ điểm", [act.get(k, ("", 100)) for k in (dust, penny, real)] == [("", 100)] * 3
 			and act.get(just, "?")[0] == "Gọi thu nợ", act)
@@ -357,11 +379,14 @@ def queue_(w):
 		q = next(q for q in actions.get_action_queues()["queues"] if q["id"] == "no_31_60")
 		c("60 khách nợ 31–60 ngày: ghi đủ 60, đưa về 50 dòng đầu", (q["count"], len(q["items"])) == (60, 50), (q["count"], len(q["items"])))
 		c("… Tổng quan ghi cùng số", overview.get_overview()["action_counts"]["no_31_60"] == 60)
+		tab = congno.get_debt_list()
+		c("… tab Công nợ liệt kê đủ 60, theo thứ tự mã khi nợ bằng nhau", [r["customer"] for r in tab["rows"]] == who and tab["totals"]["late"] == 60, tab["totals"])
 	sql, asked = frappe.db.sql, []
 	frappe.db.sql = lambda q, *a, **k: (asked.append(q), sql(q, *a, **k))[1]
 	try:
 		for name, call in (("Tổng quan", overview.get_overview), ("hàng đợi", actions.get_action_queues), ("Kênh NPP", channel.get_npp_dashboard),
-				("Giám sát", governance.get_governance), ("Tổng quan kênh", lambda: manager.overview("npp")), ("Công nợ", lambda: manager.receivables("npp"))):
+				("Giám sát", governance.get_governance), ("Tổng quan kênh", lambda: manager.overview("npp")), ("Công nợ", lambda: manager.receivables("npp")),
+				("tab Công nợ", congno.get_debt_list), ("tab Công nợ, trang một khách", lambda: congno.get_customer_debt(who[0]))):
 			with K.on(TODAY):
 				asked.clear()
 				call()
@@ -664,6 +689,7 @@ def order_(w):
 		got = {**{x["id"]: names(x["items"], "customer") for x in actions.get_action_queues()["queues"]}, "nhịp": names(n["overdue_reorder"], "customer"),
 			"đổi phân khúc": names(n["segment_changes"], "customer"), "ít nhóm hàng": names(n["sku_mix"]["thieu"], "customer"),
 			"nợ nhiều nhất": names(n["debt"]["top"], "customer"), "Công nợ": names(r["top"], "customer"), "hạn mức": names(r["credit"], "customer"),
+			"tab Công nợ": names(congno.get_debt_list()["rows"], "customer"),
 			"Cần xử lý": names(manager.action_center("npp")["rows"], "customer"), "khách quen im ắng": names(channel.get_tourism_dashboard()["quiet_regulars"], "customer"),
 			"chưa mua mã": names(manager.sku_white_space("npp", "MH-KHONG-CO", 12), "customer"),
 			"giảm": names(m["down"], "customer"), "tăng": names(m["up"], "customer"), "khu vực": names([x for x in o["by_territory"] if x["revenue"]], "territory"),
@@ -671,7 +697,7 @@ def order_(w):
 			"Tết, khách": names({x["key"]: x["rows"] for x in t["top_by_channel"]}["npp"], "label"), "Tết, mã hàng": names(t["products"], "item_name"), "Tết, siêu thị": names(t["outlets"]),
 			"Tết, tích luỹ": names(tet.get_tet_dashboard(None, "mt", None, 90)["accum"]["rows"])}
 		want = {**dict.fromkeys(("qua_nhip", "no_31_60", "rot_segment", "thieu_sku", "nhịp", "đổi phân khúc", "ít nhóm hàng", "nợ nhiều nhất", "Công nợ",
-			"hạn mức", "Cần xử lý", "chưa mua mã", "giảm", "Tết, khách"), three("npp")),
+			"tab Công nợ", "hạn mức", "Cần xử lý", "chưa mua mã", "giảm", "Tết, khách"), three("npp")),
 			**dict.fromkeys(("mt_im_lang", "Tết, siêu thị", "Tết, tích luỹ"), three("mt")), "Tết, mã hàng": [*gifts.values()], "khách quen im ắng": three("dulich"), "tăng": three("dulich") + three("mt"),
 			"khu vực": [*places], "tỉnh": [*places], "không rõ tỉnh": ["Zx", "ab", "Đx"]}
 		c(f"{len(want)} bảng khác: ba khách, ba tỉnh bằng nhau cũng theo một thứ tự", got == want, {k: (got.get(k), want[k]) for k in want if got.get(k) != want[k]})
