@@ -135,8 +135,7 @@ def debt_(w):
 				if not (near(x.get("debt"), balance) and near(x["overdue"], late(who)) and aged(x, [who]) and near(x["unknown"], unknown)
 						and (at["channel"], at["closed"]) == (ch, who in npp[4:])):
 					bad.append((name, who, x))
-			# Khách trả trước: trang này chỉ nói phần đã trừ vào hoá đơn, phần dư ra đã là số trả trước ghi ở đầu trang.
-			if not (near(one["unmatched"], unmatched if balance > 0 else 0) and near(congno.get_ledger(who)["closing"], balance)):
+			if not (near(one["unmatched"], unmatched) and near(congno.get_ledger(who)["closing"], balance)):
 				bad.append(("tab Công nợ, tiền chưa gắn hoá đơn, sổ chi tiết", who, one))
 		c("trang Khách = Chi tiết khách = bảng khách của kênh = Cần xử lý = tab Công nợ, có tiền chưa gắn hoá đơn, bút toán, trả trước", not bad, bad[:3])
 		c("tab Công nợ: đủ mọi khách còn số dư, không thừa ai", set(listed) == set(want), set(listed) ^ set(want))

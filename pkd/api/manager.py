@@ -1133,7 +1133,7 @@ def _customer_detail(channel, customer, months, so) -> dict:
 		"FROM `tabSales Invoice` WHERE docstatus=1 AND customer=%s AND outstanding_amount>0 "
 		"ORDER BY COALESCE(due_date,posting_date) ASC", (customer,), as_dict=True)
 	credit_limit = credit_limits([customer]).get(customer, 0.0)
-	credit_usage_pct = (debt / credit_limit * 100) if credit_limit else None
+	credit_usage_pct = (max(0.0, debt) / credit_limit * 100) if credit_limit else None   # khách trả trước: chưa dùng đồng nào
 
 	# ── Mục tiêu ────────────────────────────────────────────────────────
 	target = monthly_target * months

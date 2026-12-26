@@ -31,8 +31,8 @@ def _figures(v, limit) -> dict:
 	unknown = max(0.0, debt) - sum(v["buckets"].values())
 	return {
 		"debt": _money(debt), "overdue": _money(v["overdue"]), **{k: _money(v["buckets"][k]) for k in BUCKETS},
-		"unknown": _money(unknown) if unknown > 0.5 else 0.0, "oldest_days": oldest_days(v),
-		"credit_limit": limit, "usage_pct": round(max(0.0, debt) / limit * 100, 1) if limit else None,
+		"unknown": _money(unknown) if unknown >= 0.5 else 0.0, "oldest_days": oldest_days(v),
+		"credit_limit": limit, "usage_pct": max(0.0, debt) / limit * 100 if limit else None,
 		"over_limit": bool(limit) and debt - limit > 0.5,
 	}
 
@@ -51,10 +51,10 @@ def get_debt_list():
 	channels: NPP, MT, Du lịch luôn có; Showroom, Khác chỉ khi có khách.
 	totals: {debt: tổng số dư, đã trừ khách trả trước; overdue, current, d1_30, d31_60, d61_90, over_90, unknown; advance: khách trả trước;
 	  owing, late: số khách còn nợ, số khách quá hạn (khoản lẻ dưới 1.000đ không đếm); over_limit: số khách vượt hạn mức}
-	  overdue = d1_30 + d31_60 + d61_90 + over_90 + unknown; debt = current + overdue − advance.
+	  overdue = d1_30 + d31_60 + d61_90 + over_90 + unknown; debt = current + overdue − advance (sổ có số lẻ thì lệch dưới 1đ mỗi khách).
 	rows: {customer, customer_name, channel, province ("Khác" = không rõ), closed: đã ngừng, debt (âm = trả trước), overdue, năm ô tuổi nợ,
 	  unknown: nợ không ứng với hoá đơn nào, oldest_days: quá hạn lâu nhất (0 = còn trong hạn, None = không rõ), credit_limit (None = chưa đặt),
-	  usage_pct, over_limit, small: số dư chỉ là tiền lẻ}, nợ nhiều trước."""
+	  usage_pct (chưa làm tròn), over_limit, small: số dư chỉ là tiền lẻ}, nợ nhiều trước."""
 	_guard()
 	today, cmap = getdate(nowdate()), channel_map()
 	debts = group_debt(None, today)
@@ -93,7 +93,7 @@ def get_customer_debt(customer):
 	{as_of, profile: {customer, customer_name, channel, channel_label, province, closed}, các số như một dòng của get_debt_list,
 	 bills: [{name, posting_date, due_date, assumed: hoá đơn không ghi hạn, tạm tính 30 ngày; total, outstanding: còn nợ ghi trên hoá đơn,
 	   owed: phần thật sự còn nợ, days: số ngày quá hạn (≤ 0 = còn trong hạn)}], mới nhất trước,
-	 unmatched: khách đã trả (tiền hay hàng) mà chưa gắn vào hoá đơn nào, đã trừ vào các hoá đơn cũ nhất,
+	 unmatched: khách đã trả (tiền hay hàng) mà chưa gắn vào hoá đơn nào, như ở Hồ sơ khách; trừ vào các hoá đơn cũ nhất, còn dư là trả trước,
 	 settled: {count, amount}: hoá đơn nhờ vậy coi như đã trả xong nên không có trong bills}"""
 	_guard()
 	who, today = _customer(customer), getdate(nowdate())
@@ -101,7 +101,7 @@ def get_customer_debt(customer):
 	v = channel_debt([c], today)[c]
 	invoices = open_invoices([c]).get(c, [])
 	bills = allocate(v["balance"], invoices, today)
-	left, live = [flt(x["outstanding_amount"]) for x in invoices], {b["name"] for b in bills}
+	live = {b["name"] for b in bills}
 	paid = [flt(x["outstanding_amount"]) for x in invoices if x["name"] not in live and flt(x["outstanding_amount"]) >= 0.5]
 	channel = channel_of_group(who["customer_group"]) or "khac"
 	return {
@@ -112,7 +112,7 @@ def get_customer_debt(customer):
 		"bills": [{"name": b["name"], "posting_date": str(b["posting_date"]), "due_date": str(b["due"]), "assumed": b["assumed"],
 			"total": _money(b["grand_total"]), "outstanding": _money(b["outstanding_amount"]), "owed": _money(b["owed"]), "days": b["days"]}
 			for b in bills if b["owed"] >= 0.5],
-		"unmatched": _money(sum(left) - sum(b["owed"] for b in bills)), "settled": {"count": len(paid), "amount": _money(sum(paid))},
+		"unmatched": _money(v["unmatched"]), "settled": {"count": len(paid), "amount": _money(sum(paid))},
 	}
 
 

@@ -12,34 +12,38 @@ const CO = [false, true], ten = (dt) => (dt ? 390 : 1280), the = (k) => `[data-c
 let T, w;
 
 // ─── Màn phải ghi gì, tính lại từ phản hồi của máy chủ ───────────────────────
-const co = (v) => Math.round(v) > 0, o = (v) => (co(v) ? tien(v) : '–'), du = (v) => `${so(v)} ₫`, ngay = (iso) => iso.split('-').reverse().join('/');
+/** Số gọn của tab này: như mọi màn, riêng từ 10 đến 100 tỷ có một số lẻ. */
+const gon = (v) => (Math.abs(v) >= 9.95e9 && Math.abs(v) < 99.95e9 ? `${(Math.round(v / 1e8) / 10).toFixed(1).replace('.', ',')} tỷ` : tien(v));
+const co = (v) => Math.round(v) > 0, o = (v) => (co(v) ? gon(v) : '–'), du = (v) => `${so(v)} ₫`, ngay = (iso) => iso.split('-').reverse().join('/');
 const cong = (l, k) => l.reduce((s, r) => s + r[k], 0), khongDau = (s) => sq(s).normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
 const tinh = (r) => (r.province === 'Khác' ? '' : r.province), lau = (r) => (r.oldest_days === null ? 'không rõ' : r.oldest_days ? `${so(r.oldest_days)} ngày` : '–');
 const phan = (t) => phanTram(t.debt + t.advance > 0 ? t.overdue / (t.debt + t.advance) * 100 : 0, 0);
 const TUOI = [['current', 'Trong hạn'], ['d1_30', '1–30 ngày'], ['d31_60', '31–60 ngày'], ['d61_90', '61–90 ngày'], ['over_90', '> 90 ngày'], ['unknown', 'Không rõ tuổi']];
 const LOC = { all: () => true, late: (r) => r.overdue >= 1000, advance: (r) => r.debt < 0, over: (r) => r.over_limit };
-const TEN_LOC = { all: 'Tất cả', late: 'Quá hạn', advance: 'Trả trước', over: 'Vượt hạn mức' };
+const TEN_LOC = { all: 'Mọi khách', late: 'Quá hạn', advance: 'Trả trước', over: 'Vượt hạn mức' };
 
 /** Thẻ của một kênh khi đang lọc loc, tìm q: dòng đầu thẻ, nhãn cột, từng dòng, dòng cộng, câu dưới bảng. null = không có thẻ. */
 function theDung(d, k, loc = 'all', q = '') {
     const { label, totals: t } = d.channels.find((x) => x.key === k), het = loc === 'all' && !q, cua = d.rows.filter((r) => r.channel === k), le = cua.filter((r) => r.small).length;
     const rows = cua.filter((r) => !r.small && LOC[loc](r) && [r.customer_name, r.customer, tinh(r)].some((x) => khongDau(x).includes(khongDau(q))));
-    const dau = sq(`${label} Công nợ ${tien(t.debt)} ${!t.owing ? '' : t.late ? `${so(t.late)}/${so(t.owing)} khách nợ quá hạn ${tien(t.overdue)} (${phan(t)})` : `${so(t.owing)} khách nợ, không có nợ quá hạn`}`);
+    const dau = sq(`${label} Công nợ ${gon(t.debt)} ${!t.owing ? '' : t.late ? `${so(t.late)}/${so(t.owing)} khách nợ quá hạn ${gon(t.overdue)} (${phan(t)})` : `${so(t.owing)} khách nợ, không có nợ quá hạn`}`);
     if (!rows.length) return het ? { dau, cot: [], dong: [], cong: [], ghi: ['Không có công nợ'] } : null;
     const tong = (x) => (het ? t[x] : cong(rows, x));
     if (loc === 'advance') rows.reverse();   // máy chủ xếp nợ nhiều trước: trả trước nhiều nhất nằm cuối
-    const cot = loc === 'advance' ? [['Trả trước', (r) => tien(-r.debt), tien(-tong('debt'))]] : [
-        ['Công nợ', (r) => tien(r.debt) + (r.debt < 0 ? ' trả trước' : ''), tien(tong('debt'))], ['Quá hạn', (r) => o(r.overdue), o(tong('overdue'))], ['Lâu nhất', lau, ''],
+    const vuot = loc === 'over', phanHan = ['% hạn mức', (r) => (r.credit_limit ? phanTram(r.usage_pct, 0) : '–'), ''];
+    const cot = loc === 'advance' ? [['Trả trước', (r) => gon(-r.debt), gon(-tong('debt'))]] : [
+        ['Công nợ', (r) => gon(r.debt) + (r.debt < 0 ? ' trả trước' : ''), gon(tong('debt'))], ...(vuot ? [['Hạn mức', (r) => gon(r.credit_limit), ''], phanHan] : []),
+        ['Quá hạn', (r) => o(r.overdue), o(tong('overdue'))], ['Trễ lâu nhất', lau, ''],
         ...TUOI.filter(([x]) => x !== 'unknown' || rows.some((r) => co(r.unknown))).map(([x, nhan]) => [nhan, (r) => o(r[x]), o(tong(x))]),
-        ...(rows.some((r) => r.credit_limit) ? [['Hạn mức', (r) => (r.credit_limit ? phanTram(r.usage_pct, 0) : '–'), '']] : [])];
+        ...(!vuot && rows.some((r) => r.credit_limit) ? [phanHan] : [])];
     return { dau, cot: ['Khách hàng', ...cot.map(([n]) => n)], dong: rows.map((r) => [sq(`${r.customer_name} ${r.closed ? 'đã ngừng' : ''} ${tinh(r)}`), ...cot.map(([, f]) => f(r))]),
         cong: [`Cộng ${so(rows.length)} khách`, ...cot.map(([, , x]) => x)], ghi: het && le ? [`Đã gồm ${so(le)} khách chỉ lệch dưới 1.000 ₫, không liệt kê.`] : [] };
 }
 /** Cả màn danh sách: kênh nào sáng, bốn thẻ số, số khách của từng nút lọc, các thẻ kênh. */
 function manDung(d, k = '', loc = 'all', q = '') {
     const t = k ? d.channels.find((x) => x.key === k).totals : d.totals, dong = d.rows.filter((r) => (!k || r.channel === k) && !r.small), truoc = dong.filter(LOC.advance).length;
-    return { kenh: k, so: [['Tổng công nợ', tien(t.debt), co(t.advance) ? 'Đã trừ khách trả trước' : `${so(t.owing)} khách nợ`], ['Nợ quá hạn', tien(t.overdue), t.late ? `${phan(t)} số nợ · ${so(t.late)} khách` : 'Không có khách nào'],
-        ['Trong hạn', tien(t.current), 'Chưa đến hạn trả'], ['Khách trả trước', tien(t.advance), truoc ? `${so(truoc)} khách` : 'Không có khách nào']],
+    return { kenh: k, so: [['Tổng nợ', gon(t.debt), co(t.advance) ? 'Đã trừ khách trả trước' : `${so(t.owing)} khách nợ`], ['Quá hạn', gon(t.overdue), t.late ? `${phan(t)} số nợ · ${so(t.late)} khách` : 'Không có khách nào'],
+        ['Trong hạn', gon(t.current), 'Chưa đến hạn trả'], ['Trả trước', gon(t.advance), truoc ? `${so(truoc)} khách` : 'Không có khách nào']],
     loc: Object.keys(LOC).filter((x) => x !== 'over' || d.totals.over_limit).map((x) => `${TEN_LOC[x]} ${so(dong.filter(LOC[x]).length)}${x === loc ? ' *' : ''}`),
     the: d.channels.filter((c) => !k || c.key === k).map((c) => [c.key, theDung(d, c.key, loc, q)]).filter(([, x]) => x) };
 }
@@ -66,7 +70,7 @@ async function bang(khung) {
 const theDoc = async (p, k) => ({ dau: sq(await p.locator(`${the(k)} .kd-no-head`).innerText()), ...await bang(p.locator(the(k))), ghi: await chuCua(p.locator(`${the(k)} .kd-ls-note`)) });
 const oThe = (p, khung) => p.locator(`${khung} .kd-kpi-card`).evaluateAll((l) => l.map((e) => [...e.children].map((x) => x.textContent.replace(/\s+/g, ' ').trim())));
 async function manDoc(p) {
-    const ra = { kenh: await p.$$eval('[data-channel].kd-active', (l) => l.map((e) => e.dataset.channel).join('+')), so: await oThe(p, '#kd-no-stats'),
+    const ra = { kenh: await p.$$eval('[data-channel]', (l) => l.filter((e) => e.matches('.kd-active, [aria-current]')).map((e) => e.dataset.channel + (e.matches('.kd-active[aria-current="true"]') ? '' : ' ?')).join('+')), so: await oThe(p, '#kd-no-stats'),
         loc: await p.$$eval('[data-filter]', (l) => l.map((b) => b.innerText.replace(/\s+/g, ' ').trim() + (b.getAttribute('aria-pressed') === 'true' ? ' *' : ''))), the: [] };
     for (const k of await p.$$eval('[data-card]', (l) => l.map((e) => e.dataset.card))) ra.the.push([k, await theDoc(p, k)]);
     return ra;
@@ -78,8 +82,9 @@ async function soMan(nhan, p, dung) {
     return T.check(nhan, !lech.length, J(lech.map((x) => [x, ...(x === 'the' && J(thay.the.map((t) => t[0])) === J(dung.the.map((t) => t[0]))
         ? dung.the.flatMap(([k, t], i) => Object.keys(t).filter((y) => J(t[y]) !== J(thay.the[i][1][y])).map((y) => [k, y, ...(Array.isArray(t[y]) ? sai(thay.the[i][1][y], t[y]) : [thay.the[i][1][y], t[y]])])) : [thay[x], dung[x]])])));
 }
-/** Chỗ đang xem: đường dẫn, vị trí cuộn, chữ đang tìm, toàn bộ chữ trên màn. */
-const choDang = async (p) => [...await p.evaluate(() => [location.hash, Math.round(scrollY), document.getElementById('kd-no-q')?.value]), (await man(p)).chu];
+/** Chỗ đang xem: đường dẫn, vị trí cuộn, chữ đang tìm, toàn bộ chữ trên màn (trừ câu báo của nút Làm mới), từng bảng đang cuộn ngang tới đâu. */
+const choDang = async (p) => [...await p.evaluate(() => [location.hash, Math.round(scrollY), document.getElementById('kd-no-q')?.value]), (await man(p)).chu.replace(/ℹ Đang tải lại dữ liệu…$/, ''),
+    await p.$$eval('[data-card] .kd-ls-scroll', (l) => l.map((e) => Math.round(e.scrollLeft)))];
 /** Bấm thẳng vào phần tử, không để Playwright cuộn nó vào giữa màn trước. */
 const bamThang = async (p, sel, i = 0) => { await p.evaluate(([s, k]) => document.querySelectorAll(s)[k].click(), [sel, i]); await cho(50); await T.yen(p); };
 const tim = async (p, q) => { await p.fill('#kd-no-q', q); await cho(20); };
@@ -93,7 +98,7 @@ function dsBia(lan = 1) {
     const rows = [], them = (channel, i, goi, o6, tra = 0, han = null) => {
         const [current, d1_30, d31_60, d61_90, over_90, unknown] = o6.map((x) => x * lan), overdue = d1_30 + d31_60 + d61_90 + over_90 + unknown, debt = current + overdue - tra * lan;
         const cu = [0, 12, 45, 75, 130].reduce((m, x, j) => (o6[j] >= 1000 ? x : m), 0);
-        rows.push({ customer: `KH-${channel}-${i}`, customer_name: `${goi} ${String(i).padStart(2, '0')}`, channel, province: ['Đà Nẵng', 'Hà Nội', 'Khác', 'Bà Rịa - Vũng Tàu'][i % 4], closed: i % 9 === 4,
+        rows.push({ customer: `KH-${channel}-${i}`, customer_name: `${goi} ${String(i).padStart(2, '0')}`, channel, province: ['Đà Nẵng', 'Hà Nội', 'Khác', 'Bà Rịa - Vũng Tàu', 'TP HCM'][i % 5], closed: i % 9 === 4,
             debt, overdue, current, d1_30, d31_60, d61_90, over_90, unknown, oldest_days: cu ? cu + i % 11 : overdue >= 1000 ? null : 0,
             credit_limit: han && han * lan, usage_pct: han && Math.max(0, debt) / (han * lan) * 100, over_limit: !!han && debt > han * lan, small: Math.abs(debt) < 1000 });
     };
@@ -124,15 +129,16 @@ const dsCua = () => w.api('pkd.api.congno.get_debt_list');
 
 // ─── Trang một khách phải ghi gì ─────────────────────────────────────────────
 function khachDung(d) {
-    const p = d.profile, q = (x) => (x.days === undefined ? 0.5 : x.days), hoaDon = [...d.bills, ...(co(d.unknown) ? [{ owed: d.unknown }] : [])].sort((a, b) => q(b) - q(a));
+    const truoc = Math.max(0, -d.debt), p = d.profile, q = (x) => (x.days === undefined ? 0.5 : x.days), hoaDon = [...d.bills, ...(co(d.unknown) ? [{ owed: d.unknown }] : [])].sort((a, b) => q(b) - q(a));
     return { ten: p.customer_name, dong: [p.customer !== p.customer_name && p.customer, tinh(p), p.closed && 'đã ngừng'].filter(Boolean).join(' · '), kenh: p.channel_label,
-        so: [[co(-d.debt) ? 'Khách đang trả trước' : 'Tổng công nợ', du(Math.abs(d.debt))], ['Quá hạn', du(d.overdue), ...(d.oldest_days === null ? ['Không rõ từ ngày nào'] : d.oldest_days ? [`Lâu nhất ${so(d.oldest_days)} ngày`] : [])],
+        so: [[co(-d.debt) ? 'Khách đang trả trước' : 'Tổng công nợ', du(Math.abs(d.debt))], ['Quá hạn', du(d.overdue), ...(d.oldest_days === null ? ['Không rõ từ ngày nào'] : d.oldest_days ? [`Trễ lâu nhất ${so(d.oldest_days)} ngày`] : [])],
             ['Trong hạn', du(d.current)], d.credit_limit ? ['Hạn mức', du(d.credit_limit), `${d.over_limit ? 'Vượt hạn mức, đã' : 'Đã'} dùng ${phanTram(d.usage_pct, 0)}`] : ['Hạn mức', 'Chưa đặt']],
         tuoi: co(d.debt) ? TUOI.filter(([k]) => k !== 'unknown' || co(d.unknown)).map(([k, nhan]) => [nhan, co(d[k]) ? du(d[k]) : '–']) : [],
-        cot: hoaDon.length ? ['Số hoá đơn', 'Còn nợ', 'Quá hạn', 'Hạn trả', 'Tổng hoá đơn'] : [],
-        dongHd: hoaDon.map((x) => (x.name ? [`${x.name} ${ngay(x.posting_date)}`, du(x.owed), x.days > 0 ? `${so(x.days)} ngày` : x.days ? `còn ${so(-x.days)} ngày` : 'hôm nay', ngay(x.due_date) + (x.assumed ? ' tạm tính' : ''), du(x.total)]
-            : ['Nợ không ứng với hoá đơn nào', du(x.owed), 'không rõ', '–', '–'])), cong: hoaDon.length ? ['Cộng', du(cong(hoaDon, 'owed')), '', '', ''] : [],
-        ghi: [...(hoaDon.length ? [] : ['Không có hoá đơn nào còn nợ.']), ...(d.unmatched >= 1000 ? [`Khách đã trả ${du(d.unmatched)} (tiền hoặc hàng trả lại) chưa gắn vào hoá đơn nào; đã trừ vào các hoá đơn cũ nhất${
+        cot: hoaDon.length ? ['Số hoá đơn', 'Còn nợ', 'Quá hạn', 'Hạn trả', 'Tổng tiền'] : [],
+        dongHd: hoaDon.map((x) => (x.name ? [`${x.name} ${ngay(x.posting_date)}`, so(x.owed), x.days > 0 ? `${so(x.days)} ngày` : x.days ? `còn ${so(-x.days)} ngày` : 'hạn hôm nay', ngay(x.due_date) + (x.assumed ? ' tạm tính' : ''), so(x.total)]
+            : ['Nợ không ứng với hoá đơn nào', so(x.owed), 'không rõ', '–', '–'])), cong: hoaDon.length ? ['Cộng', so(cong(hoaDon, 'owed')), '', '', ''] : [],
+        ghi: [...(hoaDon.length ? [] : ['Không có hoá đơn nào còn nợ.']), ...(d.bills.some((x) => x.assumed) ? ['Hạn trả ghi "tạm tính": hoá đơn không ghi hạn trả, tính 30 ngày từ ngày hoá đơn.'] : []),
+            ...(co(d.unknown) ? ['Nợ không ứng với hoá đơn nào: ghi bằng bút toán, không biết có từ ngày nào, tính là quá hạn.'] : []), ...(d.unmatched - truoc >= 1000 ? [`Khách đã trả ${du(d.unmatched)} (tiền hoặc hàng trả lại) chưa gắn vào hoá đơn nào; đã trừ ${truoc ? `${du(d.unmatched - truoc)} ` : ''}vào các hoá đơn cũ nhất${
             d.settled.count ? `, nhờ vậy ${so(d.settled.count)} hoá đơn cũ coi như đã trả xong` : ''}.`] : [])] };
 }
 async function khachDoc(p) {
@@ -199,13 +205,13 @@ const NHOM = {
         for (const dt of CO) {
             const goi = [], p = await w.mo('#/congno', { dt, chan: async (fn) => { goi.push(fn); } }), dai = () => p.evaluate(() => history.length), n = await dai();
             T.same(`${ten(dt)}: đầu màn nói số tính đến ngày nào; các viên kênh theo đúng thứ tự, là đường dẫn thật`, [await chu(p, '.kd-view-banner'), await p.$$eval('[data-channel]', (l) => l.map((a) => [a.textContent, a.getAttribute('href')]))],
-                [`Công nợ Theo sổ cái · tính đến ${ngay(NAY)}`, [['Tất cả', '#/congno'], ...d.channels.map((c) => [c.label, `#/congno?kenh=${c.key}`])]]);
+                [`${dt ? '' : 'Công nợ '}Theo sổ cái · tính đến ${ngay(NAY)}`, [['Mọi kênh', '#/congno'], ...d.channels.map((c) => [c.label, `#/congno?kenh=${c.key}`])]]);
             await soMan(`${ten(dt)}: tất cả các kênh: thẻ số, nút lọc, từng kênh, từng khách, dòng cộng đúng như máy chủ trả về`, p, manDung(d));
             const duong = [];
             for (const k of [...KENH, '']) {
                 await p.click(`[data-channel="${k}"]`);
                 duong.push(await p.evaluate(() => location.hash));
-                await soMan(`${ten(dt)}: bấm viên "${d.channels.find((c) => c.key === k)?.label || 'Tất cả'}": chỉ còn kênh đó, thẻ số là của kênh đó`, p, manDung(d, k));
+                await soMan(`${ten(dt)}: bấm viên "${d.channels.find((c) => c.key === k)?.label || 'Mọi kênh'}": chỉ còn kênh đó, thẻ số là của kênh đó`, p, manDung(d, k));
             }
             T.same(`${ten(dt)}: đổi kênh thì đường dẫn đổi theo; cả màn chỉ gọi máy chủ một lần, không thêm bước nào vào nút Quay lại`, [duong, goi, await dai()], [[...KENH.map((k) => `#/congno?kenh=${k}`), '#/congno'], ['get_debt_list'], n]);
             await T.sach(p, `danh sách ${ten(dt)}`);
@@ -213,13 +219,13 @@ const NHOM = {
         }
         for (const [h, k] of [['#/congno?kenh=dulich', 'dulich'], ['#/congno?kenh=khongco', ''], ['#/congno?kenh=', '']]) {
             const p = await w.mo(h);
-            await soMan(`mở thẳng ${h}: ${k ? 'đúng kênh đó' : 'coi như Tất cả'}`, p, manDung(d, k));
+            await soMan(`mở thẳng ${h}: ${k ? 'đúng kênh đó' : 'coi như Mọi kênh'}`, p, manDung(d, k));
             await p.context().close();
         }
         const p = await w.mo('#/congno', { chan: bia([], { ...d, rows: [], channels: ['npp', 'mt', 'dulich'].map((key) => ({ key, label: d.channels.find((c) => c.key === key).label, totals: Object.fromEntries(Object.keys(d.totals).map((x) => [x, 0])) })),
             totals: Object.fromEntries(Object.keys(d.totals).map((x) => [x, 0])) }) });
         T.same('chưa ai nợ gì: ba kênh chính vẫn có mặt, nói là không có công nợ, số 0 không tô đỏ', [await chuCua(p.locator('[data-card]')), await oThe(p, '#kd-no-stats'), await p.locator('#kd-view .danger').count()],
-            [['NPP', 'MT', 'Du lịch'].map((k) => `${k} Công nợ 0 ₫ Không có công nợ`), [['Tổng công nợ', '0 ₫', '0 khách nợ'], ['Nợ quá hạn', '0 ₫', 'Không có khách nào'], ['Trong hạn', '0 ₫', 'Chưa đến hạn trả'], ['Khách trả trước', '0 ₫', 'Không có khách nào']], 0]);
+            [['NPP', 'MT', 'Du lịch'].map((k) => `${k} Công nợ 0 ₫ Không có công nợ`), [['Tổng nợ', '0 ₫', '0 khách nợ'], ['Quá hạn', '0 ₫', 'Không có khách nào'], ['Trong hạn', '0 ₫', 'Chưa đến hạn trả'], ['Trả trước', '0 ₫', 'Không có khách nào']], 0]);
         await p.context().close();
     },
 
@@ -233,8 +239,19 @@ const NHOM = {
             await tim(p, q);
             await soMan(`tìm "${q}" (${vi}): không phân biệt dấu, chữ hoa`, p, manDung(d, '', 'all', q));
         }
+        const cacMa = () => p.$$eval('[data-card] .kd-no-name', (l) => l.map((a) => decodeURIComponent(a.getAttribute('href').split('/').pop()))), hcm = [];
+        for (const q of ['hcm', 'hồ chí minh', 'HO CHI MINH', 'tp hồ chí minh', 'thành phố hồ chí minh', 'tp.hcm', 'TP. Hồ Chí Minh', 'tphcm', 'sài gòn']) { await tim(p, q); hcm.push(await cacMa()); }
+        T.same('gõ tên TP Hồ Chí Minh kiểu nào cũng ra đủ khách ở đó, chỉ khách ở đó', hcm, Array(9).fill(d.channels.flatMap((c) => d.rows.filter((r) => r.channel === c.key && r.province === 'TP HCM').map((r) => r.customer))));
         await tim(p, 'npp thu 25');
-        T.same('tìm đúng tên khách chỉ lệch tiền lẻ, tìm tên không có: "Không có khách nào khớp"', [await khong(), (await tim(p, 'không có ai tên này'), await khong())], Array(2).fill([0, '🔍 Không có khách nào khớp']));
+        T.same('tìm đúng tên khách chỉ lệch tiền lẻ, tìm tên không có: nói không có khách nào khớp, danh sách chỉ có khách còn số dư', [await khong(), (await tim(p, ' không có ai tên này '), await khong())],
+            ['npp thu 25', 'không có ai tên này'].map((q) => [0, `🔍 Không có khách nào khớp "${q}" Danh sách chỉ có khách còn số dư công nợ.`]));
+        await tim(p, 'npp thử 0'); await p.click('[data-filter="over"]'); await p.click('[data-channel="mt"]');
+        const dangLoc = await khong(); await p.click('[data-clear]');
+        T.same('đang lọc mà không ai khớp: nói đang lọc gì; "Bỏ lọc" về mọi kênh, mọi khách', [dangLoc, await p.evaluate(() => location.hash)], [[0, '🔍 Không có khách nào khớp "npp thử 0" Đang lọc: Vượt hạn mức, kênh MT Bỏ lọc'], '#/congno']);
+        await soMan('… chữ đang tìm còn nguyên', p, manDung(d, '', 'all', 'npp thử 0'));
+        await tim(p, ''); await p.click('[data-channel="khac"]'); await p.click('[data-filter="advance"]');
+        T.same('chỉ lọc, không tìm chữ nào, mà kênh không có ai', await khong(), [0, '🔍 Không có khách nào Đang lọc: Trả trước, kênh Khác Bỏ lọc']);
+        await p.click('[data-clear]');
         await tim(p, 'nẵng'); await p.click('[data-filter="late"]'); await p.click('[data-channel="npp"]');
         await soMan('kênh, lọc và tìm cùng lúc', p, manDung(d, 'npp', 'late', 'nẵng'));
         await tim(p, ''); await p.click('[data-filter="all"]');
@@ -256,8 +273,13 @@ const NHOM = {
         T.same('kênh chỉ có khách lệch tiền lẻ: có số, có câu giải thích, không nói "Không có công nợ"', await chu(r, the('dulich')), 'Du lịch Công nợ 1.750 ₫ Đã gồm 3 khách chỉ lệch dưới 1.000 ₫, không liệt kê.');
         await r.context().close();
         const q = await w.mo('#/congno');
-        T.same('không ai được đặt hạn mức: không có nút "Vượt hạn mức", không có cột Hạn mức', [await chuCua(q.locator('[data-filter]')), (await theDoc(q, 'npp')).cot.includes('Hạn mức')], [(manDung(await dsCua())).loc.map((x) => x.replace(' *', '')), false]);
+        T.same('không ai được đặt hạn mức: không có nút "Vượt hạn mức", không có cột hạn mức', [await chuCua(q.locator('[data-filter]')), (await theDoc(q, 'npp')).cot.some((x) => /hạn mức/i.test(x))], [(manDung(await dsCua())).loc.map((x) => x.replace(' *', '')), false]);
         await q.context().close();
+        const TY = [[99_950_000_000, '100 tỷ'], [99_949_999_999, '99,9 tỷ'], [12_149_999_999, '12,1 tỷ'], [9_950_000_000, '10,0 tỷ'], [9_949_999_999, '9,9 tỷ'], [-12_340_000_000, '-12,3 tỷ']], ty = dsBia();
+        ty.rows = TY.map(([debt], i) => ({ ...ty.rows[0], customer: `KH-ty-${i}`, channel: 'npp', debt, small: false }));
+        const t = await w.mo('#/congno', { chan: bia([], ty) });
+        T.same('từ 10 đến 100 tỷ có một số lẻ, ngoài khoảng đó viết như mọi màn', (await chuCua(t.locator(`${the('npp')} tr[data-st-row] td:nth-child(2) [title]`))), TY.map(([, x]) => x));
+        await t.context().close();
     },
 
     /** Bấm tiêu đề để sắp xếp, sang trang; mỗi kênh một bảng riêng; bấm cả dòng hay bấm tên đều mở trang của khách. */
@@ -269,8 +291,8 @@ const NHOM = {
         T.same('mặc định nợ nhiều trước; bấm Công nợ thì nợ ít trước', [await cot0(), await xep('debt')], [ma(npp), [['debt', 'ascending'], ma(npp.slice().sort((a, b) => a.debt - b.debt))]]);
         T.same('sắp theo Quá hạn', await xep('overdue'), [['overdue', 'descending'], ma(npp.slice().sort((a, b) => b.overdue - a.overdue))]);
         const l1 = await xep('oldest_days');
-        T.same('sắp theo Lâu nhất: nợ không rõ tuổi đứng sau mọi khách quá hạn biết ngày, trước khách còn trong hạn', [l1[0], l1[1].map((x) => theoLau(npp.find((r) => ma([r])[0] === x)))], [['oldest_days', 'descending'], npp.map(theoLau).sort((a, b) => b - a)]);
-        T.same('sắp theo tên, rồi bấm lần nữa', [await xep('customer_name'), await xep('customer_name')], [[['customer_name', 'descending'], ma(npp.slice().sort((a, b) => -vi(a, b)))], [['customer_name', 'ascending'], ma(npp.slice().sort(vi))]]);
+        T.same('sắp theo Trễ lâu nhất: nợ không rõ tuổi đứng sau mọi khách quá hạn biết ngày, trước khách còn trong hạn', [l1[0], l1[1].map((x) => theoLau(npp.find((r) => ma([r])[0] === x)))], [['oldest_days', 'descending'], npp.map(theoLau).sort((a, b) => b - a)]);
+        T.same('sắp theo tên: lần đầu A → Z, bấm nữa thì ngược lại', [await xep('customer_name'), await xep('customer_name')], [[['customer_name', 'ascending'], ma(npp.slice().sort(vi))], [['customer_name', 'descending'], ma(npp.slice().sort((a, b) => -vi(a, b)))]]);
         const trangSo = (k) => p.locator(`${the(k)} .kd-pager-info`).innerText().then(sq);
         T.same('đang ở trang cuối thì nút Sau tắt; dòng cộng không đổi theo trang; kênh khác đứng yên', [await trangSo('npp'), await p.locator(`${the('npp')} [data-st-page][data-dir="1"]`).isDisabled(), (await bang(p.locator(the('npp')))).cong, await mt(), await trangSo('mt')],
             ['Trang 3/3 · 24 dòng', true, theDung(d, 'npp').cong, mt1, 'Trang 1/2 · 12 dòng']);
@@ -283,6 +305,12 @@ const NHOM = {
         const truoc = await cot0();
         await p.click('[data-filter="all"]');
         T.same('đang sắp theo Quá hạn mà lọc "Trả trước": trả trước nhiều đứng đầu; bỏ lọc thì lại theo Quá hạn', [truoc, await cot0()], [ma(npp.filter(LOC.advance).reverse()), ma(npp.slice().sort((a, b) => b.overdue - a.overdue))]);
+        const so1 = p.locator(`${the('npp')} tr[data-st-row] td:nth-child(2) span`).first(); await so1.scrollIntoViewIfNeeded();
+        const o1 = await so1.boundingBox(), giua = o1.y + o1.height / 2, chu1 = await so1.innerText();
+        await p.mouse.move(o1.x + 1, giua); await p.mouse.down(); await p.mouse.move(o1.x + o1.width - 1, giua, { steps: 5 }); await p.mouse.up(); await cho(50);
+        T.same('kéo chuột bôi đen một con số để chép: không mở trang khách', await p.evaluate(() => [getSelection().toString(), location.hash]), [chu1, '#/congno']);
+        await p.mouse.click(o1.x + 5, giua); await cho(50); await p.mouse.click(o1.x + 5, giua); await cho(50); await T.yen(p);
+        T.check('… bấm một cái cho hết bôi đen, bấm nữa thì mở', /^#\/congno\/KH-npp/.test(await p.evaluate(() => location.hash)), await p.evaluate(() => location.hash));
         await p.context().close();
 
         for (const dt of CO) {
@@ -291,14 +319,20 @@ const NHOM = {
                 await (i === 2 ? q.locator(bam).click({ position: { x: 2, y: 2 } }) : q.click(bam)); await cho(50); await T.yen(q);
                 mo.push([await q.evaluate(() => decodeURIComponent(location.hash)), await chu(q, '.kd-view-banner-title')]);
                 await q.goBack(); await cho(50); await T.yen(q);
+                mo.at(-1).push(await q.evaluate(() => document.activeElement.tagName));
             }
-            T.same(`${ten(dt)}: bấm tên, bấm vào số, bấm chỗ trống cạnh tên: đều mở đúng khách đó`, [mo, goi.filter((x) => x.startsWith('get_customer_debt'))], [dich.map((r) => [`#/congno/${r.customer}`, r.customer_name]), dich.map((r) => `get_customer_debt ${r.customer}`)]);
+            T.same(`${ten(dt)}: bấm tên, bấm vào số, bấm chỗ trống cạnh tên: đều mở đúng khách đó`, [mo, goi.filter((x) => x.startsWith('get_customer_debt'))], [dich.map((r) => [`#/congno/${r.customer}`, r.customer_name, 'BODY']), dich.map((r) => `get_customer_debt ${r.customer}`)]);
             await q.focus(`${the('npp')} tr[data-i="1"] a`); await q.keyboard.press('Enter'); await cho(50); await T.yen(q);
-            const phim = await chu(q, '.kd-view-banner-title');
+            const phim = [await chu(q, '.kd-view-banner-title')];
             await q.goBack(); await cho(50); await T.yen(q);
-            const moThe = async (o) => { const [moi] = await Promise.all([q.context().waitForEvent('page'), q.click(o, { modifiers: ['Control'] })]); await moi.waitForURL(/congno\/KH-npp/); return decodeURIComponent(new URL(moi.url()).hash); };
+            phim.push(await q.evaluate(() => document.activeElement.textContent));
+            const moThe = async (o) => { const [moi] = await Promise.all([q.context().waitForEvent('page'), q.click(o, { modifiers: ['Control'] })]); await moi.waitForURL(/congno\/KH-npp/); const h = decodeURIComponent(new URL(moi.url()).hash); await moi.click('#kd-btn-back'); await cho(50); return [h, await moi.evaluate(() => location.hash)]; };
             const the2 = [await moThe(`${the('npp')} a.kd-no-name`), await moThe(`${the('npp')} tr[data-i="1"] td:nth-child(2)`)];
-            T.same(`${ten(dt)}: phím Enter trên tên cũng mở; Ctrl + bấm vào tên hay vào số thì mở thẻ mới, danh sách đứng yên`, [phim, the2, await q.evaluate(() => location.hash), q.loi], [dich[1].customer_name, dich.slice(0, 2).map((r) => `#/congno/${r.customer}`), '#/congno', []]);
+            T.same(`${ten(dt)}: phím Enter trên tên cũng mở, quay lại thì tiêu điểm ở đúng tên đó; Ctrl + bấm vào tên hay vào số thì mở thẻ mới, danh sách đứng yên; nút ← ở thẻ mới về danh sách`, [phim, the2, await q.evaluate(() => location.hash), q.loi],
+                [[dich[1].customer_name, dich[1].customer_name], dich.slice(0, 2).map((r) => [`#/congno/${r.customer}`, '#/congno']), '#/congno', []]);
+            const [ho] = await Promise.all([q.context().waitForEvent('page'), q.evaluate((h) => { window.open(h); }, `#/khach/${E(A)}`)]);
+            await ho.waitForURL(/khach/); await ho.evaluate(() => { window.cu = 1; }); await ho.click('#kd-btn-back'); await cho(50);
+            T.same(`${ten(dt)}: hồ sơ khách mở ở thẻ mới: nút ← vẫn về Tổng quan, trang không phải tải lại`, await ho.evaluate(() => [location.hash, window.cu]), ['#/', 1]);
             await q.context().close();
         }
     },
@@ -307,13 +341,14 @@ const NHOM = {
     async quaylai() {
         for (const dt of CO) {
             const hoi = [], p = await w.mo('#/congno', { dt, chan: bia(hoi) }), lan = () => hoi.filter((x) => x === 'get_debt_list').length, n = ten(dt), nav = dt ? '#kd-bottom-nav' : '#kd-desktop-nav';
-            const macDinh = (await choDang(p))[3];
+            const [, , , macDinh, ngang0] = await choDang(p);
             // Sắp theo tên trước: nhiều khách bằng nhau ở cột "> 90 ngày", thứ tự của họ không được phụ thuộc lần sắp này.
             await p.click('[data-filter="late"]'); for (const k of ['customer_name', 'customer_name', 'over_90', 'over_90']) await p.click(`${the('npp')} th[data-key="${k}"]`);
+            await p.evaluate((s) => { document.querySelector(s).scrollLeft = 130; }, `${the('npp')} .kd-ls-scroll`);
             await p.click(`${the('npp')} [data-st-page][data-dir="1"]`);
             await p.evaluate(() => window.scrollTo({ top: 640, behavior: 'instant' })); await cho(350);
             const cu = await choDang(p);
-            T.check(`${n}: chỗ đang xem khác hẳn lúc mở màn`, cu[1] === 640 && cu[3] !== macDinh && /Trang 2\/2/.test(cu[3]), cu.slice(0, 3));
+            T.check(`${n}: chỗ đang xem khác hẳn lúc mở màn${dt ? '; sang trang mà bảng vẫn ở cột đang xem' : ''}`, cu[1] === 640 && cu[3] !== macDinh && /Trang 2\/2/.test(cu[3]) && (!dt || cu[4][0] === 130), [...cu.slice(0, 3), cu[4]]);
             const ra = [];
             for (const [mo, ve] of [[`${the('npp')} a.kd-no-name`, () => p.goBack()], [`${the('npp')} tr[data-st-row] td:nth-child(2)`, () => p.click('#kd-btn-back')], [`${the('mt')} a.kd-no-name`, () => p.click('[data-all]')]]) {
                 await bamThang(p, mo);
@@ -321,7 +356,7 @@ const NHOM = {
                 await p.evaluate(() => window.scrollTo({ top: 90, behavior: 'instant' })); await cho(300);   // cuộn ở đây không được ghi vào chỗ đang xem của danh sách
                 ra.push([dang, await p.evaluate(() => /^#\/congno\/KH-/.test(location.hash)), (await ve(), await cho(50), await T.yen(p), J(await choDang(p)) === J(cu))]);
             }
-            T.same(`${n}: mở khách từ giữa danh sách thì thấy từ đầu trang; nút Quay lại của máy, nút ← của khung, "← Tất cả khách": đều về đúng lọc, thứ tự, trang, vị trí cuộn; không gọi lại danh sách`, [ra, lan()], [Array(3).fill([[1, 0], true, true]), 1]);
+            T.same(`${n}: mở khách từ giữa danh sách thì thấy từ đầu trang; nút Quay lại của máy, nút ← của khung, "← Tất cả khách": đều về đúng lọc, thứ tự, trang, vị trí cuộn dọc và ngang; không gọi lại danh sách`, [ra, lan()], [Array(3).fill([[1, 0], true, true]), 1]);
             const buoc = await p.evaluate(() => history.length);
             await p.evaluate((s) => { const o = document.querySelector(s); o.click(); o.click(); }, `${the('npp')} tr[data-st-row] td:nth-child(2)`); await cho(50); await T.yen(p);
             const dup = await p.evaluate(() => history.length);
@@ -341,7 +376,7 @@ const NHOM = {
             const [h2, , chu2, man2] = await choDang(p);
             T.same(`${n}: kênh và chữ đang tìm cũng còn`, [h2, chuTim, chu2, man2 === manTim], ['#/congno?kenh=npp', 'đà nẵng', 'đà nẵng', true]);
             await sang(p, '#/them'); await T.bam(p, `${nav} a[href="#/congno"]`);
-            T.same(`${n}: mở lại từ menu: mọi thứ về mặc định`, await choDang(p), ['#/congno', 0, '', macDinh]);
+            T.same(`${n}: mở lại từ menu: mọi thứ về mặc định`, await choDang(p), ['#/congno', 0, '', macDinh, ngang0]);
             await p.context().close();
         }
         // Trang khách không mở từ danh sách: "Tất cả khách" đi tới danh sách, không lùi về màn trước.
@@ -363,7 +398,7 @@ const NHOM = {
         const p = await w.mo('#/congno?kenh=npp', { chan: async (fn, a) => bia(hoi, dl[hoi.filter((x) => x === 'get_debt_list').length] || moi)(fn, a) });
         await tim(p, 'nẵng'); await p.click('[data-filter="late"]'); await cho(350);
         await T.bam(p, '#kd-btn-refresh');
-        T.same('Làm mới ở danh sách: gọi lại máy chủ, còn nguyên kênh, lọc, chữ đang tìm', [hoi, (await choDang(p)).filter((_x, i) => i !== 1 && i !== 3)], [Array(2).fill('get_debt_list'), ['#/congno?kenh=npp', 'nẵng']]);
+        T.same('Làm mới ở danh sách: gọi lại máy chủ, còn nguyên kênh, lọc, chữ đang tìm', [hoi, (await choDang(p)).filter((_x, i) => i === 0 || i === 2)], [Array(2).fill('get_debt_list'), ['#/congno?kenh=npp', 'nẵng']]);
         await soMan('… và mọi số là số mới', p, manDung(moi, 'npp', 'late', 'nẵng'));
         await p.context().close();
         const it = await dsCua(), lan = [dsBia(), it, dsBia(), it], m = await w.mo('#/congno', { chan: async (fn) => (fn === 'get_debt_list' ? lan.shift() : undefined) }), sau = `${the('npp')} [data-st-page][data-dir="1"]`;
@@ -372,15 +407,31 @@ const NHOM = {
         await soMan('đang ở trang 3 mà số mới chỉ còn một trang: đứng ở trang có khách', m, manDung(it));
         await T.bam(m, '#kd-btn-refresh'); await m.click('[data-filter="over"]'); await cho(300);
         await T.bam(m, '#kd-btn-refresh');
-        await soMan('đang lọc "Vượt hạn mức" mà nay không còn ai vượt: về Tất cả', m, manDung(it));
+        await soMan('đang lọc "Vượt hạn mức" mà nay không còn ai vượt: về Mọi khách', m, manDung(it));
         await m.context().close();
-        const goi = [], q = await w.mo(trang(MOI), { chan: async (fn) => { goi.push(fn); } });
-        await T.bam(q, '[data-period="m12"]'); goi.length = 0;
-        const cuon = () => q.evaluate(() => Math.round(scrollY));
-        await q.evaluate(() => window.scrollTo({ top: 120, behavior: 'instant' })); await cho(100); const truoc = await cuon();
-        await T.bam(q, '#kd-btn-refresh');
-        T.same('Làm mới ở trang khách: tải lại cả hai phần, kỳ sổ đang xem còn nguyên, không nhảy về đầu trang', [goi, await ky(q), truoc, await cuon()], [['get_customer_debt', 'get_ledger'], ['m12', '2025-12-24', ''], 120, 120]);
-        await q.context().close();
+        for (const dt of CO) {
+            const q = await w.mo('#/congno', { dt, chan: bia() }), ngang = `${the('npp')} .kd-ls-scroll`, cuon = (x, y) => q.evaluate(([s, l, t]) => { document.querySelector(s).scrollLeft = l; window.scrollTo({ top: t, behavior: 'instant' }); }, [ngang, x, y]);
+            await cuon(130, 700); const cu = await choDang(q); await T.bam(q, '#kd-btn-refresh'); const lam = await choDang(q);   // bấm ngay sau khi cuộn
+            await cho(300); await q.$eval(ngang, (e) => { e.scrollLeft = 70; }); const cu2 = await choDang(q); await cho(350); await q.reload(); await T.yen(q);
+            T.same(`${ten(dt)}, danh sách: cuộn dọc, cuộn ngang rồi Làm mới ngay, hay trình duyệt tự tải lại trang: đứng yên chỗ đang xem`, [cu[1], ...(dt ? [cu[4][0], cu2[4][0]] : []), J(lam) === J(cu), J(await choDang(q)) === J(cu2)], [700, ...(dt ? [130, 70] : []), true, true]);
+            await q.context().close();
+        }
+        const that = await soCua(MOI), soDai = { ...that, rows: Array.from({ length: 45 }, (_, i) => ({ ...that.rows[i % that.rows.length], voucher: `CT-THU-${i}` })) };
+        for (const dt of CO) {
+            const goi = [], q = await w.mo(trang(MOI), { dt, chan: async (fn) => { goi.push(fn); if (/debt|ledger/.test(fn)) await cho(120); return fn === 'get_ledger' ? soDai : undefined; } });
+            await T.bam(q, '[data-period="m12"]'); await q.click('#kd-no-bills th[data-key="owed"]'); await q.click('#kd-no-ledger [data-st-page][data-dir="1"]'); goi.length = 0;
+            /** Vị trí cuộn, kỳ, chữ của cả hai bảng. */
+            const cho_ = async () => [await q.evaluate(() => Math.round(scrollY)), await ky(q), await chu(q, '#kd-no-bills'), await chu(q, '#kd-no-ledger')];
+            const Y = 900, toi = () => q.evaluate((y) => window.scrollTo({ top: y, behavior: 'instant' }), Y);
+            await toi(); const cu = await cho_(), ra = [];
+            await T.bam(q, '#kd-btn-refresh'); ra.push(await cho_());   // bấm ngay sau khi cuộn
+            const lan2 = [...goi];
+            await toi(); await q.evaluate((s) => document.querySelector(s).click(), dt ? '#kd-bottom-nav a[href="#/them"]' : '#kd-desktop-nav a[href="#/npp"]'); await cho(50); await T.yen(q); await q.goBack(); await cho(50); await T.yen(q); ra.push(await cho_());
+            await toi(); await cho(300); await q.reload(); await T.yen(q); ra.push(await cho_());
+            T.same(`${ten(dt)}, trang khách: Làm mới, sang màn khác rồi quay lại, trình duyệt tự tải lại trang: vẫn kỳ sổ, thứ tự, trang của bảng, vị trí cuộn đang xem; Làm mới gọi lại cả hai phần`,
+                [cu[0], cu[1], /Trang 2\/3/.test(cu[3]), ra.map((x) => J(x) === J(cu) || x.slice(0, 2)), lan2, await q.$eval('#kd-no-one', (e) => e.getAttribute('style') || '')], [Y, ['m12', '2025-12-24', ''], true, [true, true, true], ['get_customer_debt', 'get_ledger'], '']);
+            await q.context().close();
+        }
     },
 
     /** Trang một khách: mọi số đủ chữ số, đúng như máy chủ trả về; bảng hoá đơn; câu giải thích. */
@@ -407,7 +458,17 @@ const NHOM = {
             const p = await w.mo(trang('KH-BIA-17'), { chan: async (fn) => (fn === 'get_customer_debt' ? x : fn === 'get_ledger' ? soCua(MOI) : undefined) });
             T.same(`hạn mức ${vuot ? 'đã vượt' : 'còn dư'}, 14 hoá đơn và nợ không có hoá đơn, hạn tạm tính, đến hạn hôm nay`, Object.entries(await khachDoc(p)), Object.entries(khachDung(x)));
             T.same('… hạn mức chỉ đỏ khi vượt; bảng hoá đơn chia trang, sắp xếp được', [await p.locator('.kd-no-figures:not(.kd-no-ages) .kd-kpi-value.danger').count(), await chu(p, '#kd-no-bills .kd-pager-info'),
-                (await p.click('#kd-no-bills th[data-key="owed"]'), (await bang(p.locator('#kd-no-bills'))).dong.map((r) => r[1]))], [vuot ? 2 : 1, 'Trang 2/2 · 15 dòng', [...bills.map((b) => b.owed), 1_234_567].sort((a, b) => b - a).map(du)]);
+                (await p.click('#kd-no-bills th[data-key="owed"]'), (await bang(p.locator('#kd-no-bills'))).dong.map((r) => r[1]))], [vuot ? 2 : 1, 'Trang 2/2 · 15 dòng', [...bills.map((b) => b.owed), 1_234_567].sort((a, b) => b - a).map(so)]);
+            await p.context().close();
+        }
+        // Khách trả trước: tiền chưa gắn trừ hết hoá đơn rồi vẫn dư. Phần dư đã ghi ở ô đầu trang, câu dưới bảng ghi riêng phần đã trừ.
+        const HET = 'Không có hoá đơn nào còn nợ.', KHONG = Object.fromEntries(['overdue', 'current', 'd1_30', 'd31_60', 'd61_90', 'over_90', 'unknown', 'oldest_days'].map((k) => [k, 0]));
+        for (const [ten_, unmatched, count, cau] of [
+            ['còn hai hoá đơn chưa gắn tiền', 8_000_000, 2, [HET, `Khách đã trả ${du(8e6)} (tiền hoặc hàng trả lại) chưa gắn vào hoá đơn nào; đã trừ ${du(5e6)} vào các hoá đơn cũ nhất, nhờ vậy 2 hoá đơn cũ coi như đã trả xong.`]],
+            ['không còn hoá đơn nào', 3_000_000, 0, [HET]]]) {
+            const x = { ...g, ...KHONG, debt: -3_000_000, bills: [], unmatched, settled: { count, amount: unmatched - 3_000_000 }, credit_limit: null, usage_pct: null, over_limit: false };
+            const p = await w.mo(trang(MOI), { chan: async (fn) => (fn === 'get_customer_debt' ? x : undefined) }), thay = await khachDoc(p);
+            T.same(`khách trả trước, ${ten_}: ô đầu trang ghi số trả trước, câu giải thích đúng`, [thay.so[0], thay.ghi, Object.entries(thay)], [['Khách đang trả trước', du(3e6)], cau, Object.entries(khachDung(x))]);
             await p.context().close();
         }
     },
@@ -430,21 +491,34 @@ const NHOM = {
             const goi = hoi.length, cu = J(await soDoc(p)), cau = [];
             await dat('#kd-no-to', '2026-10-31'); cau.push(await nhac());
             await dat('#kd-no-to', '0202-11-30'); cau.push(await nhac());
-            T.same(`${n}: ngày ngược, năm đang gõ dở: nhắc ngay cạnh ô, không hỏi máy chủ, sổ đang xem đứng yên`, [cau, hoi.length - goi, J(await soDoc(p)) === cu], [['Từ ngày phải trước đến ngày.', 'Năm chưa đủ bốn chữ số.'], 0, true]);
+            T.same(`${n}: ngày ngược, năm đang gõ dở: nhắc ngay cạnh ô, không hỏi máy chủ, sổ đang xem đứng yên`, [cau, hoi.length - goi, J(await soDoc(p)) === cu], [['Từ ngày phải trước đến ngày.', 'Năm phải đủ bốn chữ số.'], 0, true]);
             await dat('#kd-no-to', '2026-11-15');
             const sua = [await nhac(), hoi.at(-1)];
             await dat('#kd-no-from', ''); const den = await ky(p); await dat('#kd-no-to', '');
             T.same(`${n}: sửa lại đúng thì hết nhắc; bỏ trống một ô, rồi cả hai ô (= Tất cả)`, [sua, den, await ky(p), hoi.at(-1), hoi.filter((x) => x === 'get_customer_debt').length], [['', ['2026-11-01', '2026-11-15']], ['', '', '2026-11-15'], ['all', '', ''], ['', ''], 1]);
-            await T.bam(p, '[data-period="d90"]'); const truoc = hoi.length;
-            await p.focus('#kd-no-from'); for (const phim of ['ArrowRight', 'ArrowRight', 'Backspace']) await p.keyboard.press(phim);   // ô ngày của trình duyệt thử: tháng, ngày, năm
-            await cho(50); const dangGo = [(await ky(p))[0], hoi.length - truoc, await nhac()];
-            await p.keyboard.type('2025'); await cho(50); await T.yen(p);
-            T.same(`${n}: xoá năm trong ô Từ rồi gõ năm khác: ngày, tháng còn nguyên, không nhảy sang "Tất cả"`, [dangGo, await ky(p), hoi.at(-1)], [['d90', 0, ''], ['', '2025-09-25', ''], ['2025-09-25', '']]);
+            // Gõ bằng bàn phím. Ô ngày của trình duyệt thử: tháng, ngày, năm.
+            const KHONG = 'Ngày chưa đủ hoặc không có thật. Sổ bên dưới vẫn là kỳ xem trước đó.', veDau = async () => { await T.bam(p, '[data-period="d90"]'); hoi.length = 0; await p.focus('#kd-no-from'); };
+            const go = async (chu_, nghi = 700) => { for (const c of chu_) await p.keyboard.type(c); await cho(nghi); await T.yen(p); }, so90 = J(await (await veDau(), soDoc)(p)), dung = async () => [(await ky(p))[0], [...hoi], J(await soDoc(p)) === so90, await nhac()];
+            for (const phim of ['ArrowRight', 'ArrowRight', 'Backspace']) await p.keyboard.press(phim);
+            await cho(50); const dangGo = await dung(); await cho(650); const ngung = await dung(); await go('2025');
+            T.same(`${n}: xoá năm trong ô Từ rồi gõ năm khác: ngày, tháng còn nguyên, không nhảy sang "Tất cả"; ngừng tay giữa chừng thì được nhắc, gõ đủ thì hết nhắc`, [dangGo, ngung, await ky(p), hoi, await nhac()],
+                [['d90', [], true, ''], ['d90', [], true, KHONG], ['', '2025-09-25', ''], [['2025-09-25', '']], '']);
+            const go2 = []; for (const x of ['11152026', '11312026', '010520266']) { await veDau(); await go(x); go2.push([x, await dung()]); }
+            await p.evaluate(() => document.getElementById('kd-no-from').removeAttribute('max'));   // trình duyệt không chặn năm dài hơn bốn chữ số
+            await veDau(); await go('010520266'); go2.push([await p.inputValue('#kd-no-from'), await dung()]);
+            T.same(`${n}: gõ cả ngày: gõ xong mới hỏi máy chủ một lần; ngày không có thật (31/11), năm dư chữ số: nhắc ngay cạnh ô, không hỏi, sổ đang xem đứng yên`, go2,
+                [['11152026', ['', [['2026-11-15', '']], false, '']], ['11312026', ['d90', [], true, KHONG]], ...['010520266', '20266-01-05'].map((x) => [x, ['d90', [], true, 'Năm phải đủ bốn chữ số.']])]);
+            await veDau(); await go('11152026', 0); const chua = [...hoi]; await p.focus('[data-all]'); await cho(50); await T.yen(p);
+            await veDau(); await p.focus('#kd-no-to'); await go('0101', 0); await p.focus('[data-all]'); await cho(50); const doDang = await dung(); await dat('#kd-no-from', KY.d90);
+            T.same(`${n}: gõ xong rời ô thì xem ngay; rời ô khi mới gõ nửa ngày thì được nhắc; chọn lại đúng ngày đang xem thì không hỏi lại`, [chua, doDang, [...hoi]], [[], ['d90', [], true, KHONG], []]);
+            await veDau(); await go('11152026', 0); await sang(p, trang(A)); await cho(600);
+            T.same(`${n}: gõ ngày rồi sang khách khác ngay: khách sau vẫn mở kỳ 90 ngày của mình`, [await chu(p, '.kd-view-banner-title'), await ky(p)], [A, ['d90', KY.d90, '']]);
+            await p.goBack(); await cho(50); await T.yen(p);
             await dat('#kd-no-from', '2026-11-10');
             await T.bam(p, '.kd-no-nav a:last-child'); const hoSo = await p.evaluate(() => location.hash);
             await p.goBack(); await cho(50); await T.yen(p);
             T.same(`${n}: sang hồ sơ khách rồi quay lại: vẫn kỳ đang xem`, [hoSo, await ky(p), hoi.at(-1)], [`#/khach/${E(MOI)}`, ['', '2026-11-10', ''], ['2026-11-10', '']]);
-            T.check('… các kỳ thử có kỳ nhiều hơn một trang, có kỳ ít dòng', Math.max(...dong) > 10 && Math.min(...dong) < 10, dong);
+            T.check('… các kỳ thử có kỳ nhiều hơn một trang, có kỳ ít dòng', Math.max(...dong) > 20 && Math.min(...dong) < 10, dong);
             await T.sach(p, `sổ chi tiết ${n}`);
             await p.context().close();
         }
@@ -457,6 +531,11 @@ const NHOM = {
         const that = await soCua(MOI), LOAI_ = Object.keys(LOAI), nhieu = { ...that, opening: -5e6, rows: that.rows.slice(0, 6).map((r, i) => ({ ...r, kind: LOAI_[i], voucher: i === 0 ? '' : r.voucher, debit: i === 1 ? 750_000 : r.debit, credit: i === 1 ? 250_000 : r.credit })) };
         for (const balance of [3_210_000, -4_000_000]) {
             const x = { ...nhieu, more: { count: 1234, balance } }, p = await w.mo(trang(MOI), { chan: async (fn) => (fn === 'get_ledger' ? x : undefined) });
+            if (balance > 0) {
+                const dai = { ...x, rows: Array.from({ length: 1000 }, (_, i) => ({ ...x.rows[1], voucher: `CT-THU-${i}` })) }, q = await w.mo(trang(MOI), { chan: async (fn) => (fn === 'get_ledger' ? dai : undefined) });
+                T.same('sổ 1.000 chứng từ: 20 dòng một trang, số dòng viết có dấu chấm', [await q.locator('#kd-no-ledger tr[data-st-row]').count(), await chu(q, '#kd-no-ledger .kd-pager-info')], [20, 'Trang 1/50 · 1.000 dòng']);
+                await q.context().close();
+            }
             T.same(`sổ quá dài: nói còn bao nhiêu chứng từ cũ hơn, trước đó khách ${balance < 0 ? 'trả trước' : 'nợ'} bao nhiêu; đủ sáu loại chứng từ, tờ vừa tăng vừa giảm, tờ không có số`, Object.entries(await soDoc(p)), Object.entries(soDung(x)));
             await p.context().close();
         }
@@ -562,8 +641,10 @@ const NHOM = {
     /** Bảy bề rộng: không tràn ngang, không cắt chữ, với số của dữ liệu thử và số lớn gấp nghìn lần. */
     async rong() {
         const LON = (x) => (typeof x === 'number' ? x * 1000 : Array.isArray(x) ? x.map(LON) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, /days|count|owing|late|over_limit|usage/.test(k) && typeof v !== 'object' ? v : LON(v)])) : x);
-        const lon = { chan: async (fn) => (fn === 'get_debt_list' ? dsBia(1000) : fn === 'get_customer_debt' ? LON(await khachCua(MOI)) : fn === 'get_ledger' ? LON(await soCua(MOI)) : undefined) };
-        const MAN = [['danh sách', '#/congno'], ['danh sách, số lớn', '#/congno', lon], [MOI, trang(MOI)], [A, trang(A)], [C, trang(C)], ['trang khách, số lớn', trang(MOI), lon]], viec = [320, 345, 360, 390, 768, 1024, 1366], khuat = [], lo = [], ngayCat = [], thap = [];
+        const la = (x) => ({ ...x, ...Object.fromEntries(['unknown', 'overdue', 'debt'].map((k) => [k, x[k] + 1_234_567])) });   // sáu ô tuổi nợ
+        const lon = { chan: async (fn) => (fn === 'get_debt_list' ? dsBia(1000) : fn === 'get_customer_debt' ? LON(la(await khachCua(MOI))) : fn === 'get_ledger' ? LON(await soCua(MOI)) : undefined) };
+        const chuc = dsBia(50); chuc.totals.advance = 950_000;   // "950.000 ₫": chữ số dài nhất mà một thẻ có thể ghi
+        const MAN = [['danh sách', '#/congno'], ['danh sách, số lớn', '#/congno', lon], ['danh sách, hàng chục tỷ', '#/congno', { chan: bia([], chuc) }], [MOI, trang(MOI)], [A, trang(A)], [C, trang(C)], ['trang khách, số lớn', trang(MOI), lon]], viec = [320, 345, 360, 390, 768, 1024, 1366], khuat = [], lo = [], ngayCat = [], thap = [], be = [], che = [];
         await Promise.all([0, 1, 2].map(async () => {
             while (viec.length) {
                 const rong = viec.shift();
@@ -575,44 +656,72 @@ const NHOM = {
                         const phai = e.getBoundingClientRect().right;
                         return [e.closest('[data-card], #kd-no-bills, #kd-no-ledger').id || 'ds', [...e.querySelectorAll('th')].filter((c) => c.getBoundingClientRect().right > phai + 1).map((c) => c.textContent.replace(/[↕▲▼]/, '').replace(/\s+/g, ' ').trim())];
                     }))]);
-                    lo.push(...(await p.$$eval('#kd-view .kd-ls-table :is(td, th)', (l) => l.filter((e) => {
-                        const c = document.createRange(), o = e.getBoundingClientRect();
+                    lo.push(...(await p.$$eval('#kd-view .kd-ls-table :is(td, th), #kd-view .kd-kpi-value', (l) => l.filter((e) => {
+                        const c = document.createRange(), o = (e.closest('.kd-kpi-card') || e).getBoundingClientRect();
                         c.selectNodeContents(e);
                         const x = c.getBoundingClientRect();
                         return x.width && (x.left < o.left - 0.5 || x.right > o.right + 0.5);
                     }).map((e) => e.innerText.replace(/\s+/g, ' ').trim()))).map((x) => [rong, nhan, x]));
+                    // Chữ của từng ô phải là thứ nằm trên cùng ở chỗ đó, không bị cột dính bên trái đè lên
+                    che.push(...(await p.$$eval('#kd-no-bills :is(th, tr[data-st-row] td), #kd-no-ledger :is(th, tr[data-i="0"] td)', (l) => l.filter((e) => {
+                        const c = document.createRange();
+                        e.scrollIntoView({ block: 'center' }); c.selectNodeContents(e);
+                        const x = c.getBoundingClientRect();
+                        return x.width && !e.contains(document.elementFromPoint((x.left + x.right) / 2, (x.top + x.bottom) / 2));
+                    }).map((e) => e.innerText.replace(/\s+/g, ' ').trim()))).map((x) => [rong, nhan, x]));
                     if (nhan === MOI) ngayCat.push([rong, await thuaChoNgay(p, 'kd-no-from')]);
+                    be.push(...(await p.$$eval('.kd-no-figures .kd-kpi-card, #kd-no-stats .kd-kpi-card', (l) => l.map((e) => { const c = (s) => parseFloat(getComputedStyle(e.querySelector(s)).fontSize); return [e.innerText.replace(/\s+/g, ' '), c('.kd-kpi-value'), e.closest('#kd-no-stats') ? 10 : c('.kd-kpi-label')]; })))
+                        .filter(([, a, b]) => a < b).map((x) => [rong, nhan, ...x]));
                     if (rong < 576) thap.push(...(await p.$$eval('#kd-view :is(.kd-no-channels a, .kd-no-chip, .kd-no-go)', (l) => l.map((e) => [e.textContent.trim(), e.getBoundingClientRect().height]))).filter(([, cao]) => cao < 36).map((x) => [rong, nhan, ...x]));
                     await p.context().close();
                 }
             }
         }));
-        T.same('mọi bảng, mọi bề rộng: chữ và số nằm trọn trong ô của nó', lo, []);
+        T.same('mọi bảng, mọi thẻ số, mọi bề rộng: chữ và số nằm trọn trong ô của nó', lo, []);
+        T.same('trang một khách: không ô nào của hai bảng bị ô khác che', che, []);
         T.same('điện thoại: viên kênh, nút lọc, nút kỳ, hai nút ở đầu trang khách cao từ 36px', thap, []);
         T.same('ô ngày của sổ: ở bề rộng nào cũng thấy đủ ngày, tháng, năm', [ngayCat.length, ngayCat.filter(([, thua]) => !(thua <= 0))], [7, []]);
         const an = (f) => khuat.flatMap(([rong, nhan, l]) => l.filter(([k, cot]) => cot.length && f(rong, k, cot)).map((x) => [rong, nhan, ...x]));
         T.same('sổ chi tiết: ở bề rộng nào cũng thấy đủ các cột, không phải cuộn ngang', an((_r, k) => k === 'kd-no-ledger'), []);
-        T.same('danh sách: từ 360px thấy ngay Công nợ, Quá hạn, Lâu nhất; từ 1024px thấy mọi cột', an((r, k, cot) => k === 'ds' && r >= 360 && (r >= 1024 || cot.some((c) => /Công nợ|Quá hạn|Lâu nhất/.test(c)))), []);
-        T.same('hoá đơn còn nợ: từ 360px thấy ngay Còn nợ, Quá hạn; từ 768px thấy mọi cột', an((r, k, cot) => k === 'kd-no-bills' && r >= 360 && (r >= 768 || cot.some((c) => /Còn nợ|Quá hạn/.test(c)))), []);
+        T.same('danh sách: từ 360px thấy ngay Công nợ, Quá hạn, Trễ lâu nhất; từ 1024px thấy mọi cột', an((r, k, cot) => k === 'ds' && r >= 360 && (r >= 1024 || cot.some((c) => /Công nợ|Quá hạn|Trễ lâu nhất/.test(c)))), []);
+        T.same('hoá đơn còn nợ: ở bề rộng nào cũng thấy đủ các cột, không phải cuộn ngang', an((_r, k) => k === 'kd-no-bills'), []);
+        T.same('thẻ số: số tiền không nhỏ hơn nhãn của nó; bốn số một hàng trên điện thoại từ 10px', be, []);
+        for (const [rong, cao, it] of [[360, 616, 2], [390, 664, 3], [412, 732, 4], [430, 739, 4]]) {
+            const p = await w.mo('#/congno?kenh=khac', { dt: true, rong, chan: bia() });
+            await p.setViewportSize({ width: rong, height: cao });
+            /** Các nút của một hàng: mấy hàng, nút đang chọn có nằm trọn trong màn không. */
+            const hang = (s, chon) => p.$eval(s, (h, c) => { const l = [...h.children].map((e) => Math.round(e.getBoundingClientRect().top)), k = h.getBoundingClientRect(), x = h.querySelector(c).getBoundingClientRect(); return [new Set(l).size, x.left >= k.left && x.right <= k.right]; }, chon);
+            const kenh = await hang('.kd-no-channels', '.kd-active');
+            await p.click('[data-filter="over"]'); const loc_ = await hang('.kd-no-tools .kd-no-chips', '[aria-pressed="true"]'); await p.click('[data-filter="all"]'); await p.click('[data-channel=""]');
+            const thay = await p.evaluate(() => { const day = document.querySelector('#kd-bottom-nav').getBoundingClientRect().top; return [[...document.querySelectorAll('tr[data-st-row]')].filter((r) => r.getBoundingClientRect().bottom <= day).length,
+                new Set([...document.querySelectorAll('#kd-no-stats .kd-kpi-card')].map((e) => Math.round(e.getBoundingClientRect().top))).size]; });
+            T.check(`${rong}×${cao}: mở tab là thấy trọn ít nhất ${it} khách; kênh, bốn số, nút lọc mỗi thứ một hàng, nút đang chọn không bị khuất`, J([kenh, loc_, thay[1]]) === J([[1, true], [1, true], 1]) && thay[0] >= it, J([kenh, loc_, thay]));
+            // Bấm vào ô tìm: ô lên sát dưới đầu trang, gõ tới khi còn một khách hay không còn ai thì ô vẫn đứng đó.
+            const oTim = () => p.evaluate(() => Math.round(document.getElementById('kd-no-q').getBoundingClientRect().top - document.querySelector('.kd-header').getBoundingClientRect().bottom)), cho_ = [];
+            await p.click('#kd-no-q'); cho_.push(await oTim()); for (const q of ['npp thử 0', 'npp thử 01', 'không có ai']) { await tim(p, q); cho_.push(await oTim()); }
+            await p.evaluate(() => document.activeElement.blur()); cho_.push(await oTim());
+            T.same(`${rong}×${cao}: bấm vào ô tìm thì ô lên sát đầu trang và đứng yên khi danh sách ngắn lại`, cho_, Array(5).fill(8));
+            await p.context().close();
+        }
     },
 
     /** Các màn khác có đường vào đây, tới đúng kênh, đúng khách; số bên đó và số ở đây là một. */
     async duongvao() {
         for (const dt of CO) {
             const p = await w.mo('#/them', { dt }), ra = [], n = ten(dt), theSo = (s) => p.locator('#kd-no-stats .kd-kpi-card', { hasText: s }).locator('.kd-kpi-value').innerText().then(sq);
-            const vao = async (h, nhan) => { await sang(p, h); const a = p.locator('#kd-view a.kd-no-more'), x = [await a.count(), sq(await a.innerText())]; await a.click(); await cho(50); await T.yen(p); return [...x, await p.evaluate(() => decodeURIComponent(location.hash)), nhan]; };
+            const vao = async (h, nhan) => { await sang(p, h); const a = p.locator('#kd-view a.kd-no-more'), x = [await a.count(), sq(await a.innerText()), (await a.boundingBox()).height >= 36]; await a.click(); await cho(50); await T.yen(p); return [...x, await p.evaluate(() => decodeURIComponent(location.hash)), nhan]; };
             for (const k of ['npp', 'mt', 'dulich']) {
                 await sang(p, `#/ql-debt?k=${k}`);
                 const kia = await Promise.all(['Tổng công nợ', 'Nợ quá hạn', 'Trong hạn'].map(async (s) => (await oSo(p, s))[0]));
-                ra.push([...await vao(`#/ql-debt?k=${k}`, k), J(kia) === J(await Promise.all(['Tổng công nợ', 'Nợ quá hạn', 'Trong hạn'].map(theSo))) || kia]);
+                ra.push([...await vao(`#/ql-debt?k=${k}`, k), J(kia) === J(await Promise.all(['Tổng nợ', 'Quá hạn', 'Trong hạn'].map(theSo))) || kia]);
             }
-            T.same(`${n}: Quản lý kênh › Công nợ: "Xem từng khách" mở đúng kênh, ba số hai bên như nhau`, ra, ['npp', 'mt', 'dulich'].map((k) => [1, 'Xem từng khách', `#/congno?kenh=${k}`, k, true]));
-            T.same(`${n}: Tổng quan, Kênh NPP`, [await vao('#/', ''), await vao('#/npp', 'npp')], [[1, 'Xem từng khách', '#/congno', ''], [1, 'Xem từng khách', '#/congno?kenh=npp', 'npp']]);
+            T.same(`${n}: Quản lý kênh › Công nợ: "Xem từng khách" mở đúng kênh, ba số hai bên như nhau`, ra, ['npp', 'mt', 'dulich'].map((k) => [1, 'Xem từng khách', true, `#/congno?kenh=${k}`, k, true]));
+            T.same(`${n}: Tổng quan, Kênh NPP`, [await vao('#/', ''), await vao('#/npp', 'npp')], [[1, 'Xem từng khách', true, '#/congno', ''], [1, 'Xem từng khách', true, '#/congno?kenh=npp', 'npp']]);
             for (const [kh, k] of [[MOI, 'npp'], [MT1, 'mt']]) {
                 await sang(p, `#/khach/${E(kh)}`); const no = [(await oSo(p, 'Công nợ'))[0]], a = await vao(`#/khach/${E(kh)}`, '');
                 await sang(p, `#/ql-khach?k=${k}&c=${E(kh)}`); no.push((await oSo(p, 'Tổng công nợ'))[0]);
                 const b = await vao(`#/ql-khach?k=${k}&c=${E(kh)}`, ''), d = await khachCua(kh);
-                T.same(`${n}: hồ sơ khách và Chi tiết khách của ${kh}: "Chi tiết công nợ" mở đúng khách, cùng một số nợ`, [a, b, no, await chu(p, '.kd-no-figures .kd-kpi-value')], [...Array(2).fill([1, 'Chi tiết công nợ', `#/congno/${kh}`, '']), Array(2).fill(tien(d.debt)), du(d.debt)]);
+                T.same(`${n}: hồ sơ khách và Chi tiết khách của ${kh}: "Chi tiết công nợ" mở đúng khách, cùng một số nợ`, [a, b, no, await chu(p, '.kd-no-figures .kd-kpi-value')], [...Array(2).fill([1, 'Chi tiết công nợ', true, `#/congno/${kh}`, '']), Array(2).fill(tien(d.debt)), du(d.debt)]);
             }
             T.same(`${n}: các lượt trên không lỗi`, p.loi, []);
             await p.context().close();

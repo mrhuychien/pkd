@@ -3,14 +3,15 @@
 // thẻ): dùng khi phải so các cột số với nhau. Trả CHUỖI HTML; trạng thái giữ trong sổ, sự kiện bắt ở document (gắn một lần).
 // Lọc / tìm làm TRƯỚC khi đưa rows vào; đổi bộ lọc → gọi sortTable() mới (về trang 1).
 
-import { escapeHtml } from '../lib/format.js';
+import { escapeHtml, formatNumber } from '../lib/format.js';
 import { emptyState } from './empty-state.js';
 
 const REG = new Map();
 let seq = 0;
 
 /**
- * @param {Array<{key,label,render?,sortable?,sortValue?,align?}>} opts.columns  ô không có giá trị xếp như số nhỏ nhất
+ * @param {Array<{key,label,render?,sortable?,sortValue?,align?,firstDir?}>} opts.columns  ô không có giá trị xếp như số nhỏ nhất;
+ *        firstDir: chiều của lần bấm tiêu đề đầu tiên, mặc định 'desc'
  * @param {Array<object>} opts.rows
  * @param {number}   [opts.pageSize=10]
  * @param {string}   [opts.sortKey]   sắp xếp ban đầu
@@ -92,29 +93,35 @@ function inner(id) {
         st.columns.map((c) => `<td class="${left(c)}">${cell(c, r)}</td>`).join('')}</tr>`).join('');
     const totalRow = st.totalRow ? `<tr class="kd-ls-row-total">${
         st.columns.map((c) => `<td class="${left(c)}">${st.totalRow[c.key] ?? ''}</td>`).join('')}</tr>` : '';
-    const scroll = st.scrollButtons ? `<div class="kd-ls-table-bar"><span>${total} dòng</span>
+    const scroll = st.scrollButtons ? `<div class="kd-ls-table-bar"><span>${formatNumber(total)} dòng</span>
         <button type="button" class="kd-btn-sm" data-st-scroll="${id}" data-dir="-1" aria-label="Cuộn trái">◀</button>
         <button type="button" class="kd-btn-sm" data-st-scroll="${id}" data-dir="1" aria-label="Cuộn phải">▶</button></div>` : '';
     const pager = pages > 1 ? `<div class="kd-pager">
         <button type="button" class="kd-pager-btn" data-st-page="${id}" data-dir="-1" ${st.page <= 0 ? 'disabled' : ''}>‹ Trước</button>
-        <span class="kd-pager-info">Trang ${st.page + 1}/${pages} · ${total} dòng</span>
+        <span class="kd-pager-info">Trang ${st.page + 1}/${pages} · ${formatNumber(total)} dòng</span>
         <button type="button" class="kd-pager-btn" data-st-page="${id}" data-dir="1" ${st.page >= pages - 1 ? 'disabled' : ''}>Sau ›</button></div>` : '';
     return `${scroll}<div class="kd-ls-scroll"><table class="kd-ls-table"><thead><tr>${head}</tr></thead>
         <tbody>${body}${totalRow}</tbody></table></div>${pager}`;
 }
 
-function redraw(id, keepScroll = true) {
+function redraw(id) {
     const el = document.querySelector(`[data-st="${id}"]`);
     if (!el) { REG.delete(id); return; }
     const x = el.querySelector('.kd-ls-scroll')?.scrollLeft || 0, focused = el.contains(document.activeElement) ? document.activeElement : null;
     const key = focused?.closest('[data-st-sort]')?.dataset.key, dir = focused?.dataset.stPage && focused.dataset.dir;
     el.innerHTML = inner(id);
-    if (keepScroll) el.querySelector('.kd-ls-scroll').scrollLeft = x;
+    el.querySelector('.kd-ls-scroll').scrollLeft = x;
     // Vẽ lại làm mất tiêu điểm bàn phím: trả về đúng tiêu đề / nút trang vừa bấm (nút đã tắt ở trang đầu, cuối → nút kia).
     const pagers = [...el.querySelectorAll('[data-st-page]:not([disabled])')];
     const again = key ? [...el.querySelectorAll('[data-st-sort]')].find((th) => th.dataset.key === key)?.querySelector('button')
         : dir ? pagers.find((b) => b.dataset.dir === dir) || pagers[0] : null;
     again?.focus({ preventScroll: true });
+}
+
+/** Vừa kéo chuột bôi đen chữ trong dòng này (để chép một con số): không phải bấm vào dòng. */
+function selecting(tr) {
+    const s = window.getSelection();
+    return !!s && !s.isCollapsed && tr.contains(s.anchorNode);
 }
 
 document.addEventListener('click', (e) => {
@@ -123,7 +130,7 @@ document.addEventListener('click', (e) => {
         const st = REG.get(th.dataset.stSort);
         if (!st) return;
         const key = th.dataset.key;
-        st.sortDir = st.sortKey === key && st.sortDir === 'desc' ? 'asc' : 'desc';
+        st.sortDir = st.sortKey === key ? (st.sortDir === 'desc' ? 'asc' : 'desc') : st.columns.find((c) => c.key === key).firstDir || 'desc';
         st.sortKey = key;
         st.page = 0;
         applySort(st);
@@ -137,7 +144,7 @@ document.addEventListener('click', (e) => {
         if (!st) return;
         const pages = Math.max(1, Math.ceil(st.rows.length / st.pageSize));
         st.page = Math.min(Math.max(0, st.page + Number(pg.dataset.dir)), pages - 1);
-        redraw(pg.dataset.stPage, false);
+        redraw(pg.dataset.stPage);
         changed(st);
         return;
     }
@@ -148,7 +155,7 @@ document.addEventListener('click', (e) => {
         return;
     }
     const tr = e.target.closest('[data-st-row]');
-    if (tr && !e.target.closest('a')) {
+    if (tr && !e.target.closest('a') && !selecting(tr)) {
         const st = REG.get(tr.dataset.stRow);
         if (st?.onRowClick) st.onRowClick(st.rows[Number(tr.dataset.i)], e);
     }

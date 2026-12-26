@@ -31,7 +31,10 @@ document.getElementById('kd-btn-refresh')?.addEventListener('click', () => {
 
 // ─── 4. Header back button ────────────────────────────────────────────
 document.getElementById('kd-btn-back')?.addEventListener('click', () => {
-    history.length > 1 ? history.back() : router.navigate('/');
+    if (history.length > 1) { history.back(); return; }
+    // Thẻ mới mở thẳng vào trang chi tiết (#/congno/<mã>): về danh sách của mục đó; các trang khác về Tổng quan.
+    const [, top, detail] = location.hash.split('/');
+    router.navigate(detail && simple.includes(`/${top}`) ? `/${top}` : '/');
 });
 
 // ─── 5. Lazy-load views (code-split per route) ──────────────────────────

@@ -1396,7 +1396,8 @@ a.kd-ls-go, a.kd-ls-go:hover { width: auto; display: inline-flex; color: #fff; t
 }
 
 /* ═══ Công nợ (#/congno, #/congno/<mã>: views/congno.js, views/congno-khach.js) — mọi lớp bắt đầu kd-no-; bảng là kd-ls- ═══ */
-.kd-no-more { display: inline-block; padding-top: .4rem; font-size: .8rem; letter-spacing: 0; }   /* đường dẫn vào đây từ thẻ công nợ của các màn khác */
+/* Đường dẫn vào đây từ thẻ công nợ của các màn khác; lề âm: vùng chạm cao thêm mà thẻ không cao thêm */
+.kd-no-more { display: inline-block; margin: -.15rem 0 -.6rem; padding: .55rem 0 .6rem; font-size: .8rem; letter-spacing: 0; }
 .kd-no-channels { margin: 0 0 .75rem; }
 .kd-no-stats { margin-top: 0; }
 .kd-no-tools { align-items: center; gap: .6rem 1rem; margin: 1rem 0 .75rem; }
@@ -1415,8 +1416,13 @@ a.kd-ls-go, a.kd-ls-go:hover { width: auto; display: inline-flex; color: #fff; t
 .kd-no-head small { font-size: .78rem; font-weight: 500; letter-spacing: 0; color: var(--kd-text-2); }
 .kd-no-head > div { flex: 1 0 100%; font-size: .82rem; letter-spacing: 0; color: var(--kd-text-2); }
 .kd-no-head i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
-.kd-no-late { color: #b91c1c; font-weight: 700; }   /* đậm hơn --kd-danger: chữ nhỏ trên nền trắng mới đọc rõ */
+/* Đỏ, vàng đậm hơn --kd-danger, --kd-warning, nhãn đậm hơn thẻ số của các màn khác: chữ nhỏ trên nền trắng mới đọc rõ */
+.kd-no-late { color: #b91c1c; font-weight: 700; }
+.kd-no-stats .kd-kpi-value.danger, .kd-no-figures .kd-kpi-value.danger { color: #b91c1c; }
+.kd-no-figures .kd-kpi-value.warning { color: #b45309; }
+.kd-no-stats .kd-kpi-label, .kd-no-figures .kd-kpi-label, .kd-no-figures .kd-text-muted { color: var(--kd-text-2); }
 .kd-no-table:not(.kd-no-sheet) td:first-child { white-space: normal; min-width: 11rem; max-width: 20rem; overflow-wrap: anywhere; }
+.kd-no-clear { display: block; margin: -1.5rem auto 1.5rem; }
 .kd-no-how { margin: 1rem 0 0; padding-left: 1.1rem; font-size: .78rem; line-height: 1.6; color: var(--kd-text-2); }
 /* Trang của một khách */
 .kd-no-nav { display: flex; justify-content: space-between; gap: .5rem; margin-bottom: .75rem; }
@@ -1425,17 +1431,21 @@ a.kd-no-go { display: inline-flex; align-items: center; padding: 8px 14px; borde
 .kd-no-title { margin: 1rem 0 .5rem; }
 .kd-no-figures .kd-kpi-card { container-type: inline-size; }
 .kd-no-period { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .6rem 1rem; }
-.kd-no-flow { display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; margin: .75rem 0; padding: .7rem 1rem; border-radius: var(--kd-radius-sm); background: var(--kd-surface-2); }
+.kd-no-flow { display: flex; flex-wrap: wrap; margin: .75rem 0; padding: .7rem 1rem .4rem; border-radius: var(--kd-radius-sm); background: var(--kd-surface-2); }
+.kd-no-flow > div { margin: 0 1.75rem .3rem 0; }   /* lề, không dùng gap: Safari trước 14.1 không có gap cho flex, bốn số dính liền nhau */
 .kd-no-flow dt { font-size: .75rem; color: var(--kd-text-2); }
 .kd-no-flow dd { font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .kd-no-sheet td { vertical-align: top; }
+.kd-no-code { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }   /* số chứng từ không gãy ở dấu gạch nối */
 .kd-no-quiet { padding: 1.5rem 0; text-align: center; color: var(--kd-text-2); }
 @media (min-width: 576px) {
     .kd-no-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .kd-no-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
     .kd-no-figures .kd-kpi-value { font-size: 1.35rem; font-size: min(1.35rem, 10cqi); }   /* vừa số đủ chữ số tới hàng chục tỷ */
     .kd-no-ages { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    #kd-no-bills th { white-space: nowrap; }   /* năm cột, thừa chỗ: tiêu đề một dòng */
+}
+@media (min-width: 576px) and (max-width: 639px) {
+    .kd-no-six { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 576px) and (max-width: 1199px) {
     .kd-no-table .kd-ls-table { font-size: .86rem; letter-spacing: 0; }
@@ -1444,6 +1454,9 @@ a.kd-no-go { display: inline-flex; align-items: center; padding: 8px 14px; borde
 }
 @media (min-width: 992px) {
     .kd-no-figures { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+}
+@media (min-width: 992px) and (max-width: 1279px) {
+    .kd-no-six { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row; }   /* sáu ô một hàng thì số nhỏ hơn nhãn */
 }
 @media (max-width: 575px) {
     /* Trang của một khách: mỗi con số một dòng, nhãn bên trái, số đủ chữ số bên phải */
@@ -1456,35 +1469,46 @@ a.kd-no-go { display: inline-flex; align-items: center; padding: 8px 14px; borde
     .kd-no-figures:not(.kd-no-ages) .kd-kpi-card:first-child .kd-kpi-value { font-size: 1.35rem; }
     .kd-no-figures .kd-kpi-sub { flex: 1 0 100%; margin: 0; text-align: right; }
     .kd-no-ages .kd-kpi-card { padding: .35rem 1rem; }
-    /* Phần trên danh sách thu lại cho thấy ngay vài khách đầu */
-    .kd-no-top .kd-view-banner { padding: .6rem 1rem; margin-bottom: .6rem; }
-    .kd-no-top .kd-view-banner > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .6rem; }
-    .kd-no-top .kd-view-banner-title { font-size: 1.1rem; }
-    .kd-no-top .kd-view-banner-subtitle { margin: 0; font-size: .75rem; letter-spacing: 0; }
-    .kd-no-channels { gap: .35rem; margin-bottom: .6rem; }
-    .kd-no-channels a { padding: 8px 11px; font-size: .8rem; letter-spacing: 0; }
-    .kd-no-stats { gap: .5rem; }
-    .kd-no-stats .kd-kpi-card { padding: .5rem .6rem; }
-    .kd-no-stats .kd-kpi-label { font-size: .66rem; letter-spacing: 0; }
-    .kd-no-stats .kd-kpi-value { font-size: 1.2rem; margin-top: 0; }
-    .kd-no-stats .kd-kpi-sub { font-size: clamp(.64rem, 2.9vw, .7rem); line-height: 1.35; letter-spacing: 0; margin-top: 0; }
-    .kd-no-tools { margin: .6rem 0; gap: .5rem; }
-    .kd-no-chips { gap: .3rem; }
-    .kd-no-chip { padding: 9px 8px; font-size: .76rem; }
+    /* Phần trên danh sách thu lại cho thấy ngay vài khách đầu: tên màn đã có ở đầu trang nên chỉ giữ dòng ngày; kênh và nút lọc mỗi thứ một hàng,
+       vuốt ngang; bốn số một dải, cỡ chữ theo số rộng nhất (--kd-no-wide em), câu phụ của chúng đã có ở nút lọc và ở từng kênh */
+    .kd-no-top .kd-view-banner { margin: -.6rem 0 .3rem; padding: 0; border-radius: 0; background: none; }
+    .kd-no-top .kd-view-banner::before, .kd-no-top .kd-view-banner-title { display: none; }
+    .kd-no-top .kd-view-banner .kd-view-banner-subtitle { margin: 0; font-size: .75rem; letter-spacing: 0; color: var(--kd-text-2) !important; }
+    .kd-no-channels, .kd-no-tools .kd-no-chips { flex-wrap: nowrap; gap: 0; margin: 0 -1rem .5rem; padding: 0 1rem; overflow-x: auto; -webkit-overflow-scrolling: touch;
+        scrollbar-width: none; }
+    .kd-no-channels::-webkit-scrollbar, .kd-no-tools .kd-no-chips::-webkit-scrollbar { display: none; }
+    .kd-no-channels a, .kd-no-tools .kd-no-chip { flex: none; margin-right: .35rem; }
+    .kd-no-channels a { padding: 8px 12px; font-size: .8rem; letter-spacing: 0; }
+    .kd-no-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border: 1px solid var(--kd-border); border-radius: var(--kd-radius-md); background: var(--kd-surface); }
+    .kd-no-stats .kd-kpi-card { padding: .4rem 0; border: 0; border-radius: 0; background: none; text-align: center; }
+    .kd-no-stats .kd-kpi-card + .kd-kpi-card { border-left: 1px solid var(--kd-border); }
+    .kd-no-stats .kd-kpi-label { font-size: .7rem; letter-spacing: 0; text-transform: none; font-weight: 600; }
+    .kd-no-stats .kd-kpi-value { margin-top: 0; white-space: nowrap; font-size: min(1.1rem, calc((25vw - 22px) / var(--kd-no-wide))); }
+    .kd-no-stats .kd-kpi-sub { display: none; }
+    .kd-no-tools { display: block; margin: .5rem 0; }
+    .kd-no-chip { padding: 9px 10px; font-size: .76rem; }
+    #kd-no-list .kd-no-card { margin-top: .5rem; padding-top: .65rem; }
+    .kd-no-card .kd-no-head { margin-bottom: .5rem; }
+    #kd-no-list .kd-ls-table th, #kd-no-list .kd-ls-table td { padding-top: .42rem; padding-bottom: .42rem; }
+    .kd-no-seek #kd-no-list { min-height: 100vh; }   /* đang tìm: danh sách ngắn lại thì trang không co, ô tìm đứng yên */
     /* Bảng lấn hết lề thẻ, cột tên và chữ vừa đủ nhỏ: bốn cột đầu nằm trong màn 360px, kể cả khi có số dưới một triệu ("657.960 ₫") */
     .kd-no-table .kd-ls-scroll { margin: 0 -1rem; border-left: 0; border-right: 0; border-radius: 0; }
     .kd-no-table .kd-ls-table { font-size: clamp(.72rem, 3.3vw, .8rem); }
     .kd-no-table th, .kd-no-table td { padding-left: .2rem; padding-right: .2rem; }
     .kd-no-table th:first-child, .kd-no-table td:first-child { padding-left: .5rem; }
+    .kd-no-table th:last-child, .kd-no-table td:last-child { padding-right: .5rem; }
+    /* Bóng của cột tên: số bị che dở thì thấy là bị che, không đọc nhầm "3,4 tỷ" thành "4 tỷ" */
+    .kd-no-table .kd-ls-table th:first-child, .kd-no-table .kd-ls-table td:first-child { box-shadow: 1px 0 0 var(--kd-border), 6px 0 7px -3px rgba(15, 23, 42, .2); }
     .kd-no-table:not(.kd-no-sheet) td:first-child { min-width: clamp(5.2rem, 100vw - 18.1rem, 9rem); max-width: 9rem; }
     .kd-no-period .kd-no-chips, .kd-no-period .kd-filter-bar { width: 100%; }
     .kd-no-period .kd-no-chip { flex: 1 1 auto; padding: 9px 2px; font-size: clamp(.72rem, 3.15vw, .76rem); }
     .kd-no-period .kd-filter-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .kd-no-period input { width: 100%; min-width: 0; padding: 8px 5px; font-size: clamp(.7rem, 3.4vw, .8rem); letter-spacing: 0; }   /* đủ chỗ cho cả năm ở máy 320px */
-    .kd-no-flow { display: block; }
-    .kd-no-flow > div { display: flex; justify-content: space-between; gap: .5rem; align-items: baseline; }
-    .kd-no-flow dt { font-size: .8rem; letter-spacing: 0; }
-    /* Sổ: mỗi chứng từ hai dòng, trên là ngày, loại và số chứng từ, dưới là ba số. Chữ nhỏ lại theo số dài nhất cho cả ba nằm trong màn:
+    .kd-no-flow { display: block; padding-bottom: .7rem; }
+    .kd-no-flow > div { display: flex; flex-wrap: wrap; align-items: baseline; margin: 0; }
+    .kd-no-flow dt { margin-right: .5rem; font-size: .8rem; letter-spacing: 0; white-space: nowrap; }
+    .kd-no-flow dd { margin-left: auto; }
+    /* Sổ và hoá đơn còn nợ: mỗi tờ hai dòng, trên là số chứng từ và ngày, dưới là các số. Chữ nhỏ lại theo số dài nhất cho mọi số nằm trong màn:
        --kd-no-long chữ số (kể cả dấu chấm), mỗi chữ rộng chừng .6em; 112px: lề trang và lề các ô */
     .kd-no-sheet .kd-ls-table { font-size: clamp(.6rem, calc((100vw - 112px) / (var(--kd-no-long) * 1.8)), .85rem); }
     .kd-no-sheet table, .kd-no-sheet thead, .kd-no-sheet tbody { display: block; }
@@ -1492,9 +1516,15 @@ a.kd-no-go { display: inline-flex; align-items: center; padding: 8px 14px; borde
     .kd-no-sheet .kd-ls-table th, .kd-no-sheet .kd-ls-table td { padding-top: .15rem; padding-bottom: .45rem; }
     .kd-no-sheet .kd-ls-table th:first-child, .kd-no-sheet .kd-ls-table td:first-child { grid-column: 1 / -1; padding-top: .45rem; padding-bottom: 0; border-bottom: 0;
         box-shadow: none; white-space: normal; }
-    .kd-no-sheet .kd-ls-sub { display: inline; margin-left: .25em; font-size: .7rem; white-space: normal; overflow-wrap: anywhere; }
+    .kd-no-sheet .kd-ls-sub { display: inline; font-size: min(.7rem, 1em); white-space: normal; overflow-wrap: anywhere; }
+    /* Hoá đơn: hạn trả ở cuối dòng trên, số hoá đơn chừa chỗ cho nó */
+    #kd-no-bills tr > * { grid-row: 2; }
+    #kd-no-bills tr > :first-child { grid-area: 1 / 1 / 2 / 4; padding-right: 7em; }
+    #kd-no-bills tr > :nth-child(4) { grid-area: 1 / 3 / 2 / 4; position: relative; z-index: 2; justify-self: end; padding: .45rem .5rem 0 0; border-bottom: 0; }
+    #kd-no-bills tr > :nth-child(4) .kd-ls-sub { display: block; margin: 0; }
 }
 @media (max-width: 345px) {
+    .kd-no-sheet .kd-ls-table th { font-size: .6rem; }
     a.kd-no-go { padding: 8px 10px; font-size: .8rem; letter-spacing: 0; }
     .kd-no-period .kd-no-chip { flex-basis: 40%; }
 }

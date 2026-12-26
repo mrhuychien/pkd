@@ -18,6 +18,7 @@ import frappe  # noqa: E402  (giả)
 from kd_seed import Check, near, seed  # noqa: E402
 from test_figures import AGES, D, TODAY, blank, of  # noqa: E402
 
+from pkd.api._debt_gl import aging, channel_debt  # noqa: E402
 from pkd.api import actions, channel, congno, customer, debt, governance, manager, overview  # noqa: E402
 
 c = Check()
@@ -118,13 +119,13 @@ def asked(fn, *a) -> tuple:
 LIST = (
 	("NPP Thử 02", "npp", "TP HCM", False, 255, 254, (1, 6, 24, 96, 128), 0, 91, None, None, False, False,
 		"quá hạn 0, 1, 30, 31, 60, 61, 90, 91 ngày: tờ nào vào đúng ô của tờ đó; hạn mức đặt cho nhóm khách trùng tên không phải của khách"),
-	("NPP Thử 01", "npp", "Đồng Nai", False, 155, 145, (10, 20, 30, 40, 50), 5, 106, 150, 103.3, True, False,
+	("NPP Thử 01", "npp", "Đồng Nai", False, 155, 145, (10, 20, 30, 40, 50), 5, 106, 150, 155 / 150 * 100, True, False,
 		"đủ năm ô, thêm bút toán ở công ty khác, tài khoản khác; hạn mức hai công ty cộng lại; dòng đã huỷ, dòng của nhà cung cấp cùng mã không tính"),
 	("KH-0101", "mt", "Cà Mau", False, 13, 13, (0, 13, 0, 0, 0), 0, 20, None, None, False, False,
 		"hoá đơn lập khi còn là NPP, nay thuộc MT; tỉnh chỉ có trong tên khách"),
-	("NPP Thử 03", "npp", "Khác", True, 11, 11, (0, 0, 0, 11, 0), 0, 70, 10, 110.0, True, False, "khách đã ngừng, nợ từ hoá đơn đầu kỳ: vẫn là nợ"),
-	("NPP Thử 09", "npp", "Khác", False, 10 + 0.6 * VND, 0, (10 + 0.6 * VND, 0, 0, 0, 0), 0, 0, 10, 100.0, True, False, "hơn hạn mức 0,6 đồng: vượt"),
-	("NPP Thử 08", "npp", "Khác", False, 10 + 0.5 * VND, 0, (10 + 0.5 * VND, 0, 0, 0, 0), 0, 0, 10, 100.0, False, False, "hơn đúng 0,5 đồng: chưa vượt"),
+	("NPP Thử 03", "npp", "Khác", True, 11, 11, (0, 0, 0, 11, 0), 0, 70, 10, 11 / 10 * 100, True, False, "khách đã ngừng, nợ từ hoá đơn đầu kỳ: vẫn là nợ"),
+	("NPP Thử 09", "npp", "Khác", False, 10 + 0.6 * VND, 0, (10 + 0.6 * VND, 0, 0, 0, 0), 0, 0, 10, 10_000_000.6 / 10_000_000 * 100, True, False, "hơn hạn mức 0,6 đồng: vượt"),
+	("NPP Thử 08", "npp", "Khác", False, 10 + 0.5 * VND, 0, (10 + 0.5 * VND, 0, 0, 0, 0), 0, 0, 10, 10_000_000.5 / 10_000_000 * 100, False, False, "hơn đúng 0,5 đồng: chưa vượt"),
 	("Khách bịa 01", "khac", "Hà Nội", False, 8, 2, (6, 0, 2, 0, 0), 0, 40, None, None, False, False,
 		"khách lẻ, ngoài bốn kênh; tên có tỉnh khác thì theo địa bàn"),
 	("NPP Thử 05", "npp", "Khác", False, 7, 7, O5, 7, None, None, None, False, False,
@@ -357,7 +358,7 @@ def screens_(w):
 			late = sorted((x for x in mine if x["overdue"] >= 1000), key=lambda x: (-x["overdue"], x["customer"]))
 			if got != pick(late, "customer", "customer_name", "province", "overdue", "closed"):
 				bad.append((ch, "khách quá hạn", got, late))
-			got = {x["customer"]: (x["credit_limit"], round(x["outstanding"], 2), round(x["usage_pct"], 1)) for x in r["credit"] if x["customer"] in rows}
+			got = {x["customer"]: (x["credit_limit"], round(x["outstanding"], 2), x["usage_pct"]) for x in r["credit"] if x["customer"] in rows}
 			if got != {x["customer"]: (x["credit_limit"], max(0, x["debt"]), x["usage_pct"]) for x in mine if x["credit_limit"]} or not got:
 				bad.append((ch, "hạn mức", got))
 		c("Quản lý kênh › Công nợ: tổng và năm ô của từng kênh, từng khách quá hạn, từng hạn mức", not bad, bad[:1])
@@ -372,14 +373,13 @@ def screens_(w):
 			if not near(book_["closing"], v["debt"], 0.01) or (book_["rows"] and not near(book_["rows"][0]["balance"], v["debt"], 0.01)):
 				bad.append(("sổ chi tiết", who, book_["closing"], v["debt"]))
 			k = customer.get_customer_detail(who)["debt"]
-			if not (near(k["outstanding"], v["debt"]) and same(k["buckets"], v, **aging) and (v["debt"] < 0 or near(k["unmatched"], one["unmatched"]))):
+			if not (near(k["outstanding"], v["debt"]) and same(k["buckets"], v, **aging) and near(k["unmatched"], one["unmatched"])):
 				bad.append(("trang Khách", who, k, v))
 			if ch in ("npp", "mt", "dulich"):
 				m = manager.customer_detail(ch, who)["finance"]
-				used = m["credit_usage_pct"] and max(0, m["credit_usage_pct"])
 				if not (same({**m["buckets"], "debt": m["debt"], "overdue": m["overdue"]}, v) and near(m["credit_limit"], one["credit_limit"] or 0)
-						and (used is None) == (one["usage_pct"] is None) and near(used or 0, one["usage_pct"] or 0, 0.051)
-						and near(sum(x["outstanding"] for x in m["open_invoices"]), owed + one["unmatched"])):
+						and m["credit_usage_pct"] == one["usage_pct"]
+						and near(sum(x["outstanding"] for x in m["open_invoices"]), owed + one["unmatched"] + min(0, v["debt"]))):
 					bad.append(("Chi tiết khách của Quản lý kênh", who, m, v))
 		c("từng khách, cả khách không nợ: tab Công nợ = sổ chi tiết = trang Khách = Chi tiết khách của Quản lý kênh", not bad, bad[:1])
 
@@ -433,7 +433,8 @@ OLD, NEW = ("2026-11-19", "2026-12-04"), ("2026-12-01", "2026-12-16")           
 CASES = (
 	("nợ chỉ bằng bút toán: không có hoá đơn, không biết từ bao giờ", (), (7, 0), (7, 7, 7, None), (), 0, (0, 0)),
 	("vừa hoá đơn vừa bút toán: phần không ứng với hoá đơn nào nói riêng", (("X1", *OLD, 10),), (5, 0), (15, 15, 5, 20), (("X1", 10, 20),), 0, (0, 0)),
-	("trả trước 7 triệu trong khi còn một tờ chưa gắn: không còn tờ nào phải đòi", (("X1", *OLD, 5),), (0, 12), (-7, 0, 0, 0), (), 5, (1, 5)),
+	("trả trước 7 triệu trong khi còn một tờ chưa gắn: không còn tờ nào phải đòi", (("X1", *OLD, 5),), (0, 12), (-7, 0, 0, 0), (), 12, (1, 5)),
+	("trả trước, không còn tờ nào", (), (0, 3), (-3, 0, 0, 0), (), 3, (0, 0)),
 	("chưa từng nợ", (), (0, 0), (0, 0, 0, 0), (), 0, (0, 0)),
 	("trả đủ mà chưa gắn vào hoá đơn", (("X1", *OLD, 4), ("X2", *NEW, 2)), (0, 6), (0, 0, 0, 0), (), 6, (2, 6)),
 	("tiền trả vừa đúng một tờ cũ", (("X1", *OLD, 8), ("X2", *NEW, 10)), (0, 8), (10, 10, 0, 8), (("X2", 10, 8),), 8, (1, 8)),
@@ -450,8 +451,15 @@ CASES = (
 	("tờ quá hạn 95 ngày, trên tờ còn 3 triệu mà khách đã trả gần hết, chỉ còn 999 đồng: không tính là nợ lâu nhất",
 		(("X1", "2026-09-05", "2026-09-20", 3), ("X2", "2026-12-01", "2026-12-21", 1)), (0, 3 - 999 * VND), (1 + 999 * VND, 1 + 999 * VND, 0, 3),
 		(("X2", 1, 3), ("X1", 999 * VND, 95)), 3 - 999 * VND, (0, 0)),
+	("ba tờ quá hạn, tờ nào cũng chỉ lẻ 900 đồng mà cộng lại 2.700 đồng: vẫn biết trễ từ bao giờ", (("X1", *OLD, 900 * VND),
+		("X2", "2026-11-25", "2026-12-10", 900 * VND), ("X3", *NEW, 900 * VND)), (0, 0), (2700 * VND, 2700 * VND, 0, 20),
+		(("X3", 900 * VND, 8), ("X2", 900 * VND, 14), ("X1", 900 * VND, 20)), 0, (0, 0)),
+	("hai tờ quá hạn lẻ 400 đồng: cộng lại vẫn là tiền lẻ, không kể số ngày", (("X1", *OLD, 400 * VND), ("X2", *NEW, 400 * VND)), (0, 0),
+		(800 * VND, 800 * VND, 0, 0), (("X2", 400 * VND, 8), ("X1", 400 * VND, 20)), 0, (0, 0)),
+	("bút toán lẻ đúng nửa đồng ngoài hoá đơn: các ô vẫn cộng thành số quá hạn", (("X1", "2026-12-15", "2026-12-30", 4),), (0.5 * VND, 0),
+		(4 + 0.5 * VND, 0.5 * VND, 0.5 * VND, 0), (("X1", 4, -6),), 0, (0, 0)),
 	("trả thiếu 0,4 đồng: tờ đó coi như trả xong", (("X1", *OLD, 5), ("X2", "2026-12-01", "2026-12-31", 4)), (0, 5 - 0.4 * VND), (4 + 0.4 * VND, 0, 0, 0),
-		(("X2", 4, -7),), 5, (1, 5)),
+		(("X2", 4, -7),), 5 - 0.4 * VND, (1, 5)),
 )
 
 
@@ -499,12 +507,32 @@ def customer_(w):
 			got = ([x[k] for k in ("debt", "overdue", "unknown", "oldest_days")], [(b["name"], b["owed"], b["days"]) for b in x["bills"]], x["unmatched"], x["settled"])
 			want = ([v and vnd(v) for v in numbers[:3]] + [numbers[3]], [(f"{no}-{i:02d}", vnd(part), days) for no, part, days in live], vnd(unmatched),
 				{"count": settled[0], "amount": vnd(settled[1])})
-			c(why, got == want and sound(x) and near(owed + x["unknown"], max(0, x["debt"])) and near(owed + x["unmatched"], vnd(opened)), (got, want))
+			g = aging(channel_debt([f"Khách bịa {i:02d}"]))           # khối tuổi nợ của Tổng quan, Kênh NPP
+			c(why, got == want and sound(x) and near(owed + x["unknown"], max(0, x["debt"]))
+				and near(owed + x["unmatched"], vnd(opened) + max(0, -x["debt"]))            # trả trước: phần dư sau khi trừ hết các tờ
+				and near(g["unknown"], x["unknown"], 0.01) and near(g["total"], x["debt"], 0.01), (got, want, g))
 
 		x, rows = congno.get_customer_debt(odd), congno.get_ledger(odd, "2026-11-29", "2026-11-29")["rows"]
 		c("mã khách có dấu nháy, %, gạch chéo; khách đã ngừng, chưa xếp nhóm, chưa ghi tên", x["profile"] == {"customer": odd, "customer_name": odd,
 			"channel": "khac", "channel_label": "Khác", "province": "Khác", "closed": True} and [(b["name"], b["owed"], b["days"]) for b in x["bills"]]
 			== [("HD-'\"%s", 3 * TR, 10)] and x["debt"] == 3 * TR and [(r["voucher"], r["debit"]) for r in rows] == [("HD-'\"%s", 3 * TR)], (x, rows))
+		new("KH-0303")
+		bill("KH-0303", 84.46, "2027-01-08")
+		limit("KH-0303", 100)
+		ready()
+		x, m = congno.get_customer_debt("KH-0303"), manager.customer_detail("npp", "KH-0303")["finance"]
+		c("dùng 84,46% hạn mức: trả số chưa làm tròn; làm tròn sẵn 84,5 thì màn ghi 85% trong khi Quản lý kênh ghi 84%",
+			near(x["usage_pct"], 84.46, 1e-9) and x["usage_pct"] == m["credit_usage_pct"], (x["usage_pct"], m["credit_usage_pct"]))
+		new("KH-0304")                                 # tỷ giá 25.000; sổ cái luôn ghi đồng
+		for no, money, account, rate, whole, left, owed, due in (("HD-81", "USD", "USD", 25_000, 1000, 400, 10, "2026-12-14"),
+				("HD-82", "USD", "VND", 25_000, 300, 7.5 * TR, 7.5, "2027-01-08"), ("HD-83", "VND", "VND", 0, 2 * TR, 2 * TR, 2, "2026-11-24")):
+			bill("KH-0304", owed, due, no=no, currency=money, party_account_currency=account, conversion_rate=rate, grand_total=whole, outstanding_amount=left)
+		ready()
+		x = congno.get_customer_debt("KH-0304")
+		c("hoá đơn ngoại tệ: mọi số ra đồng, dù tài khoản phải thu theo dõi bằng ngoại tệ hay bằng đồng; hoá đơn cũ không ghi tỷ giá thì để nguyên",
+			[(b["name"], b["total"] / TR, b["outstanding"] / TR, b["owed"] / TR, b["days"]) for b in x["bills"]]
+			== [("HD-82", 7.5, 7.5, 7.5, -15), ("HD-81", 25, 10, 10, 10), ("HD-83", 2, 2, 2, 30)]
+			and (x["debt"], x["overdue"], x["current"], x["d1_30"], x["unknown"], x["unmatched"]) == (19.5 * TR, 12 * TR, 7.5 * TR, 12 * TR, 0, 0), x)
 		x = [asked(congno.get_customer_debt, who)[1:] for who in (a, "KH-0302")]
 		c("khách có bảy hoá đơn hay không tờ nào cũng chừng ấy câu SQL, đọc sổ cái một lần", x[0] == x[1] and x[0][1] == 1, x)
 		x = congno.get_customer_debt("KH-0302")

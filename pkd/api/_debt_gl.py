@@ -67,22 +67,28 @@ def _bucket(days) -> str:
 def debt_breakdown(balance, invoices, today=None) -> dict:
 	"""Chia tuổi nợ phần số dư GL đã phân bổ vào hoá đơn (allocate).
 	Trả {overdue, in_term, oldest_days: quá hạn lâu nhất (0 = còn trong hạn), buckets{current,d1_30,d31_60,d61_90,over_90}}."""
-	balance, oldest = flt(balance), 0
+	balance, parts = flt(balance), allocate(balance, invoices, today)
 	buckets = {"current": 0.0, "d1_30": 0.0, "d31_60": 0.0, "d61_90": 0.0, "over_90": 0.0}
-	for inv in allocate(balance, invoices, today):
+	for inv in parts:
 		buckets[_bucket(inv["days"])] += inv["owed"]
-		if owes(inv["owed"]):
-			oldest = max(oldest, inv["days"])
 	in_term = buckets["current"]
 	overdue = balance - in_term
-	return {"overdue": overdue if overdue >= 0.5 else 0.0, "in_term": in_term, "oldest_days": oldest, "buckets": buckets}
+	# Tờ chỉ còn tiền lẻ thì không kể, trừ khi tờ quá hạn nào cũng lẻ mà cộng lại đủ gọi là nợ.
+	late = [inv for inv in parts if inv["days"] > 0]
+	late = [inv for inv in late if owes(inv["owed"])] or (late if owes(sum(inv["owed"] for inv in late)) else [])
+	return {"overdue": overdue if overdue >= 0.5 else 0.0, "in_term": in_term, "oldest_days": max((inv["days"] for inv in late), default=0),
+		"buckets": buckets}
 
 
 def open_invoices(customers) -> dict:
-	"""{khách: [hoá đơn mà trên chứng từ còn nợ, mới nhất trước]}. Khách trả rồi mà chưa gắn vào hoá đơn thì hoá đơn đó vẫn ở đây."""
+	"""{khách: [hoá đơn mà trên chứng từ còn nợ, mới nhất trước]}. Khách trả rồi mà chưa gắn vào hoá đơn thì hoá đơn đó vẫn ở đây.
+	Số trả về tính bằng đồng như sổ cái: hoá đơn ngoại tệ đổi theo tỷ giá ghi trên hoá đơn; outstanding_amount ghi bằng tiền của tài khoản
+	phải thu, tài khoản tiền đồng thì đã là đồng."""
 	out: dict = {}
+	rate = "COALESCE(NULLIF(conversion_rate, 0), 1)"
 	for r in frappe.db.sql(
-		"SELECT customer, name, posting_date, due_date, grand_total, outstanding_amount FROM `tabSales Invoice` "
+		f"SELECT customer, name, posting_date, due_date, grand_total * {rate} AS grand_total, "
+		f"outstanding_amount * IF(party_account_currency=currency, {rate}, 1) AS outstanding_amount FROM `tabSales Invoice` "
 		"WHERE docstatus=1 AND customer IN %s AND outstanding_amount>0 ORDER BY posting_date DESC, name DESC",
 		(tuple(customers),), as_dict=True):
 		out.setdefault(r["customer"], []).append(r)
@@ -138,5 +144,5 @@ def aging(debts) -> dict:
 	out = {to: sum(v["buckets"][k] for v in rows) for to, k in (("current", "current"), ("d1_30", "d1_30"), ("d31_60", "d31_60"),
 		("d61_90", "d61_90"), ("d90p", "over_90"))}
 	unknown = sum(max(0.0, v["balance"]) - sum(v["buckets"].values()) for v in rows)
-	return {**out, "total": sum(v["balance"] for v in rows), "unknown": unknown if unknown > 0.5 else 0.0,
+	return {**out, "total": sum(v["balance"] for v in rows), "unknown": unknown if unknown >= 0.5 else 0.0,
 		"advance": sum(max(0.0, -v["balance"]) for v in rows)}

@@ -1,6 +1,8 @@
 // Phần hai màn của tab Công nợ (views/congno.js, views/congno-khach.js) dùng chung, và đường dẫn vào đó từ các màn khác.
 // File riêng: trang mở từ bản trước giữ các file chung cũ, view mới đòi thêm tên ở đó thì màn không mở được.
 
+import { formatVNDShort } from '../lib/format.js';
+
 /** Trang công nợ của một khách, đặt thẳng vào href="…" được. */
 export const debtHref = (customer) => `#/congno/${encodeURIComponent(customer)}`;
 
@@ -12,6 +14,9 @@ export const BUCKETS = [
 
 /** Dưới 1.000 ₫ chỉ là tiền lẻ làm tròn, không gọi là nợ (MIN_DEBT của máy chủ). */
 export const owes = (v) => v >= 1000;
+
+/** Số gọn như mọi màn, riêng từ 10 đến 100 tỷ giữ một số lẻ: "12 tỷ" lệch tới nửa tỷ, cộng các phần không ra tổng. */
+export const short = (v) => (Math.abs(v) >= 9.95e9 && Math.abs(v) < 99.95e9 ? `${(Math.round(v / 1e8) / 10).toFixed(1).replace('.', ',')}\u00a0tỷ` : formatVNDShort(v));
 
 export const none = '<span class="kd-text-muted">–</span>';
 export const closedTag = (r) => (r.closed ? ' <span class="kd-badge kd-badge-muted kd-ls-tag">đã ngừng</span>' : '');

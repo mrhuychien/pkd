@@ -121,12 +121,12 @@ const NHOM = {
             for (const p of [ho, ct, cn]) await p.context().close();
         }
 
-        const tong = async (p) => (await oSo(p, 'Tổng công nợ'))[0], tq = await w.mo('#/'), thay = [await tong(ds)];
+        const tong = async (p) => (await oSo(p, 'Tổng công nợ'))[0], tongDs = async () => (await oSo(ds, 'Tổng nợ'))[0], tq = await w.mo('#/'), thay = [await tongDs()];
         const cho_ = [/Tổng nợ (.+?) ·/.exec((await oSo(tq, 'Nợ quá 30 ngày'))[1])?.[1]];
         await tq.context().close();
         for (const k of ['npp', 'mt', 'dulich']) {
             await T.bam(ds, `[data-channel="${k}"]`);
-            thay.push(await tong(ds));
+            thay.push(await tongDs());
             const p = await w.mo(`#/ql-ov?k=${k}`);
             cho_.push(await tong(p));
             await p.context().close();

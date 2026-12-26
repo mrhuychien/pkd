@@ -1,8 +1,11 @@
 // Công nợ của một khách (#/congno/<mã>): nợ gồm những hoá đơn nào, quá hạn bao lâu, và sổ chi tiết đã mua / đã trả. Số ghi đủ chữ số.
 // Sổ là một lời gọi riêng: hỏng, hay đang đổi kỳ, thì phần trên vẫn đứng yên.
+//
+// Chỗ đang xem {key, from, to, page: kỳ và trang của sổ, bills: thứ tự và trang của bảng hoá đơn, y: vị trí cuộn} nằm trong mục lịch sử của
+// trang (history.state.kdDebtOne): Làm mới, hay sang màn khác rồi quay lại, thì về đúng chỗ cũ.
 
 import { html, on } from '../lib/dom.js';
-import { escapeHtml, formatCurrency, formatNumber } from '../lib/format.js';
+import { debounce, escapeHtml, formatCurrency, formatNumber } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { fmtDate } from '../lib/figures.js';
 import { customerHref } from '../lib/links.js';
@@ -19,12 +22,25 @@ const KINDS = { opening: 'Số dư đầu', invoice: 'Hoá đơn', return: 'Tr�
 const NAV = '<a class="kd-no-go" href="#/congno" data-all>← Tất cả khách</a>';
 const NOT_FOUND = 'Không tìm thấy khách này.';   // câu của máy chủ (api/congno.py)
 
+let root = null, url = '';   // khung của lượt mở trang này và đường dẫn của nó
+
+const kept = () => history.state?.kdDebtOne;
+function keep(more) {
+    try { history.replaceState({ ...history.state, kdDebtOne: { ...kept(), ...more } }, ''); } catch { /* Safari: quá 100 lần trong 30 giây */ }
+}
+const keepY = () => { if (root?.isConnected && location.hash === url && !root.style.minHeight) keep({ y: window.scrollY }); };
+window.addEventListener('scroll', debounce(keepY, 200), { passive: true });
+document.addEventListener('click', keepY, true);   // vừa cuộn xong đã bấm Làm mới, bấm một mục của menu: chưa tới lượt cất ở trên
+
 export async function render({ container, params }) {
     container.innerHTML = '<div id="kd-no-one"></div>';
-    const root = container.firstElementChild, fresh = turn('kd-no-one');
+    root = container.firstElementChild;
+    url = location.hash;
+    const fresh = turn('kd-no-one'), y = kept()?.y || 0;   // mới mở: từ đầu trang, dù danh sách vừa rời đang cuộn ở giữa
     root.innerHTML = `<div class="kd-no-nav">${NAV}</div><div class="kd-skeleton" style="height:360px;"></div>`;
-    // Mới mở (chưa cất kỳ xem sổ nào): từ đầu trang, dù danh sách vừa rời đang cuộn ở giữa. Làm mới, quay lại: đứng yên chỗ đang xem.
-    if (!history.state?.kdDebtPeriod) window.scrollTo({ top: 0, behavior: 'instant' });
+    // Đang tải thì trang ngắn, trình duyệt kéo về đầu: giữ sẵn chiều cao tới khi vẽ xong cả hai phần (settle).
+    if (y) Object.assign(root.style, { minHeight: `${y + window.innerHeight}px`, overflowAnchor: 'none' });
+    window.scrollTo({ top: y, behavior: 'instant' });
     on(root, 'click', '[data-all]', (e) => {
         // Mở từ danh sách (views/congno.js, open): lùi một bước là về đúng chỗ đang xem. Mở từ màn khác, thẻ khác: đi theo đường dẫn.
         if (!plainClick(e) || !history.state?.kdDebtBack) return;
@@ -35,13 +51,15 @@ export async function render({ container, params }) {
     try {
         d = await api.debt.customer(params.id);
     } catch (err) {
-        if (fresh()) fail(root, err);
+        if (fresh()) { fail(root, err); settle(root); }
         return;
     }
     if (!fresh()) return;
     root.innerHTML = body(d);
     ledger(root, d);
 }
+
+const settle = (el) => Object.assign(el.style, { minHeight: '', overflowAnchor: '' });
 
 function fail(root, err) {
     if (err.status === 417 && err.message === NOT_FOUND) {   // thử lại cũng vậy
@@ -56,7 +74,7 @@ function fail(root, err) {
 // ─── Công nợ và hoá đơn còn nợ ───────────────────────────────────────────────
 function body(d) {
     const p = d.profile, ahead = some(-d.debt);
-    const oldest = d.oldest_days ? `Lâu nhất ${formatNumber(d.oldest_days)} ngày` : d.oldest_days === null ? 'Không rõ từ ngày nào' : '';
+    const oldest = d.oldest_days ? `Trễ lâu nhất ${formatNumber(d.oldest_days)} ngày` : d.oldest_days === null ? 'Không rõ từ ngày nào' : '';
     const limit = d.credit_limit ? stat('Hạn mức', formatCurrency(d.credit_limit), `${d.over_limit ? 'Vượt hạn mức, đã' : 'Đã'} dùng ${percent(d.usage_pct, 0)}`,
         d.over_limit ? 'danger' : '') : stat('Hạn mức', '<span class="kd-text-muted">Chưa đặt</span>');
     const ages = [...BUCKETS, ...(some(d.unknown) ? [['unknown', 'Không rõ tuổi', '']] : [])];
@@ -69,13 +87,13 @@ function body(d) {
             ${stat('Trong hạn', formatCurrency(d.current))}
             ${limit}
         </div>
-        ${some(d.debt) ? html`<h3 class="kd-ls-title kd-no-title">Tuổi nợ</h3>
-        <div class="kd-no-figures kd-no-ages">${ages.map(([k, label, color]) => stat(label, some(d[k]) ? formatCurrency(d[k]) : none, '', some(d[k]) ? color : ''))}</div>` : ''}
+        ${some(d.debt) ? html`<h3 class="kd-ls-title kd-no-title">Tuổi nợ theo số ngày quá hạn</h3>
+        <div class="kd-no-figures kd-no-ages${ages.length > 5 ? ' kd-no-six' : ''}">${ages.map(([k, label, color]) => stat(label, some(d[k]) ? formatCurrency(d[k]) : none, '', some(d[k]) ? color : ''))}</div>` : ''}
         <section class="kd-card kd-no-card" id="kd-no-bills"><h3 class="kd-ls-title">Hoá đơn còn nợ</h3>${bills(d)}</section>
         <section class="kd-card kd-no-card"><h3 class="kd-ls-title">Sổ chi tiết công nợ</h3>
             <div class="kd-no-period">
                 <div class="kd-no-chips" role="group" aria-label="Kỳ xem sổ">${PERIODS.map(([k, label]) => `<button type="button" class="kd-no-chip" data-period="${k}">${label}</button>`)}</div>
-                <div class="kd-filter-bar"><label>Từ <input type="date" id="kd-no-from"></label><label>Đến <input type="date" id="kd-no-to"></label></div>
+                <div class="kd-filter-bar"><label>Từ <input type="date" id="kd-no-from" max="9999-12-31"></label><label>Đến <input type="date" id="kd-no-to" max="9999-12-31"></label></div>
             </div>
             <p class="kd-ls-note" id="kd-no-hint" role="status"></p>
             <div id="kd-no-ledger"></div>
@@ -84,28 +102,36 @@ function body(d) {
 
 function bills(d) {
     const rows = [...d.bills, ...(some(d.unknown) ? [{ owed: d.unknown }] : [])];
-    const table = rows.length ? `<div class="kd-no-table">${sortTable({
+    const sum = rows.reduce((s, r) => s + r.owed, 0);
+    const table = rows.length ? `<div class="kd-no-table kd-no-sheet" style="--kd-no-long:${longest([sum, ...rows.map((r) => r.total || 0)])}">${sortTable({
         columns: [
-            { key: 'name', label: 'Số\nhoá đơn', align: 'left', sortValue: (r) => r.name || '', render: (r) => (r.name
-                ? `${escapeHtml(r.name)}<span class="kd-ls-sub">${fmtDate(r.posting_date)}</span>` : 'Nợ không ứng với hoá đơn nào') },
-            { key: 'owed', label: 'Còn\nnợ', render: (r) => `<b>${formatCurrency(r.owed)}</b>` },
+            { key: 'name', label: 'Số hoá đơn', align: 'left', firstDir: 'asc', sortValue: (r) => r.name || '', render: (r) => (r.name
+                ? `<span class="kd-no-code">${escapeHtml(r.name)}</span> <span class="kd-ls-sub">${fmtDate(r.posting_date)}</span>` : 'Nợ không ứng với hoá đơn nào') },
+            { key: 'owed', label: 'Còn nợ', render: (r) => `<b>${formatNumber(r.owed)}</b>` },
             // Nợ không có hoá đơn: đứng sau mọi tờ đã quá hạn, trước tờ còn hạn.
-            { key: 'days', label: 'Quá\nhạn', sortValue: (r) => r.days ?? 0.5, render: (r) => lateness(r.days) },
-            { key: 'due_date', label: 'Hạn\ntrả', sortValue: (r) => r.due_date || '', render: (r) => (r.due_date
+            { key: 'days', label: 'Quá hạn', sortValue: (r) => r.days ?? 0.5, render: (r) => lateness(r.days) },
+            { key: 'due_date', label: 'Hạn trả', sortValue: (r) => r.due_date || '', render: (r) => (r.due_date
                 ? `${fmtDate(r.due_date)}${r.assumed ? '<span class="kd-ls-sub">tạm tính</span>' : ''}` : none) },
-            { key: 'total', label: 'Tổng\nhoá đơn', render: (r) => (r.name ? formatCurrency(r.total) : none) },
+            { key: 'total', label: 'Tổng tiền', render: (r) => (r.name ? formatNumber(r.total) : none) },
         ],
-        rows, sortKey: 'days', scrollButtons: false,
-        totalRow: { name: 'Cộng', owed: formatCurrency(rows.reduce((s, r) => s + r.owed, 0)) },
+        rows, sortKey: 'days', ...kept()?.bills, scrollButtons: false, onChange: (st) => keep({ bills: st }),
+        totalRow: { name: 'Cộng', owed: formatNumber(sum) },
     })}</div>` : '<p class="kd-ls-note">Không có hoá đơn nào còn nợ.</p>';
-    return `${table}${owes(d.unmatched) ? `<p class="kd-ls-note">Khách đã trả ${formatCurrency(d.unmatched)} (tiền hoặc hàng trả lại) chưa gắn vào hoá đơn nào; đã trừ vào các hoá đơn cũ nhất${
-        d.settled.count ? `, nhờ vậy ${formatNumber(d.settled.count)} hoá đơn cũ coi như đã trả xong` : ''}.</p>` : ''}`;
+    // Khách trả trước: tiền chưa gắn trừ hết hoá đơn rồi vẫn dư, phần dư là số trả trước ở ô đầu trang.
+    const ahead = Math.max(0, -d.debt), used = d.unmatched - ahead;
+    const notes = [rows.some((r) => r.assumed) && 'Hạn trả ghi "tạm tính": hoá đơn không ghi hạn trả, tính 30 ngày từ ngày hoá đơn.',
+        some(d.unknown) && 'Nợ không ứng với hoá đơn nào: ghi bằng bút toán, không biết có từ ngày nào, tính là quá hạn.'].filter(Boolean);
+    return `${table}${notes.map((x) => `<p class="kd-ls-note">${x}</p>`).join('')}${owes(used) ? `<p class="kd-ls-note">Khách đã trả ${formatCurrency(d.unmatched)} (tiền hoặc hàng trả lại) chưa gắn vào hoá đơn nào; đã trừ ${
+        some(ahead) ? `${formatCurrency(used)} ` : ''}vào các hoá đơn cũ nhất${d.settled.count ? `, nhờ vậy ${formatNumber(d.settled.count)} hoá đơn cũ coi như đã trả xong` : ''}.</p>` : ''}`;
 }
+
+/** Số dài nhất trong bảng, tính cả dấu chấm: trên điện thoại cỡ chữ của bảng tính theo nó (shell.css, .kd-no-sheet). */
+const longest = (values) => Math.max(...values.map((v) => formatNumber(v).length));
 
 function lateness(days) {
     if (days === undefined) return 'không rõ';
     if (days > 0) return `<b class="kd-no-late">${formatNumber(days)} ngày</b>`;
-    return days === 0 ? 'hôm nay' : `còn ${formatNumber(-days)} ngày`;
+    return days === 0 ? 'hạn hôm nay' : `còn ${formatNumber(-days)} ngày`;
 }
 
 // ─── Sổ chi tiết ─────────────────────────────────────────────────────────────
@@ -119,12 +145,15 @@ function ledger(root, d) {
     const [from, to] = ['#kd-no-from', '#kd-no-to'].map((x) => root.querySelector(x)), hint = root.querySelector('#kd-no-hint');
     const box = root.querySelector('#kd-no-ledger');
 
-    /** key: kỳ chọn sẵn, '' = hai ô ngày. Kỳ đang xem nằm trên mục lịch sử: sang hồ sơ khách rồi quay lại, hay bấm Làm mới, không mất. */
-    function show(key) {
+    let seen = '';   // hai ngày của sổ đang hiện
+
+    /** key: kỳ chọn sẵn, '' = hai ô ngày; page: trang của bảng. */
+    function show(key, page = 0) {
         if (key) { from.value = startOf(key, d.as_of); to.value = ''; }
         hint.textContent = '';
+        seen = `${from.value} ${to.value}`;
         root.querySelectorAll('[data-period]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.period === key));
-        history.replaceState({ ...history.state, kdDebtPeriod: { key, from: from.value, to: to.value } }, '');
+        keep({ key, from: from.value, to: to.value, page });
         load();
     }
 
@@ -133,33 +162,44 @@ function ledger(root, d) {
         box.innerHTML = `<div class="kd-skeleton" style="height:${Math.max(box.offsetHeight, 200)}px;"></div>`;
         try {
             const l = await api.debt.ledger(d.profile.customer, from.value, to.value);
-            if (fresh()) box.innerHTML = sheet(l);
+            if (!fresh()) return;
+            box.innerHTML = sheet(l);
         } catch (err) {
-            if (fresh()) showError(box, err, load);
+            if (!fresh()) return;
+            showError(box, err, load);
         }
+        settle(root);
     }
 
     on(root, 'click', '[data-period]', (e, b) => show(b.dataset.period));
-    [from, to].forEach((x) => x.addEventListener('change', () => {
-        if (from.validity.badInput || to.validity.badInput) return;   // mới xoá một phần ngày để gõ lại: ô chưa có giá trị, không phải bỏ trống
+    // Gõ bằng bàn phím thì mỗi phím đã ra một ngày khác (31/11: ngày 3 rồi ngày 31, năm 0002, 0020…): ngừng tay nửa giây mới xem. Chọn trên lịch: xem ngay.
+    let typed = 0, wait = 0;
+    const later = () => { clearTimeout(wait); wait = setTimeout(check, 500); };
+    function check() {
+        clearTimeout(wait);
+        wait = 0;
+        if (!root.isConnected || location.hash !== url) return;
         const [a, b] = [from.value, to.value];
-        // Gõ năm từng chữ số: "0002", "0020"… cũng là ngày hợp lệ của ô, chưa phải ngày người xem muốn.
-        if ([a, b].some((v) => v && v < '1900')) hint.textContent = 'Năm chưa đủ bốn chữ số.';
-        else if (a && b && a > b) hint.textContent = 'Từ ngày phải trước đến ngày.';
-        else show(a || b ? '' : 'all');
-    }));
+        // badInput: ngày mới gõ một phần, hay không có thật (31/11). Ô khi đó không có giá trị, không phải là bỏ trống.
+        hint.textContent = [from, to].some((x) => x.validity.badInput) ? 'Ngày chưa đủ hoặc không có thật. Sổ bên dưới vẫn là kỳ xem trước đó.'
+            : [a, b].some((v) => v && (v < '1900' || v.length > 10)) ? 'Năm phải đủ bốn chữ số.' : a && b && a > b ? 'Từ ngày phải trước đến ngày.' : '';
+        if (!hint.textContent && seen !== `${a} ${b}`) show(a || b ? '' : 'all');
+    }
+    [from, to].forEach((x) => {
+        x.addEventListener('keydown', () => { typed = Date.now(); if (wait) later(); });
+        x.addEventListener('change', () => (Date.now() - typed < 1000 ? later() : check()));
+        x.addEventListener('blur', check);
+    });
 
-    const kept = history.state?.kdDebtPeriod;
-    if (kept && !kept.key) { from.value = kept.from; to.value = kept.to; }
-    show(kept ? kept.key : 'd90');
+    const at = { key: 'd90', ...kept() };
+    if (!at.key) { from.value = at.from; to.value = at.to; }
+    show(at.key, at.page);
 }
 
 function sheet(l) {
     const amount = (v) => (Math.round(v) ? formatNumber(v) : none), ends = l.to_date ? `Còn nợ đến ${fmtDate(l.to_date)}` : 'Còn nợ';
     const flow = [['', 'Dư đầu kỳ', l.opening], ['+', 'Tăng', l.debit], ['−', 'Giảm', l.credit], ['=', ends, l.closing]];
-    // Số dài nhất trong bảng: trên điện thoại cỡ chữ tính theo nó (shell.css, .kd-no-sheet).
-    const long = Math.max(...l.rows.map((r) => Math.max(...[r.debit, r.credit, r.balance].map((v) => formatNumber(v).length))));
-    const table = l.rows.length ? `<div class="kd-no-table kd-no-sheet" style="--kd-no-long:${long}">${sortTable({
+    const table = l.rows.length ? `<div class="kd-no-table kd-no-sheet" style="--kd-no-long:${longest(l.rows.flatMap((r) => [r.debit, r.credit, r.balance]))}">${sortTable({
         columns: [
             { key: 'date', label: 'Ngày', align: 'left', render: (r) => `${fmtDate(r.date)} <span class="kd-ls-sub">${KINDS[r.kind]}${
                 r.voucher ? ` · ${escapeHtml(r.voucher)}` : ''}</span>` },
@@ -167,7 +207,7 @@ function sheet(l) {
             { key: 'credit', label: 'Giảm', render: (r) => amount(r.credit) },
             { key: 'balance', label: 'Còn nợ', render: (r) => `<b>${formatNumber(r.balance)}</b>` },
         ].map((c) => ({ ...c, sortable: false })),
-        rows: l.rows, scrollButtons: false,
+        rows: l.rows, scrollButtons: false, pageSize: 20, page: kept()?.page, onChange: ({ page }) => keep({ page }),
     })}</div>` : '<p class="kd-no-quiet">Không có phát sinh trong kỳ này</p>';
     const more = l.more ? `<p class="kd-ls-note">Kỳ này có nhiều chứng từ: chỉ liệt kê ${formatNumber(l.rows.length)} chứng từ mới nhất, còn ${
         formatNumber(l.more.count)} chứng từ cũ hơn. Trước đó khách ${l.more.balance < 0 ? 'đang trả trước' : 'nợ'} ${formatCurrency(Math.abs(l.more.balance))}.</p>` : '';

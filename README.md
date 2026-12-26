@@ -81,7 +81,8 @@ phần số cũ tự tắt và tab báo cần cập nhật.
 
 - **Tab Công nợ** (`#/congno`, `pkd.api.congno.get_debt_list`): mọi khách còn số dư, mỗi kênh một bảng, nợ nhiều đứng trước. Mỗi khách một dòng: công nợ, quá hạn, trễ lâu
   nhất mấy ngày, năm ô tuổi nợ, hạn mức đã dùng bao nhiêu phần trăm. Khách chỉ lệch dưới 1.000đ không liệt kê, dưới bảng ghi có mấy khách như vậy. Lọc khách quá hạn, trả
-  trước, vượt hạn mức; tìm không dấu theo tên, mã, tỉnh. `#/congno?kenh=npp` mở sẵn một kênh.
+  trước, vượt hạn mức; tìm không dấu theo tên, mã, tỉnh (TP HCM gõ kiểu nào cũng ra). `#/congno?kenh=npp` mở sẵn một kênh. Mở một khách rồi quay lại, hay bấm Làm mới, thì vẫn
+  đúng chỗ đang xem.
 - **Trang của một khách** (`#/congno/<mã khách>`): nợ gồm những hoá đơn nào, tờ nào quá hạn bao lâu (`get_customer_debt`); sổ chi tiết của kỳ đang chọn, mở ra là 90 ngày: dư
   đầu kỳ, từng chứng từ, còn nợ sau chứng từ đó (`get_ledger`). Kỳ có quá 1.000 chứng từ thì chỉ liệt kê 1.000 tờ mới nhất, các số cộng vẫn đủ cả kỳ.
 - **Đường vào**: "Xem từng khách" ở Tổng quan, Kênh NPP, Quản lý kênh › Công nợ; "Chi tiết công nợ" ở hồ sơ khách và Quản lý kênh › Chi tiết KH.
@@ -95,6 +96,7 @@ phần số cũ tự tắt và tab báo cần cập nhật.
   hoá đơn, cũng gồm NPP đã ngừng.
 - **Quá hạn, tuổi nợ** (`_debt_gl.allocate`): tiền khách trả chưa gắn vào hoá đơn thì trừ vào tờ cũ nhất trước, nên số dư nằm ở các hoá đơn mới nhất. Hạn trả lấy trên hoá
   đơn, không ghi thì 30 ngày từ ngày hoá đơn. Quá hạn = số dư trừ phần còn trong hạn: nợ không ứng với hoá đơn nào (ghi bằng bút toán) cũng là quá hạn, ghi "không rõ tuổi".
+  Hoá đơn ngoại tệ đổi ra đồng theo tỷ giá ghi trên hoá đơn.
 - **DSO** (số ngày thu nợ, `debt.dso`): nợ ÷ doanh số bình quân một ngày trong 12 tháng gần nhất của chính những khách đó, không đổi theo kỳ đang chọn. Khách trả
   trước nhiều hơn nợ, chưa có doanh số, hay 12 tháng thiếu số → "—".
 - **Một lần mua** = một ngày có hoá đơn bán (`_metrics.order_stats`). Tách mấy hoá đơn trong ngày vẫn là một lần; trả hàng và hoá đơn đầu kỳ không phải lần mua. Chu kỳ,
