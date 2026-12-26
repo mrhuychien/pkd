@@ -10,6 +10,7 @@ import * as api from '../lib/api.js';
 import { fmtDate } from '../lib/figures.js';
 import { customerHref } from '../lib/links.js';
 import { percent } from '../lib/percent.js';
+import { reload } from '../lib/router.js';
 import { turn } from '../lib/turn.js';
 import { some } from '../components/aging.js';
 import { banner } from '../components/banner.js';
@@ -24,6 +25,9 @@ const NOT_FOUND = 'Không tìm thấy khách này.';   // câu của máy chủ 
 
 let root = null, url = '';   // khung của lượt mở trang này và đường dẫn của nó
 
+const TITLE = document.title;   // tên tab trình duyệt của mọi màn khác
+window.addEventListener('hashchange', () => { if (location.hash !== url) document.title = TITLE; });
+
 const kept = () => history.state?.kdDebtOne;
 function keep(more) {
     try { history.replaceState({ ...history.state, kdDebtOne: { ...kept(), ...more } }, ''); } catch { /* Safari: quá 100 lần trong 30 giây */ }
@@ -34,6 +38,7 @@ document.addEventListener('click', keepY, true);   // vừa cuộn xong đã b�
 
 export async function render({ container, params }) {
     container.innerHTML = '<div id="kd-no-one"></div>';
+    document.title = TITLE;
     root = container.firstElementChild;
     url = location.hash;
     const fresh = turn('kd-no-one'), y = kept()?.y || 0;   // mới mở: từ đầu trang, dù danh sách vừa rời đang cuộn ở giữa
@@ -55,6 +60,7 @@ export async function render({ container, params }) {
         return;
     }
     if (!fresh()) return;
+    document.title = `${d.profile.customer_name} · Công nợ`;   // mở vài khách ở vài tab vẫn phân biệt được
     root.innerHTML = body(d);
     ledger(root, d);
 }
@@ -145,7 +151,7 @@ function ledger(root, d) {
     const [from, to] = ['#kd-no-from', '#kd-no-to'].map((x) => root.querySelector(x)), hint = root.querySelector('#kd-no-hint');
     const box = root.querySelector('#kd-no-ledger');
 
-    let seen = '';   // hai ngày của sổ đang hiện
+    let seen = '', changed = false;   // hai ngày của sổ đang hiện · người xem đã đổi kỳ, không còn là sổ tải cùng lúc với phần trên
 
     /** key: kỳ chọn sẵn, '' = hai ô ngày; page: trang của bảng. */
     function show(key, page = 0) {
@@ -163,7 +169,9 @@ function ledger(root, d) {
         try {
             const l = await api.debt.ledger(d.profile.customer, from.value, to.value);
             if (!fresh()) return;
-            box.innerHTML = sheet(l);
+            // Từ lúc mở trang đã có chứng từ ghi thêm: vẽ lại cả trang, để phần trên và sổ không nói hai số nợ khác nhau.
+            if (changed && !l.to_date && some(Math.abs(l.closing - d.debt))) { reload(); return; }
+            box.innerHTML = sheet(l, turnTo);
         } catch (err) {
             if (!fresh()) return;
             showError(box, err, load);
@@ -171,23 +179,30 @@ function ledger(root, d) {
         settle(root);
     }
 
-    on(root, 'click', '[data-period]', (e, b) => show(b.dataset.period));
-    // Gõ bằng bàn phím thì mỗi phím đã ra một ngày khác (31/11: ngày 3 rồi ngày 31, năm 0002, 0020…): ngừng tay nửa giây mới xem. Chọn trên lịch: xem ngay.
+    /** Sang trang của sổ: đọc tiếp từ dòng đầu, dù bảng dài hơn màn hình. */
+    function turnTo(page) {
+        keep({ page });
+        const top = box.querySelector('.kd-no-table').getBoundingClientRect().top - document.querySelector('.kd-header').offsetHeight - 8;
+        if (top < 0) window.scrollBy({ top, behavior: 'instant' });
+    }
+
+    on(root, 'click', '[data-period]', (e, b) => { changed = true; show(b.dataset.period); });
+    // Gõ bằng bàn phím thì mỗi phím đã ra một ngày khác (31/11: ngày 3 rồi ngày 31, năm 0002, 0020…): ngừng tay mới xem. Chọn trên lịch: xem ngay.
     let typed = 0, wait = 0;
-    const later = () => { clearTimeout(wait); wait = setTimeout(check, 500); };
+    const later = (ms) => { clearTimeout(wait); wait = setTimeout(check, ms); };
     function check() {
         clearTimeout(wait);
-        wait = 0;
         if (!root.isConnected || location.hash !== url) return;
         const [a, b] = [from.value, to.value];
         // badInput: ngày mới gõ một phần, hay không có thật (31/11). Ô khi đó không có giá trị, không phải là bỏ trống.
         hint.textContent = [from, to].some((x) => x.validity.badInput) ? 'Ngày chưa đủ hoặc không có thật. Sổ bên dưới vẫn là kỳ xem trước đó.'
             : [a, b].some((v) => v && (v < '1900' || v.length > 10)) ? 'Năm phải đủ bốn chữ số.' : a && b && a > b ? 'Từ ngày phải trước đến ngày.' : '';
-        if (!hint.textContent && seen !== `${a} ${b}`) show(a || b ? '' : 'all');
+        if (!hint.textContent && seen !== `${a} ${b}`) { changed = true; show(a || b ? '' : 'all'); }
     }
     [from, to].forEach((x) => {
-        x.addEventListener('keydown', () => { typed = Date.now(); if (wait) later(); });
-        x.addEventListener('change', () => (Date.now() - typed < 1000 ? later() : check()));
+        // Ngày không có thật thì ô vẫn "trống" như trước khi gõ, không có change: mỗi phím tự hẹn giờ xem lại.
+        x.addEventListener('keydown', () => { typed = Date.now(); later(1000); });
+        x.addEventListener('change', () => (Date.now() - typed < 1000 ? later(500) : check()));
         x.addEventListener('blur', check);
     });
 
@@ -196,7 +211,8 @@ function ledger(root, d) {
     show(at.key, at.page);
 }
 
-function sheet(l) {
+/** turnTo(trang): người xem sang trang của bảng. */
+function sheet(l, turnTo) {
     const amount = (v) => (Math.round(v) ? formatNumber(v) : none), ends = l.to_date ? `Còn nợ đến ${fmtDate(l.to_date)}` : 'Còn nợ';
     const flow = [['', 'Dư đầu kỳ', l.opening], ['+', 'Tăng', l.debit], ['−', 'Giảm', l.credit], ['=', ends, l.closing]];
     const table = l.rows.length ? `<div class="kd-no-table kd-no-sheet" style="--kd-no-long:${longest(l.rows.flatMap((r) => [r.debit, r.credit, r.balance]))}">${sortTable({
@@ -207,8 +223,8 @@ function sheet(l) {
             { key: 'credit', label: 'Giảm', render: (r) => amount(r.credit) },
             { key: 'balance', label: 'Còn nợ', render: (r) => `<b>${formatNumber(r.balance)}</b>` },
         ].map((c) => ({ ...c, sortable: false })),
-        rows: l.rows, scrollButtons: false, pageSize: 20, page: kept()?.page, onChange: ({ page }) => keep({ page }),
-    })}</div>` : '<p class="kd-no-quiet">Không có phát sinh trong kỳ này</p>';
+        rows: l.rows, scrollButtons: false, pageSize: 20, page: kept()?.page, onChange: ({ page }) => turnTo(page),
+    })}</div>` : `<p class="kd-no-quiet">Không có phát sinh trong kỳ này${l.from_date && some(Math.abs(l.opening)) ? '. Bấm Tất cả để xem số dư từ đâu ra' : ''}</p>`;
     const more = l.more ? `<p class="kd-ls-note">Kỳ này có nhiều chứng từ: chỉ liệt kê ${formatNumber(l.rows.length)} chứng từ mới nhất, còn ${
         formatNumber(l.more.count)} chứng từ cũ hơn. Trước đó khách ${l.more.balance < 0 ? 'đang trả trước' : 'nợ'} ${formatCurrency(Math.abs(l.more.balance))}.</p>` : '';
     const ahead = [l.opening, l.closing, ...l.rows.map((r) => r.balance)].some((v) => some(-v));

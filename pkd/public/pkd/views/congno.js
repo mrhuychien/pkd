@@ -10,6 +10,7 @@ import * as api from '../lib/api.js';
 import { fmtDate } from '../lib/figures.js';
 import { percent } from '../lib/percent.js';
 import { norm } from '../lib/plain.js';
+import { reload } from '../lib/router.js';
 import { turn } from '../lib/turn.js';
 import { some } from '../components/aging.js';
 import { banner } from '../components/banner.js';
@@ -77,6 +78,10 @@ function keep(to = url) {
 const keepSoon = debounce(() => keep(), 200);
 window.addEventListener('scroll', keepSoon, { passive: true });
 document.addEventListener('click', () => keep(), true);   // vừa cuộn xong đã bấm Làm mới, bấm một mục của menu: chưa tới lượt cất ở trên
+// Hai mục liền nhau có khi trùng đường dẫn (mở lại từ menu rồi chọn đúng kênh cũ): lùi giữa chúng thì router không biết, tự vẽ lại.
+window.addEventListener('popstate', () => {
+    if (root?.isConnected && location.hash === url && JSON.stringify(history.state?.kdDebt) !== JSON.stringify(place)) reload();
+});
 
 /** Mở trang một khách; byKey: mở bằng phím Enter, quay lại thì tiêu điểm về đúng tên đó. kdDebtBack nằm trên mục vừa mở: nút "Tất cả khách" ở đó
  *  chỉ việc lùi một bước là về đúng danh sách này. */
@@ -197,9 +202,9 @@ function card(c) {
     const mine = data.rows.filter((r) => r.channel === c.key), small = mine.filter((r) => r.small).length;
     const rows = mine.filter((r) => !r.small && pass(r) && (!q || words(r).some((x) => key(x).includes(q))));
     if (!rows.length && !whole) return '';
-    const t = c.totals;
+    const t = c.totals;   // đầu thẻ luôn là số của cả kênh; đang lọc, đang tìm thì nói rõ vậy, vì dòng cộng của bảng khi đó là số của các khách liệt kê
     return html`<section class="kd-card kd-no-card" data-card="${c.key}">
-        <div class="kd-no-head"><h3 class="kd-ls-title"><i style="background:${CH_COLORS[c.key]}"></i>${escapeHtml(c.label)}</h3><b><small>Công nợ</small> ${money(t.debt)}</b>
+        <div class="kd-no-head"><h3 class="kd-ls-title"><i style="background:${CH_COLORS[c.key]}"></i>${escapeHtml(c.label)}</h3><b><small>Công nợ${whole ? '' : ' cả kênh'}</small> ${money(t.debt)}</b>
             ${t.owing ? `<div>${t.late ? `${formatNumber(t.late)}/${formatNumber(t.owing)} khách nợ quá hạn ${late(t.overdue)} (${latePct(t)})`
                 : `${formatNumber(t.owing)} khách nợ, không có nợ quá hạn`}</div>` : ''}</div>
         ${rows.length ? `<div class="kd-no-table">${table(c, rows, whole)}</div>` : small ? '' : '<p class="kd-ls-note">Không có công nợ</p>'}

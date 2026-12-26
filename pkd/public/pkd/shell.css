@@ -1438,6 +1438,9 @@ a.kd-no-go { display: inline-flex; align-items: center; padding: 8px 14px; borde
 .kd-no-sheet td { vertical-align: top; }
 .kd-no-code { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }   /* số chứng từ không gãy ở dấu gạch nối */
 .kd-no-quiet { padding: 1.5rem 0; text-align: center; color: var(--kd-text-2); }
+/* Máy để chữ lớn (nút Aa của iPhone, cỡ chữ của Android): số ở các ô này đã to hết bề ngang, phóng nữa thì mất chữ số cuối hay đè lên số bên cạnh. Giữ cỡ. */
+.kd-no-stats .kd-kpi-value, .kd-no-figures .kd-kpi-value, .kd-no-flow dd, .kd-no-sheet th, .kd-no-sheet td:not(:first-child), .kd-no-period input {
+    -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (min-width: 576px) {
     .kd-no-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .kd-no-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }

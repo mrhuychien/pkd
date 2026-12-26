@@ -144,7 +144,10 @@ document.addEventListener('click', (e) => {
         if (!st) return;
         const pages = Math.max(1, Math.ceil(st.rows.length / st.pageSize));
         st.page = Math.min(Math.max(0, st.page + Number(pg.dataset.dir)), pages - 1);
+        const pager = () => document.querySelector(`[data-st="${pg.dataset.stPage}"] .kd-pager`), before = pager().getBoundingClientRect().top;
         redraw(pg.dataset.stPage);
+        // Trang sau dài hơn hay ngắn hơn thì hai nút vẫn nằm dưới ngón tay: bấm liền lần nữa không trúng một dòng, mở nhầm người khác.
+        window.scrollBy({ top: pager().getBoundingClientRect().top - before, behavior: 'instant' });
         changed(st);
         return;
     }
