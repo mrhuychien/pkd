@@ -14,7 +14,6 @@ import sys
 os.environ.setdefault("BC_TEST_DB", "pkd_test_congno")
 
 import kd_seed as K  # noqa: E402
-import ls_seed as S  # noqa: E402
 import frappe  # noqa: E402  (giả)
 from kd_seed import Check, near, seed  # noqa: E402
 from test_figures import AGES, D, TODAY, blank, of  # noqa: E402
@@ -366,15 +365,15 @@ def screens_(w):
 		bad = []
 		for who, v in every.items():
 			one, book_ = congno.get_customer_debt(who), congno.get_ledger(who)
-			owed = sum(x["owed"] for x in one["bills"])
-			if not (same(one, v) and one["oldest_days"] == v["oldest_days"] and near(owed + one["unknown"], max(0, v["debt"]))):
+			owed, ch = sum(x["owed"] for x in one["bills"]), next(x for x in LABELS if who in of(w, x))
+			if not (same(one, v) and one["oldest_days"] == v["oldest_days"] and near(owed + one["unknown"], max(0, v["debt"]))
+					and (one["profile"]["channel"], one["profile"]["channel_label"]) == (ch, LABELS[ch])):
 				bad.append(("trang một khách của tab Công nợ", who, one, v))
 			if not near(book_["closing"], v["debt"], 0.01) or (book_["rows"] and not near(book_["rows"][0]["balance"], v["debt"], 0.01)):
 				bad.append(("sổ chi tiết", who, book_["closing"], v["debt"]))
 			k = customer.get_customer_detail(who)["debt"]
 			if not (near(k["outstanding"], v["debt"]) and same(k["buckets"], v, **aging) and (v["debt"] < 0 or near(k["unmatched"], one["unmatched"]))):
 				bad.append(("trang Khách", who, k, v))
-			ch = next(x for x in LABELS if who in of(w, x))
 			if ch in ("npp", "mt", "dulich"):
 				m = manager.customer_detail(ch, who)["finance"]
 				used = m["credit_usage_pct"] and max(0, m["credit_usage_pct"])
@@ -394,21 +393,27 @@ def screens_(w):
 			got = [(x["customer"], round(x["outstanding"], 2), x["oldest_days"]) for x in top]
 			if got != pick((x for x in mine if x["debt"] >= 1000), "customer", "debt", "oldest_days"):
 				bad.append((name, got))
+		each = [("bảng chuỗi MT", x["customer"], x["outstanding"]) for x in channel.get_mt_dashboard()["chains"]]
 		for ch in (None, "npp", "mt", "dulich"):
 			g, t = governance.get_governance(ch)["debt"], by[ch] if ch else d["totals"]
 			got = {"debt": g["balance"], "overdue": g["overdue"], "over_90": g["over_90"], "advance": g["owed"] - g["balance"]}
 			if not all(near(v, t[k]) for k, v in got.items()):
 				bad.append(("Giám sát", ch, g, t))
-			if ch:
-				m = manager.overview(ch)
-				got = {"debt": m["totals"]["debt"], "advance": m["totals"]["advance"], "overdue": m["risk"]["overdue"], "over_90": m["risk"]["over_90"]}
-				if not all(near(v, t[k]) for k, v in got.items()):
-					bad.append(("Tổng quan kênh", ch, got, t))
+			if not ch:
+				continue
+			m = manager.overview(ch)
+			got = {"debt": m["totals"]["debt"], "advance": m["totals"]["advance"], "overdue": m["risk"]["overdue"], "over_90": m["risk"]["over_90"]}
+			if not all(near(v, t[k]) for k, v in got.items()):
+				bad.append(("Tổng quan kênh", ch, got, t))
+			for name, table in ("bảng khách của kênh", m["customers"]), ("Cần xử lý", manager.action_center(ch)["rows"]):
+				each += [(name, x["customer"], x["debt"]) for x in table]
 		queue = next(q for q in actions.get_action_queues()["queues"] if q["id"] == "no_31_60")["items"]
 		late = sorted((x for x in d["rows"] if x["d31_60"] >= 1000), key=lambda x: (-x["d31_60"], x["customer"]))
 		if [(x["customer"], round(x["value"], 2)) for x in queue] != pick(late, "customer", "d31_60") or not late:
 			bad.append(("hàng đợi Nợ 31–60 ngày", queue))
 		c("tuổi nợ từng kênh, Kênh NPP, Giám sát, Tổng quan kênh, hàng đợi Nợ 31–60 ngày", not bad, bad[:1])
+		bad = [x for x in each if not near(x[2], rows.get(x[1], {"debt": 0})["debt"], 0.01)]
+		c("số nợ ghi cạnh từng khách ở bảng chuỗi MT, bảng khách của kênh, Cần xử lý", len(each) > 20 and not bad, (len(each), bad[:3]))
 
 
 # ═══ Công nợ của một khách ═══════════════════════════════════════════════════
@@ -500,6 +505,8 @@ def customer_(w):
 		c("mã khách có dấu nháy, %, gạch chéo; khách đã ngừng, chưa xếp nhóm, chưa ghi tên", x["profile"] == {"customer": odd, "customer_name": odd,
 			"channel": "khac", "channel_label": "Khác", "province": "Khác", "closed": True} and [(b["name"], b["owed"], b["days"]) for b in x["bills"]]
 			== [("HD-'\"%s", 3 * TR, 10)] and x["debt"] == 3 * TR and [(r["voucher"], r["debit"]) for r in rows] == [("HD-'\"%s", 3 * TR)], (x, rows))
+		x = [asked(congno.get_customer_debt, who)[1:] for who in (a, "KH-0302")]
+		c("khách có bảy hoá đơn hay không tờ nào cũng chừng ấy câu SQL, đọc sổ cái một lần", x[0] == x[1] and x[0][1] == 1, x)
 		x = congno.get_customer_debt("KH-0302")
 		c("dư có 0,004 đồng: hiện 0, không hiện -0", x["debt"] == 0 and sound(x) and sound(congno.get_ledger("KH-0302")), x)
 
@@ -579,9 +586,8 @@ def ledger_(w):
 		gl(long, debit, 0, day, JE, f"BT-X{i}")
 	for day in "2026-02-20", "2026-12-01":             # nợ không đổi: không phải một dòng, cũng không đếm vào số chứng từ cũ hơn
 		gl(long, 9, 9, day, JE, f"BT-0-{day}")
-	S._chen("GL Entry", ("name", "posting_date", "creation", "party_type", "party", "voucher_type", "voucher_no", "debit", "credit", "is_opening", "is_cancelled"),
-		[(f"GL-DAI-{i:04d}", "2026-12-01", f"2026-12-01 09:{i // 60:02d}:{i % 60:02d}", "Customer", long, JE, f"BT-N{i:04d}", 1000, 0, "No", 0)
-			for i in range(1, 1001)])
+	for i in range(1, 1001):
+		gl(long, 1000 * VND, 0, "2026-12-01", JE, f"BT-N{i:04d}", f"09:{i // 60:02d}:{i % 60:02d}")
 	ready()
 
 	numbers = lambda x: tuple(x[k] / TR for k in ("opening", "debit", "credit", "closing"))  # noqa: E731
@@ -626,7 +632,8 @@ def ledger_(w):
 		c("khách chưa có chứng từ nào: sổ trống", x == {"customer": empty, "from_date": None, "to_date": None, "opening": 0, "debit": 0, "credit": 0, "closing": 0,
 			"rows": [], "more": None}, x)
 
-		x = congno.get_ledger(long)
+		(x, n, read), y = asked(congno.get_ledger, long), asked(congno.get_ledger, empty)
+		c("sổ 1.003 chứng từ hay sổ trống cũng chừng ấy câu SQL, đọc sổ cái một lần", (n, read) == y[1:] and read == 1, (n, read, y[1:]))
 		ends = [(r["voucher"], r["balance"]) for r in (x["rows"][0], x["rows"][-1])]
 		c("1.003 chứng từ: liệt kê 1.000 tờ mới nhất, nói còn 3 tờ cũ hơn và số dư trước đó; tăng, cuối kỳ vẫn của đủ 1.003 tờ", len(x["rows"]) == 1000
 			and ends == [("BT-N1000", 16 * TR), ("BT-N0001", 15_001_000)] and x["more"] == {"count": 3, "balance": 15 * TR} and numbers(x) == (0, 16, 0, 16),
