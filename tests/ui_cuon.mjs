@@ -1231,11 +1231,12 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         await diTai();
         q.may.tre = (t) => (t === 'get_governance' ? 5000 : 0);
         await q.goBack();
-        await cho(250);
-        const giua = await o(q), som = await q.waitForFunction(() => scrollY === 0, null, { timeout: 3500 }).then(() => q.dangGoi > 0, () => false);
+        await q.evaluate(() => { window.__cho = []; (function ghi() { const s = Math.round(scrollY), c = window.__cho; if (s !== c[c.length - 1]) c.push(s); if (s) requestAnimationFrame(ghi); })(); });
+        const som = await q.waitForFunction(() => scrollY === 0, null, { timeout: 3500 }).then(() => q.dangGoi > 0, () => false), qua = await q.evaluate(() => window.__cho);
         q.may.tre = 0;
         await xong(q);
-        check(`${ten}: … khối khác còn đang tải cũng về đầu trang ngay, không để đọc nhầm số ở ${y}px`, giua === y && som && await o(q) === 0, J([giua, som, await o(q)]));
+        check(`${ten}: … khối khác còn đang tải cũng về đầu trang ngay, không để đọc nhầm số ở ${y}px, cũng không nhảy theo khối đó trước khi về đầu`,
+            J(qua) === J([y, 0]) && som && await o(q) === 0, J([qua, som, await o(q)]));
 
         // Đọc khối không theo ô đó
         await doiO('#kd-bc-channel', 'mt');
@@ -1398,7 +1399,7 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         let treo = false;
         const g = await mo('/', rong, async (t) => {
             await t.clock.install({ time: new Date('2026-12-24T10:00:00') });
-            await t.route(/chart\.umd/, (r) => (treo ? undefined : r.continue()));
+            await t.route(/chart\.umd/, (r) => (treo ? undefined : r.fallback()));
         });
         const topKhach = () => g.evaluate(() => Math.round(document.getElementById('kd-bc-topkh').getBoundingClientRect().top));
         await g.evaluate((x) => window.scrollBy(0, x), await topKhach() - 200);
