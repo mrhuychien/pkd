@@ -139,9 +139,9 @@ function openEditor(thang, kenh) {
     function renderItems() {
         itemsWrap.innerHTML = items.map((it, i) => `
             <div class="kd-flex kd-items-center" style="gap:6px;margin-bottom:6px;">
-                <select data-i="${i}" class="kd-tg-ig" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--kd-border);"></select>
+                <select data-i="${i}" class="kd-tg-ig" style="flex:1;min-width:0;padding:8px;border-radius:8px;border:1px solid var(--kd-border);"></select>
                 <input type="text" inputmode="decimal" autocomplete="off" data-i="${i}" class="kd-tg-amt" value="${escapeHtml(it.text ?? written(it.chi_tieu))}" placeholder="VND" style="width:120px;padding:8px;border-radius:8px;border:1px solid var(--kd-border);">
-                <button type="button" data-i="${i}" class="kd-tg-del kd-icon-btn" style="color:var(--kd-danger);"><i class="fas fa-trash"></i></button>
+                <button type="button" data-i="${i}" class="kd-tg-del kd-icon-btn" style="flex:none;color:var(--kd-danger);"><i class="fas fa-trash"></i></button>
             </div>${ly == null ? '' : '<div class="kd-text-sm kd-text-muted kd-old-tg"></div>'}`).join('');
         fillGroups();
         itemsWrap.querySelectorAll('.kd-tg-ig').forEach((el) => el.addEventListener('change', (e) => { items[Number(e.target.dataset.i)].item_group = e.target.value; showLy(); validate(); }));

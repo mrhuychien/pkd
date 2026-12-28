@@ -275,7 +275,7 @@ async function drawYears(root, ov, id, series, live) {
                 } } },
             scales: {
                 [cat]: { stacked: true, grid: { display: false }, ticks: { autoSkip: false, maxRotation: 0, color: '#475569', font: { family: FONT, size: 11 } } },
-                [val]: { stacked: true, beginAtZero: true, suggestedMax: 1000000, border: { display: false }, grid: { color: '#e2e8f0' },
+                [val]: { stacked: true, beginAtZero: true, suggestedMax: 1000000, border: { display: false }, grid: { color: '#e2e8f0', drawBorder: false },
                     ticks: { maxTicksLimit: wide ? 6 : 4, color: '#475569', font: { family: FONT, size: 10.5 }, callback: (v) => fmtMoney(v) } },
             },
         },

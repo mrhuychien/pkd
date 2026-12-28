@@ -160,19 +160,28 @@ export async function san({ ten, db, cong }) {
         const i = Array.isArray(co) && Array.isArray(dung) && co.length === dung.length ? dung.findIndex((x, j) => J(co[j]) !== J(x)) : -2;
         return check(nhan, J(co) === J(dung), i >= 0 ? `[${i}] ${J(co[i])} ≠ ${J(dung[i])}` : `${J(co)} ≠ ${J(dung)}`);
     };
-    /** Seed một DB (kieu của seed_ui.py) rồi mở máy chủ thử với "hôm nay" = ngay. */
-    async function mayChu({ kieu = 'reports', ngay = '2026-12-24', vai = 'kd' } = {}) {
-        const port = conCong.shift(), e = env({ BC_TEST_DB: `${db}_${port}`, KD_UI_ROLE: vai });
+    /** Seed một DB (kieu của seed_ui.py) rồi mở máy chủ thử với "hôm nay" = ngay. app: thư mục chứa một bản pkd khác, để máy chủ chạy bản đó. */
+    async function mayChu({ kieu = 'reports', ngay = '2026-12-24', vai = 'kd', app = '' } = {}) {
+        const port = conCong.shift(), e = env({ BC_TEST_DB: `${db}_${port}`, KD_UI_ROLE: vai,
+            ...(app && { PKD_APP_ROOT: app, BC_REPO: process.env.BC_REPO || path.join(HERE, '../../bc') }) });
         const n = spawnSync('python3', ['-B', path.join(HERE, 'seed_ui.py'), kieu, ngay], { env: e, encoding: 'utf8' });
         if (n.status) throw new Error(`seed ${kieu}: ${n.stdout}${n.stderr}`);
-        const p = spawn('python3', ['-B', path.join(HERE, 'server.py'), port, ngay], { env: e, stdio: ['ignore', 'pipe', 'pipe'] });
-        let err = '';
-        p.stderr.on('data', (d) => { err += d; });
-        chay.push(p);
-        const goc = await new Promise((ok, hong) => {
+        let err = '', p;
+        const bat = () => new Promise((ok, hong) => {
+            p = spawn('python3', ['-B', path.join(HERE, 'server.py'), port, ngay], { env: e, stdio: ['ignore', 'pipe', 'pipe'] });
+            p.stderr.on('data', (d) => { err += d; });
+            chay.push(p);
             p.stdout.on('data', (d) => { const m = /(http:\S+)\/kd/.exec(d); if (m) ok(m[1]); });
             p.on('exit', (c) => hong(new Error(`máy chủ thử dừng (${c}): ${err.slice(-1500)}`)));
         });
+        const goc = await bat();
+        /** Như bench restart: nạp lại mã Python; địa chỉ và phiên của người dùng giữ nguyên. */
+        const khoiDongLai = async () => {
+            e.KD_UI_MA = await (await fetch(`${goc}/bc`)).text();
+            p.kill();
+            await new Promise((ok) => { p.on('exit', ok); });
+            await bat();
+        };
         async function api(cmd, args = {}) {
             const r = await fetch(`${goc}/`, { method: 'POST', body: new URLSearchParams({ hist: 1, ...args, cmd }) }), d = await r.json();
             if (r.status !== 200) throw new Error(`${cmd}: ${r.status} ${d.exception}`);
@@ -212,7 +221,7 @@ export async function san({ ten, db, cong }) {
             await yen(page);
             return page;
         }
-        return { goc, api, mo, stderr: () => err };
+        return { goc, api, mo, khoiDongLai, stderr: () => err };
     }
     /** Chờ hết lượt gọi, hết khung xương, mọi biểu đồ đang hiện đã vẽ, rồi màn đứng yên ba lần liền. */
     async function yen(page) {

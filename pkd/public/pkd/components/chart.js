@@ -17,15 +17,26 @@ class NoChart {
     destroy() { if (this.canvas) { this.note.remove(); this.canvas.hidden = false; } }
 }
 
+// iOS dưới 14.5 không đọc được bản 4 (viết bằng thuộc tính lớp): tệp tải về đủ mà window.Chart vẫn trống. Máy đó dùng bản cuối của
+// đời 3; tuỳ chọn nào bản 4 đổi tên thì biểu đồ khai cả hai tên (border.display và grid.drawBorder ở views/lichsu.js).
+const SRC = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js';
+const SRC_OLD = 'https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js';
+
+const loadScript = (src) => new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = reject;
+    document.head.appendChild(s);
+});
+
 export function loadChartLib() {
-    chartLib = chartLib || new Promise((resolve) => {
-        if (window.Chart) return resolve(window.Chart);
-        const s = document.createElement('script');
-        s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js';
-        s.onload  = () => resolve(window.Chart);
-        s.onerror = () => { chartLib = null; resolve(NoChart); };   // lần gọi sau nạp lại
-        document.head.appendChild(s);
-    });
+    chartLib = chartLib || (async () => {
+        if (!window.Chart) await loadScript(SRC);
+        if (!window.Chart) await loadScript(SRC_OLD);
+        if (!window.Chart) throw new Error('Chart.js');
+        return window.Chart;
+    })().catch(() => { chartLib = null; return NoChart; });   // lần gọi sau nạp lại
     return chartLib;
 }
 
