@@ -731,7 +731,7 @@ export async function render({ container, query }) {
         if (state.t !== TABS[0][0]) qs.set('t', state.t);
         if (state.k) qs.set('k', state.k);
         const s = qs.toString();
-        window.history.replaceState(null, '', `#/lichsu${s ? `?${s}` : ''}`);
+        window.history.replaceState(window.history.state, '', `#/lichsu${s ? `?${s}` : ''}`);
     }
 
     /** Chưa có số: một khung theo lý do. Nạp file và đặt tháng mốc làm ở cổng Báo cáo → quản trị có nút mở thẳng. */

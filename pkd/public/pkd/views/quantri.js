@@ -32,7 +32,7 @@ export async function render({ container }) {
             <div class="kd-adm-form">
                 <label>Họ tên * <input id="kd-adm-name" type="text" placeholder="Nguyễn Văn A" autocomplete="off"></label>
                 <label>Số điện thoại * (dùng để đăng nhập) <input id="kd-adm-mobile" type="tel" placeholder="09xxxxxxxx" autocomplete="off"></label>
-                <label>Cấp quyền <select id="kd-adm-level">
+                <label>Cấp quyền <select id="kd-adm-level" data-drives="#kd-adm-level">
                     ${_levels.map((l) => `<option value="${l.key}">${escapeHtml(l.label)}</option>`).join('')}
                 </select></label>
                 <label>Mật khẩu (bỏ trống = tự sinh) <input id="kd-adm-pass" type="text" placeholder="tự sinh 10 ký tự" autocomplete="off"></label>
@@ -180,7 +180,8 @@ async function showQrPanel(r, title) {
             showToast('Đã chép số điện thoại và mật khẩu', 'success');
         } catch { showToast('Không chép được — ghi tay lại', 'error'); }
     });
-    root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // Vừa mở lại màn thì lib/scroll-place.js còn cuộn về chỗ của màn trong khoảng 0,1 giây, đè mất lệnh trượt này: để sau.
+    requestAnimationFrame(() => setTimeout(() => root.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200));
     await drawQr(document.getElementById('kd-adm-qr'), r.quick_url);
 }
 

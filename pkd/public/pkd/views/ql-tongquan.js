@@ -37,7 +37,7 @@ export async function render({ container, query }) {
         <div id="kd-ql-risk" class="kd-ql-dep"></div>
         <div class="kd-flex kd-justify-between kd-items-center">
             <h3 class="kd-font-bold">Tổng quan</h3>
-            <select id="kd-ql-period" style="padding:8px 12px;border-radius:10px;border:1px solid var(--kd-border);background:var(--kd-surface);font-weight:600;color:var(--kd-text);">
+            <select id="kd-ql-period" data-drives="#kd-ql-kpis, .kd-ql-dep" style="padding:8px 12px;border-radius:10px;border:1px solid var(--kd-border);background:var(--kd-surface);font-weight:600;color:var(--kd-text);">
                 <option value="1">Tháng này</option>
                 <option value="3" selected>3 tháng</option>
                 <option value="6">6 tháng</option>
@@ -69,8 +69,8 @@ export async function render({ container, query }) {
             <p class="kd-text-sm kd-text-muted">Doanh số là của kỳ đang chọn<span class="kd-ql-ky"></span>. Hạng xếp theo doanh số bình quân một tháng của 12 tháng gần nhất, chọn kỳ nào cũng vậy.</p>
             <div class="kd-ql-filters kd-mt-3">
                 <input id="kd-ql-search" class="kd-dh-search" placeholder="Tìm ${noun}...">
-                <select id="kd-ql-f-rank"><option value="">Mọi hạng</option><option value="A">Hạng A</option><option value="B">Hạng B</option><option value="C">Hạng C</option></select>
-                <select id="kd-ql-f-seg"><option value="">Mọi phân khúc</option><option>Mới</option><option>Tăng trưởng</option><option>Ổn định</option><option>Suy giảm</option><option>Ngủ đông</option><option>Mất</option><option>Chưa mua</option></select>
+                <select id="kd-ql-f-rank" data-drives="#kd-ql-table"><option value="">Mọi hạng</option><option value="A">Hạng A</option><option value="B">Hạng B</option><option value="C">Hạng C</option></select>
+                <select id="kd-ql-f-seg" data-drives="#kd-ql-table"><option value="">Mọi phân khúc</option><option>Mới</option><option>Tăng trưởng</option><option>Ổn định</option><option>Suy giảm</option><option>Ngủ đông</option><option>Mất</option><option>Chưa mua</option></select>
             </div>
             <div id="kd-ql-table" class="kd-mt-3"><div class="kd-skeleton" style="height:240px;"></div></div>
         </div>

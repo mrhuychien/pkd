@@ -80,7 +80,7 @@ async function loadDaily(resetDay) {
         const qs = new URLSearchParams();
         if (y && m) qs.set('m', `${y}-${m}`);
         if (ch) qs.set('k', ch);
-        history.replaceState(null, '', `#/theongay${qs.toString() ? '?' + qs : ''}`);
+        history.replaceState(history.state, '', `#/theongay${qs.toString() ? '?' + qs : ''}`);
     }
     ddCharts.destroy();   // destroy TRƯỚC khi skeleton detach canvas
     body.innerHTML = '<div class="kd-skeleton" style="height:320px;"></div>';

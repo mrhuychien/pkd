@@ -29,7 +29,17 @@ function failure(xhr) {
     return Object.assign(new Error(text), { status });
 }
 
+let round = { open: 0, ok: 0 };   // các lời gọi của lượt vẽ màn hiện tại
+/** Sắp vẽ màn: thôi tính lời gọi của lượt trước, có cái rất lâu, có cái không bao giờ có câu trả lời. */
+export const newRound = () => { round = { open: 0, ok: 0 }; };
+/** Còn lời gọi nào chưa có câu trả lời không. */
+export const busy = () => round.open > 0;
+/** Mấy lời gọi đã có số. Xong hết mà vẫn 0: cả màn chỉ có câu báo lỗi và các khung trống. */
+export const answered = () => round.ok;
+
 function call(method, args = {}) {
+    const my = round;
+    my.open++;
     return new Promise((resolve, reject) => {
         if (typeof window.frappe?.call !== 'function') {
             return reject(new Error('Trang chưa tải xong. Tải lại trang rồi thử lại.'));
@@ -37,9 +47,9 @@ function call(method, args = {}) {
         // frappe.call của trang web chỉ gọi callback khi mã 200 và error khi 417; mã khác hay mất mạng thì im, nên nghe thẳng jqXHR.
         // statusCode, error_msg: thay hộp thoại của Frappe, vì màn tự báo lỗi ở đúng chỗ (template: nội dung nhận vào không chạy).
         window.frappe.call({ method, args, statusCode: {}, error_msg: document.createElement('template') })
-            .done((r) => resolve(r?.message))
+            .done((r) => { my.ok++; resolve(r?.message); })
             .fail((xhr) => reject(failure(xhr)));
-    });
+    }).finally(() => { my.open--; });
 }
 
 /** Báo cáo có ghép số hệ thống cũ. hist: 1 = trang này biết vẽ phần đó; tab mở từ bản trước không gửi → nhận đúng số như trước. */
@@ -123,10 +133,11 @@ export const getTetBusiness      = (args)      => report('pkd.api.tet_business.g
 export const getCustomerDetail   = (customer)  => report('pkd.api.customer.get_customer_detail', { customer });
 
 // ─── Cached variants (dashboard nhịp ngày → TTL ngắn) ──────────────────────
+const ensure = (...args) => { const my = round; return store.ensure(...args).then((value) => { my.ok++; return value; }); };   // còn nhớ thì cũng là đã có số
 export const cached = {
-    overview() { return store.ensure('overview', () => getOverview(), store.TTL.SHORT); },
-    itemGroups() { return store.ensure('item_groups', () => getItemGroups(), store.TTL.LONG); },
-    debtList() { return store.ensure('debt_list', () => call('pkd.api.congno.get_debt_list'), store.TTL.SHORT); },
+    overview() { return ensure('overview', () => getOverview(), store.TTL.SHORT); },
+    itemGroups() { return ensure('item_groups', () => getItemGroups(), store.TTL.LONG); },
+    debtList() { return ensure('debt_list', () => call('pkd.api.congno.get_debt_list'), store.TTL.SHORT); },
 };
 
 export { call };  // escape hatch

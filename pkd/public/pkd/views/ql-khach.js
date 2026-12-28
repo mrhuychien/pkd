@@ -44,7 +44,7 @@ export async function render({ container, query }) {
                 <option value="">— Chọn ${noun} —</option>
             </select>
             <select id="kd-d-period" style="padding:9px 12px;border-radius:10px;border:1px solid var(--kd-border);background:var(--kd-surface);font-weight:600;color:var(--kd-text);">
-                <option value="3">3 tháng</option><option value="6">6 tháng</option><option value="12" selected>12 tháng</option>
+                ${[3, 6, 12].map((m) => `<option value="${m}"${m === _months ? ' selected' : ''}>${m} tháng</option>`).join('')}
             </select>
         </div>
         <div id="kd-d-body" class="kd-mt-3"></div>
@@ -71,7 +71,7 @@ export async function render({ container, query }) {
 
 function syncHash(c) {
     const h = c ? `#/ql-khach?k=${_k}&c=${encodeURIComponent(c)}` : `#/ql-khach?k=${_k}`;
-    history.replaceState(null, '', h);   // sync URL, không re-render
+    history.replaceState(history.state, '', h);   // sync URL, không re-render
 }
 function emptyState() {
     const noun = CHANNEL_NOUN[_k];

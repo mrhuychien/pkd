@@ -155,6 +155,18 @@
     padding: 1rem;
     min-height: calc(100vh - var(--kd-header-h) - var(--kd-bottom-h));
 }
+/* Đang về chỗ cũ (lib/scroll-place.js): khối tải xong ở trên không được đẩy chỗ đang xem đi; chỗ đó còn trống nên chờ lâu thì phải nói là đang tải. */
+.kd-main.kd-hold { overflow-anchor: none; }
+.kd-main.kd-hold::after {
+    content: 'Đang tải…';
+    position: fixed; z-index: 5; pointer-events: none;
+    left: 50%; bottom: calc(var(--kd-bottom-h) + 1rem); transform: translateX(-50%);
+    padding: .45rem 1rem; border-radius: 50px;
+    background: var(--kd-surface); box-shadow: var(--kd-shadow-lg);
+    color: var(--kd-text-2); font-size: .8rem; font-weight: 600;
+    animation: kdHold .2s .5s both;
+}
+@keyframes kdHold { from { opacity: 0; } }
 
 /* ─── Bottom nav ─── */
 .kd-bottom-nav {

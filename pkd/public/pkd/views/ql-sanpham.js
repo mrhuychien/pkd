@@ -29,7 +29,7 @@ export async function render({ container, query }) {
         ${qlNav('sp', _k)}
         <div class="kd-flex kd-justify-between kd-items-center">
             <h3 class="kd-font-bold">Sản phẩm</h3>
-            <select id="kd-sp-period" style="padding:8px 12px;border-radius:10px;border:1px solid var(--kd-border);background:var(--kd-surface);font-weight:600;color:var(--kd-text);">
+            <select id="kd-sp-period" data-drives="#kd-sp-top, #kd-sp-up, #kd-sp-down, #kd-sp-hint, #kd-sp-new, #kd-sp-coverage, #kd-sp-groups, #kd-sp-skutable, #kd-sp-depth, #kd-sp-ws-list" style="padding:8px 12px;border-radius:10px;border:1px solid var(--kd-border);background:var(--kd-surface);font-weight:600;color:var(--kd-text);">
                 <option value="3" selected>3 tháng</option><option value="6">6 tháng</option><option value="12">12 tháng</option>
             </select>
         </div>
@@ -63,7 +63,7 @@ export async function render({ container, query }) {
         <div class="kd-card kd-mt-3">
             <div class="kd-flex kd-justify-between kd-items-center kd-card-head">
                 <h3 class="kd-font-bold">SKU bán chậm / chết</h3>
-                <select id="kd-sp-slowdays" style="padding:8px 10px;border-radius:10px;border:1px solid var(--kd-border);background:var(--kd-surface);font-weight:600;color:var(--kd-text);">
+                <select id="kd-sp-slowdays" data-drives="#kd-sp-slow" style="padding:8px 10px;border-radius:10px;border:1px solid var(--kd-border);background:var(--kd-surface);font-weight:600;color:var(--kd-text);">
                     <option value="60" selected>60 ngày</option><option value="90">90 ngày</option>
                 </select>
             </div>
@@ -73,7 +73,7 @@ export async function render({ container, query }) {
         <div class="kd-card kd-mt-3">
             <div class="kd-flex kd-justify-between kd-items-center kd-card-head">
                 <h3 class="kd-font-bold">Cơ hội bán thêm (${noun} chưa mua nhóm)</h3>
-                <select id="kd-sp-ws" style="padding:8px 10px;border-radius:10px;border:1px solid var(--kd-border);background:var(--kd-surface);font-weight:600;color:var(--kd-text);"></select>
+                <select id="kd-sp-ws" data-drives="#kd-sp-ws-list" style="padding:8px 10px;border-radius:10px;border:1px solid var(--kd-border);background:var(--kd-surface);font-weight:600;color:var(--kd-text);"></select>
             </div>
             <div id="kd-sp-ws-list" class="kd-mt-3"></div>
         </div>

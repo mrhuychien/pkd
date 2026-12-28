@@ -908,13 +908,19 @@ const NHOM = {
         await tao(); await xongRoi();
         T.same('… nút chép ghi tiếng Việt', await p.locator('#kd-adm-copy-pw, #kd-adm-copy').allInnerTexts(), ['📋 Chép', '📋 Chép đường dẫn']);
         T.same('tạo tài khoản, ở nguyên màn: hiện mật khẩu và đường dẫn, ô nhập trống lại', [await thay(), await triCua(p, '#kd-adm-name'), await toast(p)], [[KQ.password, KQ.quick_url], '', 'Đã tạo tài khoản cho 0900000001']);
+        await p.setViewportSize({ width: 1280, height: 600 });   // bảng mật khẩu nằm dưới ô nhập: màn mở từ đầu trang, phải tự cuộn tới
         await tao(); await sang('#/them'); await xongRoi();
         const bao = await toast(p);
         await sang('#/quan-tri');
-        const moLai = await thay();
+        const thayNgay = async () => { await cho(900); return p.evaluate(() => { const r = document.getElementById('kd-adm-pw').getBoundingClientRect(); return scrollY > 0 && r.top > 60 && r.bottom < innerHeight; }); };
+        const moLai = await thay(), trongMan = await thayNgay();
         await sang('#/them'); await sang('#/quan-tri');
-        T.same('sang màn khác lúc đang tạo: báo đã tạo, mở lại màn thì còn đủ mật khẩu và đường dẫn, chỉ một lần', [bao, moLai, await thay(), loi()],
-            ['Đã tạo tài khoản: Người Thử. Mở lại màn Quản trị người dùng để lấy mật khẩu và mã QR.', [KQ.password, KQ.quick_url], [null, null], []]);
+        T.same('sang màn khác lúc đang tạo: báo đã tạo, mở lại màn thì thấy ngay mật khẩu, còn đủ đường dẫn, chỉ một lần', [bao, moLai, trongMan, await thay(), loi()],
+            ['Đã tạo tài khoản: Người Thử. Mở lại màn Quản trị người dùng để lấy mật khẩu và mã QR.', [KQ.password, KQ.quick_url], true, [null, null], []]);
+        await tao(); await sang('#/npp'); await xongRoi();
+        await p.evaluate(() => { window.scrollTo(0, 300); setTimeout(() => { location.hash = '#/quan-tri'; }, 60); });
+        T.same('… trang đang trôi mà mở lại màn: vẫn thấy ngay mật khẩu', await thayNgay(), true);
+        await T.yen(p);
         await tao(); await sang('#/them'); await sang('#/quan-tri');
         await p.fill('#kd-adm-name', 'Người Khác'); await xongRoi();
         T.same('… mở lại màn trước khi tạo xong: hiện ngay ở đó, tên đang nhập cho người sau còn nguyên', [await thay(), await triCua(p, '#kd-adm-name')], [[KQ.password, KQ.quick_url], 'Người Khác']);

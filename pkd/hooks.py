@@ -12,7 +12,7 @@ app_license = "MIT"
 
 # ─────────────────────────────────────────────────────────────────────
 # Static assets — KHÔNG nhồi vào mọi desk page. Assets của SPA nạp riêng
-# trong www/kd.html qua <link>/<script> (xem import map ở đó).
+# trong www/kd.html qua <link>/<script>, theo đường dẫn có phiên bản (asset_renderer.py).
 # ─────────────────────────────────────────────────────────────────────
 app_include_css = []
 app_include_js = []

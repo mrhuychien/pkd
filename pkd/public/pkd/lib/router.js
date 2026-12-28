@@ -1,9 +1,11 @@
 // Hash-based router with named routes, params, and query string support.
 // Routes match the form: '/path/:param/...' against location.hash.
 
+import * as api from './api.js';
 import { decodePart, parseQuery } from './format.js';
+import { enter } from './scroll-place.js';
 
-const routes = [];     // { pattern: RegExp, paramNames: string[], handler }
+const routes = [];     // { regex: RegExp, paramNames: string[], handler, own: tên phần history.state mà màn tự giữ chỗ cuộn (lib/scroll-place.js) }
 let currentPath = null;
 let onBeforeNavigate = null;
 
@@ -15,9 +17,9 @@ function compile(pattern) {
     return { regex: new RegExp(`^${regexStr}$`), paramNames };
 }
 
-export function add(pattern, handler) {
+export function add(pattern, handler, own = '') {
     const { regex, paramNames } = compile(pattern);
-    routes.push({ regex, paramNames, handler });
+    routes.push({ regex, paramNames, handler, own });
 }
 
 export function setBeforeNavigate(fn) {
@@ -36,14 +38,12 @@ function parseHash() {
     return { path: path || '/', query: parseQuery(qs) };
 }
 
-async function dispatch() {
+async function dispatch(again = false) {
     const { path, query } = parseHash();
-    if (path === currentPath && !location.hash.includes('?')) {
-        // pure hash repaint — skip
-    }
+    const same = path === currentPath;
     currentPath = path;
 
-    for (const { regex, paramNames, handler } of routes) {
+    for (const { regex, paramNames, handler, own } of routes) {
         const m = path.match(regex);
         if (!m) continue;
         const params = {};
@@ -51,11 +51,14 @@ async function dispatch() {
         if (onBeforeNavigate) {
             try { await onBeforeNavigate({ path, params, query }); } catch (e) { console.error(e); }
         }
+        const drawn = enter({ same, again, own });
+        api.newRound?.();
         try {
             await handler({ path, params, query });
         } catch (err) {
             console.error('Route handler error:', err);
         }
+        drawn();
         return;
     }
     // No match → nhiều khả năng shell đang chạy BẢN CŨ (route mới thêm sau khi
@@ -65,6 +68,7 @@ async function dispatch() {
     try {
         if (!sessionStorage.getItem(flag)) {
             sessionStorage.setItem(flag, '1');
+            enter({ same, again });   // màn mới: tải lại xong thì mở từ đầu trang
             location.reload();
             return;
         }
@@ -74,17 +78,16 @@ async function dispatch() {
 }
 
 export function start() {
-    window.addEventListener('hashchange', dispatch);
+    window.addEventListener('hashchange', () => dispatch());
     // MỘT lần: script module chạy khi readyState = 'interactive', rồi DOMContentLoaded mới bắn — nghe cả hai thì màn đầu dựng hai
     // lần (gọi mọi API hai lần, có lúc biểu đồ nằm lại trên canvas đã bị thay).
-    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', dispatch, { once: true });
+    if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', () => dispatch(), { once: true });
     else dispatch();
 }
 
-/** Re-dispatch route hiện tại (dùng cho nút Làm mới). */
+/** Re-dispatch route hiện tại (dùng cho nút Làm mới, Thử lại). */
 export function reload() {
-    currentPath = null;   // ép handler chạy lại
-    return dispatch();
+    return dispatch(true);
 }
 
 export function currentRoute() { return parseHash(); }

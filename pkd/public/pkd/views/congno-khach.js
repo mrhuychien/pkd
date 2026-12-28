@@ -56,7 +56,7 @@ export async function render({ container, params }) {
     try {
         d = await api.debt.customer(params.id);
     } catch (err) {
-        if (fresh()) { fail(root, err); settle(root); }
+        if (fresh()) { fail(root, err); url = ''; settle(root); }   // trang báo lỗi ngắn hẳn: đừng cất chỗ của nó (keepY)
         return;
     }
     if (!fresh()) return;

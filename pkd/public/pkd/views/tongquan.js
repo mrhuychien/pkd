@@ -54,8 +54,8 @@ export async function render({ container }) {
         <div class="kd-flex kd-items-center kd-justify-between" style="flex-wrap:wrap;gap:8px;">
             <h3 class="kd-font-bold">📊 Kinh doanh chung — năm tài chính</h3>
             <div class="kd-filter-bar">
-                <label>Năm TC <select id="kd-bc-fy"></select></label>
-                <label>Kênh <select id="kd-bc-channel">
+                <label>Năm TC <select id="kd-bc-fy" data-drives="#kd-bc-body"></select></label>
+                <label>Kênh <select id="kd-bc-channel" data-drives="#kd-bc-body">
                     <option value="">Tất cả</option><option value="npp">NPP</option>
                     <option value="mt">MT</option><option value="dulich">Du lịch</option>
                     <option value="showroom">Showroom</option><option value="khac">Khác</option>
@@ -86,7 +86,7 @@ export async function render({ container }) {
         <div class="kd-flex kd-items-center kd-justify-between kd-mt-3" style="flex-wrap:wrap;gap:8px;">
             <h3 class="kd-font-bold">🩺 Giám sát &amp; sức khoẻ kinh doanh</h3>
             <div class="kd-filter-bar">
-                <label>Phạm vi <select id="kd-gov-channel">
+                <label>Phạm vi <select id="kd-gov-channel" data-drives="#kd-gov-body">
                     <option value="">Toàn công ty</option><option value="npp">NPP</option>
                     <option value="mt">MT</option><option value="dulich">Du lịch</option>
                 </select></label>

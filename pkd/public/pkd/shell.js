@@ -9,7 +9,7 @@ import * as store from './lib/store.js';
 
 // Dấu vết build — đổi mỗi lần sửa shell/routes. Gõ `PKD.build` trong Console
 // để biết trình duyệt đang chạy bản nào (chẩn đoán shell cũ/mới tức thì).
-const BUILD = 'path-r10';
+const BUILD = 'path-r11';
 
 // ─── 1. Sanity check ───────────────────────────────────────────────────
 if (!window.PKD_CONTEXT) {
@@ -147,12 +147,12 @@ function highlightDesktopNav(path) {
 const simple = ['/', '/theongay', '/lichsu', '/npp', '/mt', '/dulich', '/them', '/trungbay', '/tet', '/chitieu', '/khampha', '/congno',
                 '/ql-ov', '/ql-sp', '/ql-khach', '/ql-target', '/ql-alert', '/ql-debt', '/ql-ds', '/quan-tri', '/npp-tt'];
 simple.forEach((r) => {
-    router.add(r, ({ query }) => { highlightActiveRoute(r); return renderRoute(r, { query }); });
+    router.add(r, ({ query }) => { highlightActiveRoute(r); return renderRoute(r, { query }); }, r === '/congno' ? 'kdDebt' : '');   // tự giữ chỗ cuộn, bộ lọc, trang bảng
 });
 // Drill-down khách (mở từ mọi bảng/queue).
 router.add('/khach/:id', ({ params, query }) => { highlightActiveRoute('/khach'); return renderRoute('/khach', { params, query }); });
 // Công nợ của một khách: vẫn trong mục Công nợ của menu.
-router.add('/congno/:id', ({ params, query }) => { highlightActiveRoute('/congno'); return renderRoute('/congno/:id', { params, query }); });
+router.add('/congno/:id', ({ params, query }) => { highlightActiveRoute('/congno'); return renderRoute('/congno/:id', { params, query }); }, 'kdDebtOne');
 
 // ─── 7. Header title + back button sync ────────────────────────────────
 router.setBeforeNavigate(({ path }) => {

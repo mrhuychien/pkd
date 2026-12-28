@@ -3,6 +3,7 @@
 
 import { escapeHtml } from '../lib/format.js';
 import { reload } from '../lib/router.js';
+import { away, enter } from '../lib/scroll-place.js';
 
 export const reloadPage = () => location.reload();
 
@@ -15,7 +16,8 @@ export function showError(el, err, again = reload, title = 'Không tải đượ
         <button type="button" class="kd-retry">${page ? 'Tải lại trang' : 'Thử lại'}</button></div>`;
     el.querySelector('.kd-retry').addEventListener('click', () => {
         if (page) { reloadPage(); return; }
+        const drawn = away() ? enter({ again: true, block: true }) : undefined;   // quay lại đúng lúc hỏng: tải được thì về chỗ đọc dở
         el.innerHTML = '<div class="kd-skeleton" style="height:160px;"></div>';
-        again();
+        Promise.resolve(again()).finally(drawn);
     });
 }

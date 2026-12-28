@@ -27,11 +27,11 @@ wait
 report test_congno.py test_figures.py test_history.py test_overview.py test_reports.py test_sales.py test_targets.py "test_channels.py -tet" "test_channels.py tet" "test_cross.py a" "test_cross.py b"
 if node -e "require('playwright')" 2>/dev/null; then
 	# hai hàng chạy cùng lúc, mỗi hàng lần lượt từng bộ: mỗi bộ mở trình duyệt và máy chủ riêng
-	for hang in "ui_channels ui_layout ui_congno" "ui_reports ui_lichsu ui_late ui_thaotac ui_figures"; do
+	for hang in "ui_channels ui_layout ui_congno ui_cuon" "ui_reports ui_lichsu ui_late ui_thaotac ui_figures"; do
 		for t in $hang; do one "$t.mjs" node "$t.mjs"; done &
 	done
 	wait
-	report ui_congno.mjs ui_figures.mjs ui_lichsu.mjs ui_reports.mjs ui_channels.mjs ui_layout.mjs ui_late.mjs ui_thaotac.mjs
+	report ui_congno.mjs ui_cuon.mjs ui_figures.mjs ui_lichsu.mjs ui_reports.mjs ui_channels.mjs ui_layout.mjs ui_late.mjs ui_thaotac.mjs
 else
 	echo "═══ giao diện: BỎ QUA (không có playwright)"
 fi

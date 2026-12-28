@@ -68,7 +68,7 @@ export async function render({ container, query }) {
                     <button id="kd-tg2-saveall" type="button" style="${BTN}background:var(--kd-season-grad);color:#fff;">💾 Lưu tất cả</button>
                 </div>
             </div>
-            <details class="kd-mt-2" style="font-size:.85rem;">
+            <details class="kd-mt-2" id="kd-tg2-bulk" style="font-size:.85rem;">
                 <summary style="cursor:pointer;color:var(--kd-text-muted);">📋 Dán hàng loạt từ Excel/Sheets</summary>
                 <p class="kd-text-sm kd-text-muted kd-mt-2" style="margin-bottom:6px;">Chép hai cột tên (hoặc mã) và mục tiêu từ Excel rồi dán vào đây. Gõ tay thì mỗi ${noun} một dòng: <code>tên, mục tiêu</code>. Viết <code>150.000.000</code>, <code>150 tr</code> hay <code>1,5 tỷ</code> đều được. Bấm "Áp dụng" để điền vào bảng (chưa lưu), kiểm tra rồi "Lưu tất cả".</p>
                 <textarea id="kd-tg2-paste" rows="4" placeholder="NPP Hà Nội	150.000.000&#10;NPP Hải Phòng, 90 tr" style="width:100%;padding:8px;border:1px solid var(--kd-border);border-radius:8px;background:var(--kd-surface);color:var(--kd-text);font-family:monospace;font-size:.8rem;"></textarea>

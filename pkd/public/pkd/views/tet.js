@@ -43,8 +43,8 @@ export async function render({ container }) {
         <div class="kd-flex kd-items-center kd-justify-between kd-mt-3" style="flex-wrap:wrap;gap:8px;">
             <h3 class="kd-font-bold">📈 Nhịp bán mùa Tết</h3>
             <div class="kd-filter-bar">
-                <label>Nhóm hàng <select id="kd-tet-ig"><option value="">Tất cả</option></select></label>
-                <label>Cửa sổ <select id="kd-tet-window"><option value="">Mặc định</option></select></label>
+                <label>Nhóm hàng <select id="kd-tet-ig" data-drives="#kd-tet-body"><option value="">Tất cả</option></select></label>
+                <label>Cửa sổ <select id="kd-tet-window" data-drives="#kd-tet-body"><option value="">Mặc định</option></select></label>
             </div>
         </div>
         <div id="kd-tet-body" class="kd-mt-2"><div class="kd-skeleton" style="height:360px;"></div></div>
