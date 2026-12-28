@@ -1,5 +1,6 @@
 import { html } from '../lib/dom.js';
 import { escapeHtml } from '../lib/format.js';
+import { forgetTable, keptTable } from '../lib/kept.js';
 import { emptyState } from './empty-state.js';
 
 /**
@@ -86,16 +87,19 @@ function ptDraw(id) {
  * @param {function} opts.render    (slice, startIndex) => chuỗi HTML của bảng
  * @param {number?}  opts.pageSize  mặc định 10
  * @param {function?} opts.onDraw   (wrapperEl) => void — re-bind event sau mỗi lần vẽ
+ * @param {Array?}   opts.key       [tên bảng, không trùng trong màn; ...bảng đang hiện gì: năm, kênh, chữ tìm]: Quay lại, Làm mới, tải lại trang thì vẫn ở
+ *                                  trang đang xem (lib/kept.js); hiện thứ khác thì về trang đầu
  * @returns chuỗi HTML (nhúng vào template bất kỳ)
  */
-export function paged({ rows, render, pageSize = 10, onDraw = null }) {
+export function paged({ rows, render, pageSize = 10, onDraw = null, key = null }) {
     const id = 'pt' + (++ptSeq);
     // Sổ đầy thì bỏ các bảng đã bị thay khỏi trang. Bảng còn trên trang phải giữ dù cũ tới đâu, mất tên trong sổ là nút sang trang hết
     // chạy; 50 bảng mới nhất chừa lại vì có bảng chuỗi vừa dựng, chưa gắn vào trang.
     if (PT_REG.size > 200) {
         [...PT_REG.keys()].slice(0, -50).forEach((k) => { if (!document.querySelector(`[data-pt="${k}"]`)) PT_REG.delete(k); });
     }
-    const st = { rows: rows || [], render, pageSize: Math.max(1, pageSize), page: 0, onDraw };
+    const st = { rows: rows || [], render, pageSize: Math.max(1, pageSize), page: 0, onDraw, key: key && keptTable([...key, pageSize]) };
+    st.page = Math.min(st.key?.was || 0, Math.max(1, Math.ceil(st.rows.length / st.pageSize)) - 1);
     PT_REG.set(id, st);
     // onDraw của trang ĐẦU: chạy sau khi chuỗi được gắn vào DOM (microtask đủ muộn
     // vì caller gán innerHTML đồng bộ ngay sau khi build chuỗi).
@@ -108,13 +112,14 @@ export function paged({ rows, render, pageSize = 10, onDraw = null }) {
     return `<div class="kd-paged" data-pt="${id}">${ptInner(id)}</div>`;
 }
 
-/** dataTable có phân trang sẵn (10 dòng/trang). Cùng tham số dataTable + pageSize. */
-export function pagedTable({ columns, rows, emptyMessage = 'Không có dữ liệu', pageSize = 10, onDraw = null, rowStyle = null, foot = null }) {
+/** dataTable có phân trang sẵn (10 dòng/trang). Cùng tham số dataTable + pageSize, key. */
+export function pagedTable({ columns, rows, emptyMessage = 'Không có dữ liệu', pageSize = 10, onDraw = null, rowStyle = null, foot = null, key = null }) {
     if (!rows || rows.length === 0) {
+        if (key) forgetTable(key[0]);
         return emptyState({ icon: '📭', title: emptyMessage });
     }
     return paged({
-        rows, pageSize, onDraw,
+        rows, pageSize, onDraw, key,
         render: (slice) => dataTable({ columns, rows: slice, emptyMessage, rowStyle, foot }),
     });
 }
@@ -130,4 +135,5 @@ document.addEventListener('click', (e) => {
     const totalPages = Math.max(1, Math.ceil(st.rows.length / st.pageSize));
     st.page = Math.min(Math.max(0, st.page + (prev ? -1 : 1)), totalPages - 1);
     ptDraw(id);
+    st.key?.save(st.page);
 });

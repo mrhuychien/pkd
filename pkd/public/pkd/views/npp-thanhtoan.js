@@ -7,6 +7,7 @@ import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/for
 import { routeHref } from '../lib/links.js';
 import { percent } from '../lib/percent.js';
 import * as api from '../lib/api.js';
+import { keepFields } from '../lib/kept.js';
 import { some } from '../components/aging.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
@@ -21,13 +22,8 @@ const TIER_ROWBG = {
     grace: 'background:rgba(234,179,8,.07);',
 };
 
-let _sel = { nam: null, thang: null };
-
 export async function render({ container }) {
     const now = new Date();
-    _sel.nam = _sel.nam || now.getFullYear();
-    _sel.thang = _sel.thang || (now.getMonth() + 1);
-
     const yearOpts = [];
     for (let y = now.getFullYear(); y >= now.getFullYear() - 3; y--) yearOpts.push(y);
     const monthOpts = Array.from({ length: 12 }, (_, i) => i + 1);
@@ -38,17 +34,17 @@ export async function render({ container }) {
             <h3 class="kd-font-bold">Kỳ thanh toán</h3>
             <div class="kd-filter-bar">
                 <label>Tháng <select id="kd-tt-thang">
-                    ${monthOpts.map((m) => `<option value="${m}"${m === _sel.thang ? ' selected' : ''}>Tháng ${m}</option>`).join('')}
+                    ${monthOpts.map((m) => `<option value="${m}"${m === now.getMonth() + 1 ? ' selected' : ''}>Tháng ${m}</option>`).join('')}
                 </select></label>
                 <label>Năm <select id="kd-tt-nam">
-                    ${yearOpts.map((y) => `<option value="${y}"${y === _sel.nam ? ' selected' : ''}>${y}</option>`).join('')}
+                    ${yearOpts.map((y) => `<option value="${y}"${y === now.getFullYear() ? ' selected' : ''}>${y}</option>`).join('')}
                 </select></label>
             </div>
         </div>
         <div id="kd-tt-body" class="kd-mt-2"><div class="kd-skeleton" style="height:320px;"></div></div>
     `;
-    document.getElementById('kd-tt-thang').addEventListener('change', (e) => { _sel.thang = parseInt(e.target.value, 10); load(); });
-    document.getElementById('kd-tt-nam').addEventListener('change', (e) => { _sel.nam = parseInt(e.target.value, 10); load(); });
+    keepFields('kd-tt-thang', 'kd-tt-nam');
+    ['kd-tt-thang', 'kd-tt-nam'].forEach((id) => document.getElementById(id).addEventListener('change', load));
     await load();
 }
 
@@ -56,14 +52,15 @@ let _seq = 0;
 async function load() {
     const body = document.getElementById('kd-tt-body');
     if (!body) return;
-    const seq = ++_seq;
+    const seq = ++_seq, mine = () => seq === _seq && body.isConnected;   // chưa sang màn khác, chưa đổi kỳ lần nữa
+    const [nam, thang] = ['kd-tt-nam', 'kd-tt-thang'].map((id) => Number(document.getElementById(id).value));
     body.innerHTML = '<div class="kd-skeleton" style="height:320px;"></div>';
     try {
-        const d = await api.getNppPayment(_sel.nam, _sel.thang);
-        if (seq !== _seq) return;
+        const d = await api.getNppPayment(nam, thang);
+        if (!mine()) return;
         renderReport(body, d);
     } catch (err) {
-        if (seq !== _seq) return;
+        if (!mine()) return;
         showError(body, err, load, 'Không tải được danh sách');
     }
 }
@@ -129,6 +126,6 @@ function renderReport(body, d) {
         ],
         rows,
         rowStyle: (r) => TIER_ROWBG[r.tier] || '',
-        emptyMessage: 'Không có NPP nào cần xử lý trong kỳ này 🎉',
+        emptyMessage: 'Không có NPP nào cần xử lý trong kỳ này 🎉', key: ['payments', p.nam, p.thang],
     });
 }

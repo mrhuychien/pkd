@@ -1,6 +1,7 @@
 import { html } from '../lib/dom.js';
 import { formatCurrency, formatDate, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
+import { forgetTable, keepFields, kept, remember } from '../lib/kept.js';
 import { turn } from '../lib/turn.js';
 import { percent } from '../lib/percent.js';
 import { banner } from '../components/banner.js';
@@ -14,15 +15,16 @@ import { moverLine, oldItemHint, prevLabel, prevNote } from '../components/ql-gr
 
 // ─── Phân tích SẢN PHẨM theo kênh (port từ npp quan-ly-sanpham, KHÔNG margin) ─
 const charts = chartRegistry();
-let _k = 'npp', _groups = [], _months = 3, _upMode = 'abs';
+let _k = 'npp', _groups = [], _months, _upMode, _skuSort;
 let _top = null, _movers = null;   // null = kênh này chưa tải xong
 // Có số hệ thống cũ: _h = history; _mixed = kỳ này hoặc kỳ trước có tháng của hệ thống cũ; _cmp = cặp kỳ đem so | null (chưa so được)
 let _h = null, _mixed = false, _cmp = null;
-const _skuSort = { key: 'revenue', dir: -1 };
 
 export async function render({ container, query }) {
     _k = channelOf(query);
     _top = _movers = _h = _cmp = null;   // bảng của kênh trước không được hiện dưới tên kênh này
+    _upMode = kept('up-mode') || 'abs';
+    _skuSort = kept('sku-sort') || { key: 'revenue', dir: -1 };
     const noun = CHANNEL_NOUN[_k];
     container.innerHTML = html`
         ${banner({ title: 'Phân tích sản phẩm', subtitle: `Kênh ${CHANNEL_LABEL[_k]}` })}
@@ -79,17 +81,20 @@ export async function render({ container, query }) {
         </div>
         </div>
     `;
-    document.getElementById('kd-sp-period').addEventListener('change', (e) => loadData(parseInt(e.target.value, 10) || 3));
+    keepFields('kd-sp-period', 'kd-sp-ws', 'kd-sp-skusearch', 'kd-sp-slowdays');
+    const period = document.getElementById('kd-sp-period'), load = () => loadData(Number(period.value));
+    period.addEventListener('change', () => { remember('coverage', undefined); load(); });
     document.getElementById('kd-sp-ws').addEventListener('change', loadWhiteSpace);
     document.getElementById('kd-sp-skusearch').addEventListener('input', renderSkuTable);
     document.getElementById('kd-sp-slowdays').addEventListener('change', loadSlow);
     document.querySelectorAll('.kd-sp-upmode').forEach((b) => b.addEventListener('click', () => {
         _upMode = b.dataset.mode;
+        remember('up-mode', _upMode);
         paintUpMode();
         if (_movers) renderMovers(_movers);
     }));
-    paintUpMode();   // _upMode còn nguyên từ lần xem trước: nút phải khớp với bảng
-    await loadData(3);
+    paintUpMode();
+    await load();
 }
 
 function paintUpMode() {
@@ -191,11 +196,12 @@ function renderMovers(m) {
 function renderCoverage(cov, sold) {
     const root = document.getElementById('kd-sp-coverage');
     if (!root) return;
-    const noun = CHANNEL_NOUN[_k];
-    if (!cov.length) { root.innerHTML = `<div class="kd-text-muted">${sold ? `Mọi SKU đã phủ toàn bộ ${noun} 🎉` : _h?.partial ? 'Kỳ này kênh chưa có hoá đơn trên ERPNext nên chưa tính được độ phủ.' : 'Kỳ này kênh chưa bán mã nào.'}</div>`; return; }
+    const noun = CHANNEL_NOUN[_k], opened = kept('coverage');
+    if (!cov.length) { forgetTable('coverage'); root.innerHTML = `<div class="kd-text-muted">${sold ? `Mọi SKU đã phủ toàn bộ ${noun} 🎉` : _h?.partial ? 'Kỳ này kênh chưa có hoá đơn trên ERPNext nên chưa tính được độ phủ.' : 'Kỳ này kênh chưa bán mã nào.'}</div>`; return; }
     root.innerHTML = `<p class="kd-text-sm kd-text-muted">Sắp theo độ phủ thấp nhất — ưu tiên đẩy phân phối${erpOnly(' (', ')')}:</p>` + paged({
         rows: cov,
         pageSize: 10,
+        key: ['coverage', _months],
         render: (slice) => `<div style="overflow-x:auto;"><table class="kd-table kd-mt-2">
         <thead><tr><th>SKU</th><th class="kd-text-end">Độ phủ</th><th class="kd-text-end">Thiếu</th><th class="kd-text-end">DS kỳ</th><th></th></tr></thead>
         <tbody>${slice.map((r) => `<tr>
@@ -208,11 +214,13 @@ function renderCoverage(cov, sold) {
         onDraw: (el) => el.querySelectorAll('.kd-sp-cov-drill').forEach((a) =>
             a.addEventListener('click', () => drillCoverage(a.dataset.code, a.dataset.name))),
     }) + '<div id="kd-sp-cov-detail" class="kd-mt-2"></div>';
+    if (opened) drillCoverage(...opened);
 }
 
 async function drillCoverage(code, name) {
     const root = document.getElementById('kd-sp-cov-detail');
     if (!root) return;
+    remember('coverage', [code, name]);
     const noun = CHANNEL_NOUN[_k];
     root.innerHTML = '<div class="kd-skeleton" style="height:80px;"></div>';
     const fresh = turn('kd-sp-cov-detail');
@@ -259,12 +267,14 @@ function renderSkuTable() {
     const hd = (k, label, end) => `<th class="${end ? 'kd-text-end' : ''}" data-sk="${k}" style="cursor:pointer;user-select:none;">${label}${key === k ? (dir < 0 ? ' ▼' : ' ▲') : ''}</th>`;
     const bindSort = (el) => el.querySelectorAll('th[data-sk]').forEach((th) => th.addEventListener('click', () => {
         const k = th.dataset.sk;
-        if (_skuSort.key === k) _skuSort.dir *= -1; else { _skuSort.key = k; _skuSort.dir = -1; }
+        _skuSort = { key: k, dir: key === k ? -dir : -1 };
+        remember('sku-sort', _skuSort);
         renderSkuTable();
     }));
     root.innerHTML = paged({
         rows,
         pageSize: 10,
+        key: ['skus', _months, q, key, dir],
         render: (slice) => `<div style="overflow-x:auto;"><table class="kd-table">
         <thead><tr>${hd('item_name', 'SKU')}<th>Nhóm</th>${hd('revenue', 'DS', 1)}${hd('qty', 'Thùng', 1)}${hd('growth_pct', _cmp ? escapeHtml(prevLabel(_cmp)) : '%Thay đổi', 1)}</tr></thead>
         <tbody>${slice.map((r) => `<tr>
@@ -291,9 +301,11 @@ async function loadSlow() {
         // Bảng luôn xét 12 tháng tới hôm nay (= bán cuối + số ngày), không theo ô chọn kỳ: còn chạm tháng của hệ thống cũ thì nói rõ.
         const from = _h && r0 ? new Date(Date.parse(r0.last_sold) + (r0.days_since - 365) * 864e5).toISOString().slice(0, 7) : '';
         const note = from && from <= _h.cutover ? `<p class="kd-text-sm kd-text-muted kd-mt-2">Bảng này chỉ tính hoá đơn trên ERPNext, sau ${escapeHtml(_h.label)}; mã ngừng bán từ trước đó không có ở đây.</p>` : '';
+        if (!list.length) forgetTable('slow');
         root.innerHTML = !list.length ? '<div class="kd-text-muted">Không có SKU chậm trong ngưỡng này.</div>' : paged({
             rows: list,
             pageSize: 10,
+            key: ['slow', days],
             render: (slice) => `
             <table class="kd-table"><thead><tr><th>SKU</th><th>Bán cuối</th><th class="kd-text-end">Số ngày</th><th class="kd-text-end">Thùng (12 tháng)</th></tr></thead>
             <tbody>${slice.map((r) => `<tr><td data-label="SKU">${escapeHtml(r.item_name)}</td><td data-label="Bán cuối">${formatDate(r.last_sold)}</td><td data-label="Số ngày" class="kd-text-end">${r.days_since}</td><td data-label="Thùng" class="kd-text-end">${r.qty === null ? '—' : formatNumber(r.qty)}</td></tr>`).join('')}</tbody></table>`,
@@ -311,10 +323,12 @@ async function loadDepth() {
         const d = await api.mgr.catalogDepth(_k, _months);
         if (!fresh()) return;
         const rows = d.rows || [];
+        if (!rows.length) forgetTable('depth');
         root.innerHTML = !rows.length ? '<div class="kd-text-muted">Chưa có dữ liệu.</div>' :
             `<p class="kd-text-sm kd-text-muted">⚠️ = danh mục mỏng (< ${d.thin} SKU) → nên chào thêm mã hàng.${erpOnly(' Bảng này ', '.')}</p>` + paged({
                 rows,
                 pageSize: 10,
+                key: ['depth', _months],
                 render: (slice) => `
             <table class="kd-table kd-mt-2"><thead><tr><th>${noun}</th><th>Tỉnh</th><th class="kd-text-end">Số SKU</th><th class="kd-text-end">Doanh số</th></tr></thead>
             <tbody>${slice.map((r) => `<tr><td data-label="${noun}">${r.thin ? '⚠️ ' : ''}${escapeHtml(r.customer_name)}</td><td data-label="Tỉnh">${escapeHtml(r.territory || '—')}</td><td data-label="Số SKU" class="kd-text-end">${r.sku_count}</td><td data-label="Doanh số" class="kd-text-end">${formatCurrency(r.revenue)}</td></tr>`).join('')}</tbody></table>`,
@@ -332,10 +346,11 @@ async function loadWhiteSpace() {
     try {
         const list = await api.mgr.whiteSpace(_k, group, _months);
         if (!fresh()) return;
-        if (!list.length) { root.innerHTML = `<div class="kd-text-muted">Tất cả ${noun} đang mua đều đã có "${escapeHtml(group)}".</div>`; return; }
+        if (!list.length) { forgetTable('white-space'); root.innerHTML = `<div class="kd-text-muted">Tất cả ${noun} đang mua đều đã có "${escapeHtml(group)}".</div>`; return; }
         root.innerHTML = `<div class="kd-text-sm kd-text-muted">${list.length} ${noun} có doanh số nhưng CHƯA mua "${escapeHtml(group)}" → ưu tiên chào hàng${erpOnly(' (', ')')}:</div>` + paged({
             rows: list,
             pageSize: 10,
+            key: ['white-space', _months, group],
             render: (slice) => html`
             <table class="kd-table kd-mt-2">
                 <thead><tr><th>${noun}</th><th>Tỉnh</th><th class="kd-text-end">Doanh số kỳ</th></tr></thead>

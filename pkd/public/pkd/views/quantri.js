@@ -7,6 +7,7 @@
 import { html } from '../lib/dom.js';
 import { escapeHtml, formatNumber } from '../lib/format.js';
 import * as api from '../lib/api.js';
+import { keepFields } from '../lib/kept.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { showToast } from '../components/toast.js';
@@ -55,6 +56,7 @@ export async function render({ container }) {
         </div>
     `;
 
+    keepFields('kd-adm-level');   // chỉ ô này: họ tên, số điện thoại, mật khẩu đang gõ thì không cất vào lịch sử của trình duyệt
     document.getElementById('kd-adm-create').addEventListener('click', onCreate);
     // Delegation trên #kd-adm-list (node TẠO MỚI mỗi render) — KHÔNG gắn vào
     // container (#kd-view được router tái sử dụng → listener tích tụ, 1 click bắn N lần).
@@ -68,6 +70,7 @@ async function loadList() {
     if (!root) return;
     try {
         const d = await api.admin.listUsers();
+        if (!root.isConnected) return;   // đã sang màn khác
         if (d.levels?.length) _levels = d.levels;
         const rows = d.users || [];
         root.innerHTML = pagedTable({
@@ -84,7 +87,7 @@ async function loadList() {
                     <button class="kd-btn kd-btn-sm" data-adm-toggle="${escapeHtml(r.user)}" data-to="${r.enabled ? 0 : 1}">${r.enabled ? 'Khoá' : 'Mở'}</button>` },
             ],
             rows,
-            emptyMessage: 'Chưa có tài khoản nào. Tạo tài khoản đầu tiên ở khung trên',
+            emptyMessage: 'Chưa có tài khoản nào. Tạo tài khoản đầu tiên ở khung trên', key: ['users'],
         });
     } catch (err) {
         showError(root, err, loadList, 'Không tải được danh sách');

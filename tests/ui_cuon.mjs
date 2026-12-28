@@ -1,5 +1,6 @@
 // Chỗ cuộn của /kd (lib/scroll-place.js): mở màn khác thì từ đầu trang; Quay lại, Tiến, tải lại trang, Làm mới, đổi tham số thì vẫn ở chỗ đang xem.
-//	node ui_cuon.mjs [man|cham|giu|doc|chon|muc|the …]     chỉ chạy các nhóm này
+// Lựa chọn của người xem (lib/kept.js): năm, kênh, kỳ, ngày, chữ tìm, trang của bảng cũng vậy; mở từ menu thì như mới.
+//	node ui_cuon.mjs [man|cham|giu|doc|chon|quen|nho|bang|muc|the …]     chỉ chạy các nhóm này
 // Trang + view thật, API thật trên MariaDB; chỗ nào cần chậm, cần lỗi thì chặn ở trình duyệt. DB = BC_TEST_DB (mặc định pkd_test_ui_cuon) + "_<cổng>",
 // bị XOÁ và dựng lại; cổng = UI_PORTS, mặc định 8221.
 import { spawnSync } from 'child_process';
@@ -7,11 +8,16 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { chay, cho, chu, hong, J } from './ui_lib.mjs';
+import { chay, cho, chu, coSieuThi, haiSieuThi, hong, J, man } from './ui_lib.mjs';
 
 const CHON = process.argv.slice(2), KHO = [1280, 390];
 const MAN = ['/', '/theongay', '/lichsu', '/npp', '/mt', '/dulich', '/congno', '/them', '/trungbay', '/tet', '/chitieu', '/khampha',
     '/ql-ov', '/ql-sp', '/ql-khach', '/ql-target', '/ql-alert', '/ql-debt', '/ql-ds', '/npp-tt'];
+
+// Ô nhập số liệu, họ tên, mật khẩu: không phải lựa chọn của người xem
+const NHAP = '.kd-tg2-input, #kd-tg2-paste, #kd-adm-name, #kd-adm-mobile, #kd-adm-pass, #kd-adm-email';
+// Nút chọn kiểu xem, tiêu đề để sắp xếp, dòng mở chi tiết ngay trong màn
+const NUT = ['.kd-sp-upmode[aria-pressed="false"]', '[data-sk]', '.kd-sp-cov-drill', '.kd-mt-chain', '.kd-ot-drill', '[data-dd-day]', '[data-tet-year]', '[data-tet-window]', '[data-st-sort]', '#kd-ex-run'];
 
 const o = (p) => p.evaluate(() => Math.round(window.scrollY));
 /** Các tiêu đề của màn và chỗ của chúng trên màn hình: hai lần giống nhau tức là người xem thấy đúng khối cũ ở đúng chỗ cũ. */
@@ -23,20 +29,33 @@ function lech(a, b) {
     return i < 0 ? '' : `${J(a[i])} ≠ ${J(b[i])}`;
 }
 
+/** Mọi thứ người xem thấy: chỗ cuộn, các tiêu đề nằm đâu, ô chọn, ô tìm, nút đang bật, chữ (có trang của từng bảng), số liệu của biểu đồ. */
+const anh = async (p) => ({ y: await o(p), canh: await canh(p), ve: (await man(p)).ve, chu: await chu(p, '#kd-view'), dang: await p.evaluate(() =>
+    [...document.querySelectorAll('#kd-view :is(select, input, [aria-pressed="true"], [aria-selected="true"], [aria-sort], .kd-active)')].map((e) => [e.id || e.className,
+        e.type === 'checkbox' ? e.checked : e.value || e.getAttribute('aria-sort') || e.textContent.trim()])) });
+/** Hai lần xem khác nhau ở đâu, '' = y như nhau. */
+function khacAnh(a, b) {
+    let i = 0;
+    while (i < a.chu.length && a.chu[i] === b.chu[i]) i++;
+    const quanh = (t) => t.slice(Math.max(0, i - 40), i + 60), k = a.dang.findIndex((x, n) => J(x) !== J(b.dang[n]));
+    return [Math.abs(a.y - b.y) < 3 ? '' : `cuộn ${a.y} ≠ ${b.y}`, lech(b.canh, a.canh), J(a.dang) === J(b.dang) ? '' : `${J(a.dang[k])} ≠ ${J(b.dang[k])}`,
+        a.chu === b.chu ? '' : `"${quanh(a.chu)}" ≠ "${quanh(b.chu)}"`, J(a.ve) === J(b.ve) ? '' : 'biểu đồ khác'].filter(Boolean).join(' · ');
+}
+
 await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', cong: (process.env.UI_PORTS || '8221').split(',') }, async (T) => {
     const { check } = T, w = await T.mayChu({ kieu: 'reports' });
     const nay = await w.api('pkd.api.report.get_business_report', { fiscal_year: '' }), { rows: [no] } = await w.api('pkd.api.congno.get_debt_list');
     const khach = nay.top_customers.find((r) => r.route).route, congNo = `/congno/${encodeURIComponent(no.customer)}`;
 
     /** Mở trang. q.may.tre: mỗi lời gọi phải đợi thêm bao lâu: mi-li-giây, hay hàm (tên) → mi-li-giây hoặc Promise; q.may.hong: mã lỗi, hay hàm (tên) → mã lỗi, 0 = không hỏng;
-     *  q.may.thay: hàm (tên) → câu trả lời thay, undefined = để nguyên. */
+     *  q.may.thay: hàm (tên, tham số, câu trả lời thật()) → câu trả lời thay, undefined = để nguyên. */
     const mo = async (duong, rong, truoc) => {
         const may = { tre: 0, hong: 0, thay: () => undefined };
-        const q = await w.mo(`#${duong}`, { dt: rong < 768, rong, chan: async (ten) => {
+        const q = await w.mo(`#${duong}`, { dt: rong < 768, rong, chan: async (ten, a, that) => {
             const doi = typeof may.tre === 'function' ? may.tre(ten) : may.tre;
             await (doi?.then ? doi : cho(doi));
             const ma = typeof may.hong === 'function' ? may.hong(ten) : may.hong;
-            return ma ? hong(ma) : may.thay(ten);
+            return ma ? hong(ma) : may.thay(ten, a, that);
         }, truoc: async (t) => {
             // __dau: chỗ cuộn ở khung hình đầu tiên sau mỗi lần đổi địa chỉ (không được thấy màn mới ở giữa trang dù chỉ một chớp).
             // __chan: tin rời trang mà trình duyệt không báo; phải nghe trước app thì mới chặn được.
@@ -97,6 +116,22 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
     let menu = 0;
     const di = async (q, duong, dangTruot) => { const dau = await bam(q, duong, dangTruot); await xong(q); return [dau, await o(q)]; };
     const lui = async (q) => { await q.goBack(); await xong(q); return o(q); };
+    const tien = async (q) => { await q.goForward(); await xong(q); return o(q); };
+    const lamMoi = async (q) => { await q.click('#kd-btn-refresh'); await cho(50); await xong(q); return o(q); };
+    const taiLai = async (q) => { await q.reload(); await xong(q); return o(q); };
+    const tri = (q, s) => q.evaluate((x) => document.querySelector(x)?.value, s);
+    /** Tổng quan: xem một năm khác. */
+    const chonNam = async (q) => { await T.chonO(q, '#kd-bc-fy', await q.evaluate(() => [...document.getElementById('kd-bc-fy').options].find((x) => !x.selected).value)); await xong(q); };
+    /** Đổi ô chọn khi màn còn đang tải. */
+    const doiO = async (q, s, v) => {
+        await q.waitForSelector(s, { state: 'attached' });
+        await q.evaluate(([x, v]) => { const e = document.querySelector(x); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }, [s, v]);
+    };
+    /** Trang quên hết lựa chọn khi vẽ lại, như lúc trình duyệt không cho ghi lịch sử nữa: khi đó chỗ cuộn phải đưa người xem tới ô chọn. */
+    const quenHet = (t) => t.route(/lib\/kept\.js/, async (r) => {
+        const tra = await r.fetch(), cu = await tra.text(), nay = cu.replace('kept = (name) => here()[name]', 'kept = () => undefined');
+        await r.fulfill({ response: tra, body: nay === cu ? 'throw new Error("không thay được lib/kept.js")' : nay });
+    });
     const sach = async (q, nhan, bo = () => false) => {
         const loi = q.loi.filter((x) => !bo(x));
         check(`${nhan}: không lỗi JS, không lỗi HTTP`, !loi.length, J(loi.slice(0, 3)));
@@ -438,6 +473,23 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         await sach(s, `${ten}, chặn bộ nhớ`);
     };
 
+    /** Chỉ tiêu: chọn năm cũ nhất, cuộn xuống, Làm mới lúc máy chủ nhanh và lúc chậm → mỗi lần [đang ở đâu, sau đó ở đâu, năm đã chọn, năm sau đó]. */
+    const chiTieu = async (q) => {
+        const kq = [];
+        await q.setViewportSize({ width: q.viewportSize().width, height: 800 });
+        await di(q, '/chitieu');
+        for (const tre of [0, 700]) {
+            const nam = await q.evaluate(() => [...document.getElementById('kd-tg-year').options].pop().value);
+            await T.chonO(q, '#kd-tg-year', nam);
+            await xong(q);
+            const y = await cuon(q, 0.8);
+            q.may.tre = tre;
+            kq.push([y, await lamMoi(q), nam, await tri(q, '#kd-tg-year')]);
+        }
+        q.may.tre = 0;
+        return kq;
+    };
+
     const viecKhoi = (q) => ({
         dinh: (s) => q.evaluate((x) => Math.round(document.querySelector(x).getBoundingClientRect().top), s),
         /** Cuộn cho mép trên của khối cách mép trên màn hình chừng này. */
@@ -606,22 +658,9 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         }
         check(`${ten}: trang đứng yên mà bấm Quay lại thì cuộn được ngay, không lúc nào bị khoá`, J(khoa) === J([0, 0, 0]), J(khoa));
 
-        // Chỉ tiêu quên năm đã chọn thì mở lại từ đầu trang, máy chủ nhanh hay chậm cũng vậy
-        await q.setViewportSize({ width: rong, height: 800 });
-        await di(q, '/chitieu');
-        const nam = [];
-        for (const tre of [0, 700]) {
-            await T.chonO(q, '#kd-tg-year', await q.evaluate(() => [...document.getElementById('kd-tg-year').options].pop().value));
-            await xong(q);
-            nam.push(await cuon(q, 0.8) > 300);
-            q.may.tre = tre;
-            await q.click('#kd-btn-refresh');
-            await cho(50);
-            await xong(q);
-            nam.push(await o(q));
-        }
-        q.may.tre = 0;
-        check(`${ten}: Chỉ tiêu đang xem năm khác mà Làm mới: năm về mặc định, trang về đầu, máy chủ nhanh hay chậm cũng vậy`, J(nam) === J([true, 0, true, 0]), J(nam));
+        const nam = await chiTieu(q);
+        check(`${ten}: Chỉ tiêu đang xem năm khác mà Làm mới: vẫn năm đó, đúng chỗ đang đọc, máy chủ nhanh hay chậm cũng vậy`,
+            nam.every(([y0, y1, chon, con]) => y0 > 300 && y1 === y0 && con === chon), J(nam));
         await sach(q, `${ten}, dở dang`, (x) => x.startsWith('500'));
 
         // Lời gọi chính hơn một phút mới có câu trả lời: màn chưa vẽ thì còn phải chờ, vẽ xong là về đúng chỗ
@@ -640,6 +679,21 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         await xong(s);
         check(`${ten}: lời gọi chính của màn hơn một phút mới được trả lời → vẫn giữ chỗ và báo đang tải, vẽ xong thì ở đúng ${y}px`, y > 200 && lau[0] && Math.abs(lau[1] - y) < 100 && await nhan(s) === null && await o(s) === y, J([lau, await o(s)]));
         await sach(s, `${ten}, trả lời muộn`);
+    };
+
+    /** Tổng quan đang xem năm khác; Quay lại, trong lúc chờ thì lỡ tay nhích trang 40px → [đang ở đâu, sau đó ở đâu, năm đã chọn, năm sau đó]. */
+    const nhichNam = async (q) => {
+        await chonNam(q);
+        const y = await cuon(q, 0.4), nam = await tri(q, '#kd-bc-fy');
+        await viecKhoi(q).diTai();
+        q.may.tre = 1200;
+        await q.goBack();
+        await cho(500);
+        await q.evaluate(() => window.scrollBy(0, 40));
+        await cho(150);
+        q.may.tre = 0;
+        await xong(q);
+        return [y, await o(q), nam, await tri(q, '#kd-bc-fy')];
     };
 
     /** Khối đang đọc đứng yên trên màn hình: khi khối khác về sớm hay về muộn, khi khối ở xa hỏng, khi người xem nhích trang hay xoay điện thoại trong lúc chờ. */
@@ -781,11 +835,13 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         check(`${ten}: quay lại, các ô số hỏng, báo cáo đầu trang còn đang tải mà bấm Thử lại ở các ô số → khối đang đọc vẫn ở chỗ cũ trên màn hình, đủ số thì về ${y}px`,
             y > 200 && mo4.every((x) => gan(x, 280)) && Math.abs(await o(q) - y) < 2, J([y, mo4, await o(q)]));
 
-        // Bảng Độ phủ quay lại là về trang đầu, dài hơn lúc rời: bảng SKU nằm dưới nó phải được đưa về chỗ cũ
+        // Bảng Độ phủ nay dài hơn lúc rời: bảng SKU nằm dưới nó phải được đưa về chỗ cũ
         const BANG = '#kd-sp-skutable';
         await di(q, '/ql-sp');
         const docBang = async () => {
-            await T.bam(q, '#kd-sp-coverage [data-pt-next]');   // trang cuối, ít dòng hơn
+            q.may.thay = async (t, a, that) => { if (t !== 'products') return undefined; const d = await that(); return { ...d, coverage: d.coverage.slice(0, 1) }; };
+            await lamMoi(q);
+            q.may.thay = () => undefined;
             const y0 = await dua(BANG, 150);
             await diTai();
             return y0;
@@ -811,31 +867,18 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         // Ô kỳ không đổi bảng bán chậm: chọn 6 tháng rồi đọc bảng đó thì đi rồi về vẫn ở đó
         q.may.thay = (t) => (t === 'slow_skus' ? Array.from({ length: 24 }, (_, i) => ({ item_code: `THU-${i}`, item_name: `Hàng thử ${i}`, last_sold: '2026-08-01', days_since: 145, qty: 5 })) : undefined);
         await T.chonO(q, '#kd-sp-period', '6');
-        await q.click('#kd-btn-refresh');
-        await cho(50);
-        await xong(q);
-        await T.chonO(q, '#kd-sp-period', '6');
+        await lamMoi(q);
         y = await dua('#kd-sp-slow', 90);
         await di(q, '/npp');
         await lui(q);
-        check(`${ten}: Quản lý sản phẩm chọn kỳ 6 tháng rồi đọc bảng bán chậm (${y}px, không theo kỳ): đi rồi về, kỳ về mặc định, vẫn ở bảng đó`, y > 1000 && gan(await dinh('#kd-sp-slow'), 90)
-            && await q.evaluate(() => document.getElementById('kd-sp-period').value) === '3', J([await dinh('#kd-sp-slow'), await o(q)]));
+        check(`${ten}: Quản lý sản phẩm chọn kỳ 6 tháng rồi đọc bảng bán chậm (${y}px): đi rồi về vẫn kỳ đó, vẫn ở bảng đó`, y > 1000 && gan(await dinh('#kd-sp-slow'), 90)
+            && await tri(q, '#kd-sp-period') === '6', J([await dinh('#kd-sp-slow'), await o(q)]));
         q.may.thay = () => undefined;
 
-        // Màn quên năm đã chọn, người xem lại lỡ tay nhích trang trong lúc chờ
         await di(q, '/');
-        await T.chonO(q, '#kd-bc-fy', await q.evaluate(() => [...document.getElementById('kd-bc-fy').options].find((x) => !x.selected).value));
-        await xong(q);
-        y = await cuon(q, 0.4);
-        await diTai();
-        q.may.tre = 1200;
-        await q.goBack();
-        await cho(500);
-        await q.evaluate(() => window.scrollBy(0, 40));
-        await cho(150);
-        q.may.tre = 0;
-        await xong(q);
-        check(`${ten}: Tổng quan đang xem năm khác (${y}px), quay lại, đang chờ thì lỡ tay nhích 40px: năm về mặc định thì vẫn đưa về đầu trang`, y > 200 && await o(q) === 0, `${await o(q)}`);
+        const [yNam, yNhich, namDau, namSau] = await nhichNam(q);
+        check(`${ten}: Tổng quan đang xem năm khác (${yNam}px), quay lại, đang chờ thì lỡ tay nhích 40px: vẫn năm đó, vẫn chỗ đang đọc cộng thêm 40px đó`,
+            yNam > 200 && gan(yNhich, yNam + 40) && namSau === namDau, J([yNam, yNhich, namDau, namSau]));
 
         await di(q, '/npp');
         y = await cuon(q, 0.7);
@@ -927,10 +970,9 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         check(`ô chọn chỉ đổi đúng các khối ghi ở data-drives của nó (${thu.length} ô: ${thu.join(', ')})`, thu.length >= 11 && !sai.length, J(sai));
     };
 
-    /** Phần lớn màn quên năm, kênh, kỳ đã chọn mỗi lần vẽ lại. Đang đọc số của ô chọn đó thì phải thấy ô chọn; đang đọc khối khác thì về đúng khối đó. */
     /** Màn vẽ lại mà quên ô chọn: chỉ khi số của khối đang đọc theo ô đó thì mới đưa người xem tới ô, còn thì về đúng khối đang đọc. */
     const nhomQuen = async (rong) => {
-        const q = await mo('/ql-ov?k=npp', rong), ten = `${rong}px`, { dinh, dua, diTai, thuLai } = viecKhoi(q), BANG = '#kd-ql-matrix', KHOI = '#kd-ov-queues';
+        const q = await mo('/ql-ov?k=npp', rong, quenHet), ten = `${rong}px, trang quên lựa chọn`, { dinh, dua, diTai, thuLai } = viecKhoi(q), BANG = '#kd-ql-matrix', KHOI = '#kd-ov-queues';
         // Bảng doanh số từng khách nằm sát giữa hai thẻ theo ô kỳ mà không theo ô đó
         const choBang = [];
         for (const cach of [130, 200, 290]) {
@@ -953,7 +995,6 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
 
         // Tổng quan: đang đọc báo cáo của năm khác ở chỗ mà lúc báo cáo chưa về thì đứng trước Hàng đợi hành động
         await di(q, '/');
-        const chonNam = async () => { await T.chonO(q, '#kd-bc-fy', await q.evaluate(() => [...document.getElementById('kd-bc-fy').options].find((x) => !x.selected).value)); await xong(q); };
         /** Giữ câu trả lời của các lời gọi này (không ghi tên: mọi lời gọi) tới khi gọi hàm trả về. */
         const giuLai = (...goi) => { let tha; const cua = new Promise((r) => { tha = r; }); q.may.tre = (t) => (!goi.length || goi.includes(t) ? cua : 0); return () => { q.may.tre = 0; tha(); }; };
         const quayLai = async () => {
@@ -969,7 +1010,7 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         const ve1 = await quayLai(), yKhoi = await dinh(KHOI) + await o(q);   // khối đó ở đâu khi báo cáo phía trên còn là khung chờ
         ve1();
         await xong(q);
-        await chonNam();
+        await chonNam(q);
         await q.evaluate((y) => window.scrollTo(0, y), yKhoi - 200);
         await cho(60);
         const doc = await o(q);
@@ -985,7 +1026,7 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
 
         // Trước mắt còn trống trơn mà vuốt một đoạn thì chưa phải đã sang đọc chỗ khác
         for (const vuot of [-150, 150]) {
-            await chonNam();
+            await chonNam(q);
             const y = await dua('#kd-bc-topkh', 200);
             await diTai();
             const ve3 = giuLai();
@@ -1002,7 +1043,7 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         }
 
         // … hay đã cuộn lên tới khung chờ của chính báo cáo đó, ô chọn năm còn nằm khuất phía trên
-        await chonNam();
+        await chonNam(q);
         await dua('#kd-bc-topkh', 200);
         await diTai();
         const ve4 = giuLai();
@@ -1037,7 +1078,12 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         cuoi.push(await dinh(KHOI));
         check(`${ten}: Quay lại Tổng quan, đang tải thì trang tự ngắn lại vì một khối hỏng (từ ${dai}px tụt về ${tut}px): tải xong vẫn đúng chỗ đang đọc trong Hàng đợi hành động, bấm Thử lại xong cũng vậy`,
             dai < cao && tut < dai - 100 && cuoi.every((x) => Math.abs(x + 200) < 3), J([dai, cao, tut, cuoi, await o(q)]));
-        await sach(q, `${ten}, màn quên ô chọn`, (x) => /^500 .*get_overview/.test(x));
+
+        const [yNam, yNhich, namDau, namSau] = await nhichNam(q);
+        check(`${ten}: Tổng quan đang xem năm khác (${yNam}px), quay lại, đang chờ thì lỡ tay nhích 40px: năm về mặc định thì vẫn đưa về đầu trang`, yNam > 200 && yNhich === 0 && namSau !== namDau, J([yNhich, namDau, namSau]));
+        const nam = await chiTieu(q);
+        check(`${ten}: Chỉ tiêu đang xem năm khác mà Làm mới: năm về mặc định, trang về đầu, máy chủ nhanh hay chậm cũng vậy`, nam.every(([y0, y1, chon, con]) => y0 > 300 && y1 === 0 && con !== chon), J(nam));
+        await sach(q, ten, (x) => /^500 .*get_overview/.test(x));
     };
 
     /** Quay lại, trang còn đang giữ chỗ mà người xem chạm vào ô xám, bấm Thử lại, bấm chỗ khác. */
@@ -1191,20 +1237,25 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         await sach(q, `${ten}, bấm trong lúc giữ chỗ`, (x) => /^500 /.test(x));
     };
 
-    const nhomChon = async (rong) => {
-        const q = await mo('/', rong), ten = `${rong}px`, { dinh, dua, diTai, thayLoi } = viecKhoi(q);
+    /** Quay lại Tổng quan, đang tải thì đổi kênh, chưa tải xong đã đi, rồi lại Quay lại → [đang ở đâu, sau đó ở đâu, kênh]. */
+    const doiRoiDi = async (q) => {
+        const y = await cuon(q, 0.15);
+        await viecKhoi(q).diTai();
+        q.may.tre = 1000;
+        await q.goBack();
+        await cho(300);
+        await doiO(q, '#kd-bc-channel', 'npp');
+        await q.goForward();
+        q.may.tre = 0;
+        await xong(q);
+        return [y, await lui(q), await tri(q, '#kd-bc-channel')];
+    };
+
+    /** Trang quên lựa chọn mà đang đọc số của năm khác, kênh khác: về màn phải thấy ngay ô chọn đó, không để đọc nhầm số. */
+    const nhomChonQuen = async (rong) => {
+        const q = await mo('/', rong, quenHet), ten = `${rong}px, trang quên lựa chọn`, { dinh, dua, diTai } = viecKhoi(q);
         let y;
-        const doiO = async (s, v) => {
-            await q.waitForSelector(s, { state: 'attached' });
-            await q.evaluate(([x, v]) => { const e = document.querySelector(x); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true })); }, [s, v]);
-        };
-        const tri = (s) => q.evaluate((x) => document.querySelector(x).value, s);
-        // Đang đọc báo cáo của năm khác, kênh khác
-        const chonNam = async () => {
-            await T.chonO(q, '#kd-bc-fy', await q.evaluate(() => [...document.getElementById('kd-bc-fy').options].find((x) => !x.selected).value));
-            await xong(q);
-            return [await cuon(q, 0.5)];
-        };
+        const docNam = async () => { await chonNam(q); return cuon(q, 0.5); };
         const namNao = () => q.evaluate(() => { const e = document.getElementById('kd-bc-fy'); return [e.selectedIndex, Math.round(window.scrollY)]; }), quen = [];
         for (const lam of [
             async () => { await di(q, '/npp'); await lui(q); },
@@ -1214,20 +1265,20 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
             // Quay lại, chưa tải xong đã Tiến, rồi lại Quay lại
             async () => { await di(q, '/npp'); await q.reload(); await xong(q); q.may.tre = 700; await q.goBack(); await cho(300); await q.goForward(); await cho(300); q.may.tre = 0; await lui(q); },
         ]) {
-            const [luc] = await chonNam(), truoc = await namNao();
+            const luc = await docNam(), truoc = await namNao();
             await lam();
             quen.push([luc > 200, truoc[0] !== (await namNao())[0], await o(q)]);
         }
         check(`${ten}: Tổng quan đang xem năm khác mà rời đi rồi về, Làm mới, tải lại trang, gặp lỗi rồi thử lại, hay bấm Quay lại liền tay: màn về năm hiện tại thì trang về đầu, thấy ô chọn năm`,
             quen.every((x) => J(x) === '[true,true,0]'), J(quen));
-        const [cho1] = await chonNam();
+        const cho1 = await docNam();
         await di(q, '/npp');
         await lui(q);
         await q.evaluate((x) => window.scrollTo(0, x), cho1);
         await cho(60);
         await di(q, '/npp');
         check(`${ten}: … về năm hiện tại rồi, cuộn xuống đúng ${cho1}px đó đọc tiếp: đi rồi về vẫn ở đó`, cho1 > 200 && await lui(q) === cho1, `${await o(q)}`);
-        y = (await chonNam())[0];
+        y = await docNam();
         await diTai();
         q.may.tre = (t) => (t === 'get_governance' ? 5000 : 0);
         await q.goBack();
@@ -1239,38 +1290,45 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
             J(qua) === J([y, 0]) && som && await o(q) === 0, J([qua, som, await o(q)]));
 
         // Đọc khối không theo ô đó
-        await doiO('#kd-bc-channel', 'mt');
+        await doiO(q, '#kd-bc-channel', 'mt');
         await xong(q);
         y = await dua('#kd-ov-queues', 150);
         await di(q, '/npp');
-        const khoiKhac = [Math.abs(await lui(q) - y) > 210, Math.abs(await dinh('#kd-ov-queues') - 150) < 3, await tri('#kd-bc-channel')];
+        const khoiKhac = [Math.abs(await lui(q) - y) > 210, Math.abs(await dinh('#kd-ov-queues') - 150) < 3, await tri(q, '#kd-bc-channel')];
         check(`${ten}: Tổng quan chọn kênh MT ở báo cáo trên cùng rồi đọc Hàng đợi hành động, đi rồi về: kênh về mặc định, báo cáo dài ngắn khác trước, vẫn thấy đúng khối đang đọc`,
             J(khoiKhac) === J([true, true, '']), J([y, await o(q), khoiKhac, await dinh('#kd-ov-queues')]));
         y = await cuon(q, 0.15);
         await di(q, '/npp');
         const veDung = await lui(q);
-        await doiO('#kd-gov-channel', 'npp');   // vừa về đúng chỗ xong mới đổi, không cuộn thêm
+        await doiO(q, '#kd-gov-channel', 'npp');   // vừa về đúng chỗ xong mới đổi, không cuộn thêm
         await xong(q);
         await di(q, '/npp');
-        check(`${ten}: … đổi kênh của bộ giám sát ở dưới mà đang đọc ở ${y}px thì đi rồi về vẫn ở đó`, y > 100 && veDung === y && await lui(q) === y && await tri('#kd-gov-channel') === '',
+        check(`${ten}: … đổi kênh của bộ giám sát ở dưới mà đang đọc ở ${y}px thì đi rồi về vẫn ở đó`, y > 100 && veDung === y && await lui(q) === y && await tri(q, '#kd-gov-channel') === '',
             J([veDung, await o(q)]));
-        await doiO('#kd-gov-channel', 'npp');
+        await doiO(q, '#kd-gov-channel', 'npp');
         await xong(q);
         y = await cuon(q, 1);
         await diTai();
         q.may.tre = (t) => (t === 'get_business_report' ? 1200 : 0);
-        const veO = [await lui(q), await dinh('#kd-gov-channel'), await tri('#kd-gov-channel')];
+        const veO = [await lui(q), await dinh('#kd-gov-channel'), await tri(q, '#kd-gov-channel')];
         q.may.tre = 0;
         check(`${ten}: … đang đọc bộ giám sát của kênh NPP (${y}px) thì đi rồi về, kênh về mặc định: trang đưa tới ô chọn kênh đó, dù báo cáo phía trên về muộn`,
             veO[0] < y - 300 && veO[0] > 1000 && veO[1] > 100 && veO[1] < 480 && veO[2] === '', J(veO));
         await dua('#kd-gov-channel', 250);
-        await doiO('#kd-gov-channel', 'npp');
+        await doiO(q, '#kd-gov-channel', 'npp');
         await xong(q);
         y = await o(q);
         await di(q, '/npp');
-        check(`${ten}: … ô kênh của bộ giám sát đang thấy trên màn hình thì kênh về mặc định trang cũng đứng yên ở ${y}px`, await lui(q) === y && await tri('#kd-gov-channel') === '' && await dinh('#kd-gov-channel') === 250,
+        check(`${ten}: … ô kênh của bộ giám sát đang thấy trên màn hình thì kênh về mặc định trang cũng đứng yên ở ${y}px`, await lui(q) === y && await tri(q, '#kd-gov-channel') === '' && await dinh('#kd-gov-channel') === 250,
             J([await o(q), await dinh('#kd-gov-channel')]));
+        const mat = await doiRoiDi(q);
+        check(`${ten}: … Quay lại, đang tải thì đổi kênh, chưa tải xong đã đi, rồi lại Quay lại: kênh vừa chọn đã mất thì trang về đầu`, mat[0] > 200 && mat[1] === 0 && mat[2] === '', J(mat));
+        await sach(q, `${ten}, ô chọn`, (x) => x.startsWith('500'));
+    };
 
+    const nhomChon = async (rong) => {
+        const q = await mo('/', rong), ten = `${rong}px`, { dinh, dua, diTai, thayLoi } = viecKhoi(q);
+        let y;
         // Quay lại mà vài khối hỏng
         for (const [nhan, goi, doc, cach, con] of [
             ['báo cáo phía trên hỏng', ['get_business_report'], '#kd-ov-queues', 150, true],
@@ -1303,22 +1361,16 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         q.may.tre = 1000;
         await q.goBack();
         await cho(300);
-        await doiO('#kd-bc-channel', 'npp');
+        await doiO(q, '#kd-bc-channel', 'npp');
         q.may.tre = 0;
         await xong(q);
-        check(`${ten}: Quay lại Tổng quan, còn đang tải đã đổi kênh: tải xong trang vẫn ở ${y}px, đúng kênh vừa chọn`, y > 200 && await o(q) === y && await tri('#kd-bc-channel') === 'npp', J([await o(q), await tri('#kd-bc-channel')]));
-        await doiO('#kd-bc-channel', '');
+        check(`${ten}: Quay lại Tổng quan, còn đang tải đã đổi kênh: tải xong trang vẫn ở ${y}px, đúng kênh vừa chọn`, y > 200 && await o(q) === y && await tri(q, '#kd-bc-channel') === 'npp', J([await o(q), await tri(q, '#kd-bc-channel')]));
+        await doiO(q, '#kd-bc-channel', '');
         await xong(q);
-        y = await cuon(q, 0.15);
-        await diTai();
-        q.may.tre = 1000;
-        await q.goBack();
-        await cho(300);
-        await doiO('#kd-bc-channel', 'npp');
-        await q.goForward();
-        q.may.tre = 0;
+        const con = await doiRoiDi(q);
+        check(`${ten}: … đổi xong chưa tải xong đã đi, rồi lại Quay lại: vẫn kênh vừa chọn, vẫn ở ${con[0]}px`, con[0] > 200 && con[1] === con[0] && con[2] === 'npp', J(con));
+        await doiO(q, '#kd-bc-channel', '');
         await xong(q);
-        check(`${ten}: … đổi xong chưa tải xong đã đi, rồi lại quay lại: kênh vừa chọn đã mất thì trang về đầu`, y > 200 && await lui(q) === 0, `${await o(q)}`);
         // Rời đi lúc danh sách năm chưa về thì không phải là đã đổi năm
         y = await cuon(q, 0.5);
         await di(q, '/npp');
@@ -1345,7 +1397,7 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         await q.click('.kd-error .kd-retry');
         await cho(50);
         await xong(q);
-        check(`${ten}: Phân tích khách, quay lại đúng lúc danh sách khách hỏng; bấm Thử lại → đúng kỳ 6 tháng, về ${y}px`, y > 200 && lucHong < y && await o(q) === y && await tri('#kd-d-period') === '6', J([lucHong, await o(q)]));
+        check(`${ten}: Phân tích khách, quay lại đúng lúc danh sách khách hỏng; bấm Thử lại → đúng kỳ 6 tháng, về ${y}px`, y > 200 && lucHong < y && await o(q) === y && await tri(q, '#kd-d-period') === '6', J([lucHong, await o(q)]));
 
         // Tải hỏng nên trang còn ngắn mà người xem đã xem sang khách khác, mục khác: thôi nhớ chỗ đọc dở
         await di(q, '/npp');
@@ -1601,15 +1653,358 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         fs.rmSync(kho, { recursive: true });
     };
 
+    // ─── Nhớ lựa chọn (lib/kept.js) ──────────────────────────────────────────
+    const MAN_CHON = [...MAN.filter((r) => !['/congno', '/them'].includes(r)), '/ql-ov?k=mt', '/ql-ov?k=dulich', '/ql-sp?k=mt', ...[['npp', 'A'], ['mt', 'D']].map(([k, x]) => `/ql-khach?k=${k}&c=${encodeURIComponent(`NPP Thử Nghiệm ${x}`)}`),
+        khach, ...['khach', 'hang', 'tinh', 'tet'].map((t) => `/lichsu?t=${t}`)];
+    /** Dữ liệu thử có màn quá ít dòng, chưa có siêu thị để mở, chưa cài phần mềm trưng bày: ở đây thì có đủ. */
+    const dong = (n) => Array.from({ length: n }, (_, i) => ({ customer: `KH-${i}`, customer_name: `Khách ${i}`, route: `/khach/KH-${i}`, full_name: `Người ${i}`, territory: `Tỉnh ${i}`, from: 'Mới', to: 'Ổn định', drop: 0,
+        approved: i, invoices: i, growth_pct: i, amount: i * 1e6, revenue_mtd: i * 1e6, days_since: 40 + i, avg_cycle: 7, groups_bought: 1 }));
+    const duDong = async (ten, a, that) => {
+        if (ten === 'get_display_summary') return { available: true, programs: [], rank_npp: dong(4), rank_staff: dong(5) };
+        if (ten === 'get_tourism_dashboard') return { ...await that(), territory_clean: true, by_territory: dong(4), quiet_regulars: dong(5), new_customers: { count: 6, list: dong(6) }, returning_customers: { count: 7, list: dong(7) } };
+        if (ten === 'get_npp_dashboard') { const d = await that(); return { ...d, segment_changes: dong(4), overdue_reorder: dong(5), sku_mix: { ...d.sku_mix, thieu: dong(6) } }; }
+        return await coSieuThi(ten, a, that) ?? haiSieuThi(ten, a, that);
+    };
+    /** Rời màn rồi Quay lại, bấm Làm mới, tải lại trang: lần nào khác lúc rời thì khác ở đâu. */
+    const diVe = async (q, roi) => {
+        const kq = [];
+        for (const [viec, lam] of [['Quay lại', async () => { await di(q, '/them'); await lui(q); }], ['Làm mới', () => lamMoi(q)], ['F5', () => taiLai(q)]]) {
+            await lam();
+            const khac = khacAnh(roi, await anh(q));
+            if (khac) kq.push(`${viec}: ${khac}`);
+        }
+        return kq;
+    };
+    /** Đổi lần lượt mọi thứ chọn được của màn, mỗi thứ một lần (đổi kênh xong thì màn vẽ lại, có ô mới hiện ra), rồi sang trang sau ở mọi bảng → tên những thứ đã đổi. */
+    const doiHet = async (q) => {
+        for (const da = []; ;) {
+            const ten = await q.evaluate(([cu, nhap, nut]) => {
+                const thay = (e, v) => { e.value = v; ['input', 'change'].forEach((x) => e.dispatchEvent(new Event(x, { bubbles: true }))); };
+                for (const e of document.querySelectorAll('#kd-view :is(select, input)[id]')) {
+                    if (cu.includes(e.id) || !e.offsetParent || e.disabled || e.matches(nhap)) continue;
+                    const sau = e.options && (e.options[e.selectedIndex + 1] || e.options[e.selectedIndex - 1]);
+                    if (e.type === 'checkbox') e.click();
+                    else if (e.id === 'kd-ex-preset') thay(e, 'custom');   // để hai ô ngày hiện ra
+                    else if (e.type === 'date') thay(e, `2026-11-${e.value.slice(8)}`);
+                    else if (!e.options) thay(e, 'a');
+                    else if (sau) thay(e, sau.value);
+                    else continue;
+                    return e.id;
+                }
+                for (const x of nut) {
+                    const hien = [...document.querySelectorAll(`#kd-view ${x}`)].filter((e) => e.offsetParent);
+                    if (cu.includes(x) || !hien.length) continue;
+                    (hien[1] || hien[0]).click();
+                    return x;
+                }
+                const trang = [...document.querySelectorAll('#kd-view :is([data-pt-next], [data-st-page][data-dir="1"]):not([disabled])')];
+                if (cu.includes('sang trang') || !trang.length) return '';
+                trang.forEach((e) => e.click());
+                return 'sang trang';
+            }, [da, NHAP, NUT]);
+            if (!ten) return da;
+            da.push(ten);
+            await cho(ten === 'kd-ls-q' ? 250 : 50);   // ô tìm ở Lịch sử bán hàng đợi ngừng gõ rồi mới lọc
+            await xong(q);
+        }
+    };
+    /** Từng màn: đổi hết rồi đi, về, Làm mới, tải lại trang. Mở lại từ menu thì như lần mở đầu, trừ Phân tích khách mở bằng đường dẫn tới một khách: vẫn theo kỳ vừa xem. */
+    const nhomNho = async (rong, phan, tong) => {
+        const q = await mo('/them', rong);
+        q.may.thay = duDong;
+        for (const r of MAN_CHON.filter((_, i) => i % tong === phan)) {
+            await di(q, r);
+            const dau = await anh(q), doi = await doiHet(q);
+            await cuon(q, 0.6);
+            const roi = await anh(q), kq = await diVe(q, roi);
+            await di(q, '/them');
+            await di(q, r);
+            const moi = r.includes('&c=') ? '' : khacAnh(dau, await anh(q));
+            soDoi += doi.length;
+            check(`${rong}px ${decodeURIComponent(r)}: ${doi.length ? `đổi ${doi.join(', ')} → ` : ''}Quay lại, Làm mới, F5 y như lúc rời; mở lại từ menu thì như mới`,
+                (!doi.length || J(dau.dang) !== J(roi.dang) || dau.chu !== roi.chu) && !kq.length && !moi, J([kq, moi]));
+        }
+        await sach(q, `${rong}px, nhớ lựa chọn, khúc ${phan + 1}/${tong}`);
+    };
+    let soDoi = 0, soBang = 0;
+
+    /** Dữ liệu thử ít dòng: ở đây một trang chỉ có một dòng để bảng nào cũng có trang sau. Mỗi bảng sang một trang khác nhau: hai bảng trùng tên trong một màn, hay bảng chưa đặt tên, thì lộ. */
+    const nhomBang = async (rong, phan, tong) => {
+        const q = await mo('/them', rong, (t) => t.route(/components\/(data|sort)-table\.js/, async (r) => {
+            const tra = await r.fetch(), cu = await tra.text(), nay = cu.replace('pageSize: Math.max(1, pageSize)', 'pageSize: 1')
+                .replace('pageSize: opts.pageSize || 10', 'pageSize: opts.key || (opts.pageSize || 10) <= 10 ? 1 : opts.pageSize');
+            await r.fulfill({ response: tra, body: nay === cu ? 'throw new Error("không rút ngắn được trang của bảng")' : nay });
+        }));
+        q.may.thay = duDong;
+        for (const r of MAN_CHON.filter((_, i) => i % tong === phan)) {
+            await di(q, r);
+            const dau = await anh(q);
+            const so = await q.evaluate(() => [...document.querySelectorAll('#kd-view :is([data-pt], [data-st])')].map((e, i) => {
+                const nut = () => e.querySelector(':is([data-pt-next], [data-st-page][data-dir="1"]):not([disabled])');
+                if (!nut()) return 0;
+                for (let n = 0; n <= i % 3; n++) nut()?.click();
+                return 1;
+            }).reduce((a, x) => a + x, 0));
+            if (!so) continue;
+            await xong(q);
+            await cuon(q, 0.6);
+            const roi = await anh(q), kq = await diVe(q, roi);
+            await di(q, '/them');
+            await di(q, r);
+            const moi = khacAnh(dau, await anh(q));
+            soBang += so;
+            check(`${rong}px ${decodeURIComponent(r)}: ${so} bảng, mỗi bảng sang một trang khác nhau → Quay lại, Làm mới, F5 vẫn đúng trang; mở lại từ menu thì về trang đầu`, dau.chu !== roi.chu && !kq.length && !moi, J([kq, moi]));
+        }
+        await sach(q, `${rong}px, trang của bảng, khúc ${phan + 1}/${tong}`);
+    };
+
+    /** Từng tình huống của lịch sử: mỗi mục giữ lựa chọn của riêng nó. */
+    const nhomMucNho = async (rong) => {
+        const goi = [], ten = `${rong}px`, q = await mo('/', rong, (t) => t.addInitScript(() => {
+            const goc = history.replaceState;
+            window.__ghi = 0;   // số lần ghi lịch sử; __camGhi: Safari từ chối ghi
+            history.replaceState = function ghi(...a) { window.__ghi++; if (window.__camGhi) throw new DOMException('quá 100 lần', 'SecurityError'); return goc.apply(this, a); };
+        }));
+        q.may.thay = (t, a) => { goi.push([t, a]); };
+        const nhay = async (n) => { await q.evaluate((x) => history.go(x), n); await cho(100); await xong(q); };
+        const la = async (...s) => [...await Promise.all(s.map((x) => tri(q, x))), await o(q)], TQ = ['#kd-bc-fy', '#kd-bc-channel'];
+
+        const goc = await la(...TQ);
+        await chonNam(q);
+        await cuon(q, 0.4);
+        const a1 = await la(...TQ);
+        await di(q, '/npp');
+        await di(q, '/');
+        const moi = await la(...TQ);
+        await T.chonO(q, '#kd-bc-channel', 'mt');
+        await xong(q);
+        await cuon(q, 0.7);
+        const b1 = await la(...TQ), kq = [];
+        await di(q, '/tet');
+        for (const n of [-1, -2, 2]) { await nhay(n); kq.push(await la(...TQ)); }
+        await taiLai(q);
+        kq.push(await la(...TQ));
+        await nhay(-2);
+        kq.push(await la(...TQ));
+        check(`${ten}: Tổng quan mở hai lần, lần đầu xem năm khác, lần sau xem kênh MT: Quay lại, nhảy hai bước, F5 thì mỗi mục đúng năm, kênh và chỗ của nó`,
+            a1[0] !== b1[0] && a1[2] > 200 && b1[2] > 200 && J(moi) === J(goc) && J(kq) === J([b1, a1, b1, b1, a1]), J({ goc, moi, a1, b1, kq }));
+
+        // Máy chủ chậm: chọn năm xong đã sang màn khác khi số chưa về
+        await di(q, '/chitieu');
+        const nam = await q.evaluate(() => [...document.getElementById('kd-tg-year').options].pop().value);
+        q.may.tre = 1200;
+        await q.selectOption('#kd-tg-year', nam);
+        await cho(80);
+        q.may.tre = 0;
+        await di(q, '/tet');
+        goi.length = 0;
+        await lui(q);
+        const hoi = goi.filter(([t]) => t === 'get_targets').map(([, a]) => Object.values(a).includes(nam));
+        check(`${ten}: Chỉ tiêu chọn năm ${nam}, số chưa về đã sang màn khác: Quay lại thì xem đúng năm đó`, await tri(q, '#kd-tg-year') === nam && J(hoi) === '[true]', J([await tri(q, '#kd-tg-year'), hoi]));
+
+        // Máy bận, bấm liền hai màn: màn giữa chưa vẽ ra thì không được nhận lựa chọn của màn trước, dù hai màn cùng có ô đó
+        await di(q, '/ql-ov?k=npp');
+        await T.chonO(q, '#kd-ql-period', '12');
+        await xong(q);
+        await q.evaluate(() => { location.hash = '#/ql-ov?k=mt'; location.hash = '#/tet'; });
+        await cho(50);
+        await xong(q);
+        await lui(q);
+        const giua = [await q.evaluate(() => location.hash), await tri(q, '#kd-ql-period')];
+        await lui(q);
+        check(`${ten}: Quản lý kênh NPP đang xem 12 tháng, bấm liền kênh MT rồi Tết: lùi về kênh MT thấy 3 tháng như mới mở, lùi nữa thì kênh NPP vẫn 12 tháng`,
+            J(giua) === J(['#/ql-ov?k=mt', '3']) && await tri(q, '#kd-ql-period') === '12', J([giua, await tri(q, '#kd-ql-period')]));
+
+        // Tìm không ra gì rồi xoá chữ: danh sách từ trang đầu, không nhảy lại trang đang xem lúc trước. Dữ liệu thử ít NPP: mỗi NPP chép thành bốn cho có trang 2
+        q.may.thay = async (t, a, that) => { if (t !== 'overview') return undefined; const d = await that(); return { ...d, customers: [1, 2, 3, 4].flatMap((i) => d.customers.map((c) => ({ ...c, customer: `${c.customer}-${i}` }))) }; };
+        await lamMoi(q);
+        const trang = () => chu(q, '#kd-ql-table .kd-pager-info'), t0 = await trang();
+        await T.bam(q, '#kd-ql-table [data-pt-next]');
+        const t1 = await trang();
+        await q.fill('#kd-ql-search', 'zzzz');
+        const khong = await trang();
+        await q.fill('#kd-ql-search', '');
+        check(`${ten}: … sang trang 2 của danh sách, tìm không ra ai rồi xoá chữ: về trang đầu`, /^Trang 1/.test(t0) && /^Trang 2/.test(t1) && khong === null && await trang() === t0, J([t0, t1, khong, await trang()]));
+        q.may.thay = () => undefined;
+
+        await q.fill('#kd-ql-search', 'a');
+        await di(q, '/lichsu?t=khach');   // đi ngay, chưa hết nửa giây chờ ghi
+        await q.fill('#kd-ls-q', 'b');
+        await di(q, '/theongay');
+        const go = await q.evaluate(async () => {
+            const e = document.getElementById('kd-dd-q');
+            let truoc = performance.now(), nghi = 0;   // nghi: máy bận nên có lúc dừng lâu giữa hai phím, dừng thì được ghi một lần
+            window.__ghi = 0;
+            for (const x of 'npp thu nghiem so mot hai ba') {
+                e.value += x;
+                e.dispatchEvent(new Event('input', { bubbles: true }));
+                await new Promise((ok) => { setTimeout(ok, 20); });
+                const nay = performance.now();
+                if (nay - truoc > 400) nghi++;
+                truoc = nay;
+            }
+            return [e.value, window.__ghi, nghi];
+        });
+        await q.waitForFunction((n) => window.__ghi > n, go[1], { timeout: 5000 }).catch(() => {});
+        await cho(700);
+        go.push(await q.evaluate(() => window.__ghi));
+        await taiLai(q);
+        const conChu = [await tri(q, '#kd-dd-q')];
+        await lui(q);
+        conChu.push(await tri(q, '#kd-ls-q'));
+        await lui(q);
+        conChu.push(await tri(q, '#kd-ql-search'));
+        await nhay(2);
+        conChu.push(await tri(q, '#kd-dd-q'));
+        check(`${ten}: gõ tìm ở Quản lý kênh, ở Lịch sử bán hàng rồi đi ngay, gõ tìm ở Theo ngày rồi F5: Quay lại, Tiến thì ba ô tìm đều còn chữ`, J(conChu) === J([go[0], 'b', 'a', go[0]]), J(conChu));
+        check(`${ten}: gõ liền 28 chữ chỉ ghi lịch sử một lần, khi đã ngừng gõ (Safari chỉ cho khoảng 100 lần trong 30 giây)`, go[0] === 'npp thu nghiem so mot hai ba' && go[1] <= go[2] && go[3] === go[1] + 1, J(go));
+
+        // Nút Quay lại của trình duyệt ngay sau phím cuối: không có cú bấm liên kết nào để kịp ghi
+        await q.fill('#kd-dd-q', 'xyz');
+        await lui(q);
+        await tien(q);
+        const xyz = [await tri(q, '#kd-dd-q')];
+        await taiLai(q);
+        xyz.push(await tri(q, '#kd-dd-q'));
+        // Vừa gõ đã tải lại trang, trong cùng một nhịp: chưa hết nửa giây chờ ghi
+        await Promise.all([q.waitForEvent('load'), q.evaluate(() => { const e = document.getElementById('kd-dd-q'); e.value = 'moi'; e.dispatchEvent(new Event('input', { bubbles: true })); location.reload(); }).catch(() => {})]);
+        await xong(q);
+        await q.waitForFunction(() => JSON.stringify(history.state.kdKept).includes('moi'), null, { timeout: 5000 }).catch(() => xyz.push('không vào history.state'));
+        xyz.push(await tri(q, '#kd-dd-q'));
+        // Điện thoại bỏ trang nằm nền mà không báo: vừa chuyển sang app khác là phải ghi ngay. Bản gửi cho lần tải lại thì dùng xong đã bỏ
+        xyz.push(await q.evaluate(() => {
+            const e = document.getElementById('kd-dd-q');
+            e.value = 'nam nen';
+            e.dispatchEvent(new Event('input', { bubbles: true }));
+            Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+            delete document.hidden;
+            return [JSON.stringify(history.state.kdKept).includes('nam nen'), sessionStorage.getItem('kd_kept')];
+        }));
+        await di(q, '/tet');
+        await di(q, '/theongay');
+        xyz.push(await tri(q, '#kd-dd-q'));
+        check(`${ten}: gõ xong bấm ngay Quay lại của trình duyệt rồi Tiến vẫn còn chữ, F5 cũng còn, gõ xong F5 ngay hay chuyển ngay sang app khác cũng còn; mở từ menu thì ô tìm trống`,
+            J(xyz) === J(['xyz', 'xyz', 'moi', [true, null], '']), J(xyz));
+
+        // Theo ngày: chọn một ngày, bỏ chọn, sang tháng khác
+        const ngay = () => q.$$eval('#kd-dd-days .kd-active', (l) => l.map((e) => e.dataset.ddDay)), vong = async () => { await di(q, '/tet'); await lui(q); return ngay(); };
+        await T.bam(q, '[data-dd-day]');
+        const nn = [await ngay(), await vong()];
+        await T.bam(q, '#kd-dd-days .kd-active');
+        nn.push(await vong());
+        await T.bam(q, '[data-dd-day]');
+        await T.chonO(q, '#kd-dd-month', '2026-11');
+        nn.push(await vong(), [await tri(q, '#kd-dd-month')]);
+        check(`${ten}: Theo ngày chọn một ngày, đi rồi về vẫn ngày đó; bỏ chọn, hay sang tháng khác, thì về cũng không còn ngày nào được chọn`,
+            nn[0].length === 1 && J(nn) === J([nn[0], nn[0], [], [], ['2026-11']]), J(nn));
+
+        // Theo ngày ghi tháng lên địa chỉ. Bấm lại mục menu của màn đang xem thì có hai mục trùng địa chỉ: trình duyệt không báo là đã sang mục khác
+        const mucNgay = async () => [await q.evaluate(() => location.hash), await ngay(), await tri(q, '#kd-dd-q')];
+        await di(q, '/theongay');
+        await T.bam(q, '[data-dd-day]');
+        await q.fill('#kd-dd-q', 'a');
+        const trung = [await mucNgay()];
+        await di(q, '/theongay');
+        trung.push(await mucNgay());
+        for (const n of [-1, 1, -1]) { await nhay(n); trung.push(await mucNgay()); }
+        check(`${ten}: Theo ngày bấm lại mục menu, hai mục lịch sử trùng địa chỉ: mục sau như mới mở, Quay lại thì còn ngày và chữ tìm của mục trước, Tiến thì lại trống`,
+            trung[0][0] === trung[1][0] && trung[0][1].length === 1 && trung[0][2] === 'a' && J(trung[1].slice(1)) === J([[], '']) && J(trung) === J([0, 1, 0, 1, 0].map((i) => trung[i])), J(trung));
+
+        // Bấm mục menu của đúng màn đang xem: mục cũ bị thay, màn hình đứng yên. Theo chuẩn thì trình duyệt xoá history.state của mục đó.
+        await di(q, '/tet');
+        await T.chonO(q, '#kd-tet-channel', 'mt');
+        await xong(q);
+        const y9 = await cuon(q, 0.5), KENH = '#kd-tet-channel';
+        await q.evaluate(() => { const a = document.createElement('a'); a.href = '#/tet'; document.body.append(a); a.click(); a.remove(); });
+        await cho(100);
+        await q.evaluate(() => { history.replaceState(null, ''); window.dispatchEvent(new PopStateEvent('popstate')); });
+        await xong(q);
+        const lai = [await la(KENH)];
+        await di(q, '/npp');
+        await lui(q);
+        lai.push(await la(KENH));
+        await taiLai(q);
+        lai.push(await la(KENH));
+        check(`${ten}: Tết đang xem kênh MT mà bấm lại đúng đường dẫn đó: màn đứng yên; sang màn khác rồi Quay lại, F5 vẫn kênh MT, vẫn ở ${y9}px`, y9 > 200 && lai.every((x) => J(x) === J(['mt', y9])), J([y9, lai]));
+
+        // Safari không cho ghi lịch sử nữa: lựa chọn vẫn còn trong trang
+        await q.evaluate(() => { window.__camGhi = true; });
+        await T.chonO(q, KENH, 'dulich');
+        await di(q, '/npp');
+        await q.evaluate(() => { window.__camGhi = false; });
+        await lui(q);
+        const cam = [await tri(q, KENH)];
+        await cho(700);
+        await taiLai(q);
+        cam.push(await tri(q, KENH));
+        check(`${ten}: trình duyệt từ chối ghi lịch sử lúc đổi kênh: Quay lại vẫn đúng kênh, ghi lại được rồi thì F5 cũng còn`, J(cam) === J(['dulich', 'dulich']), J(cam));
+
+        // Khám phá: bộ lọc đã đổi mà chưa bấm Chạy
+        await di(q, '/khampha');
+        await T.chonO(q, '#kd-ex-dim', 'territory');
+        await T.bam(q, '#kd-ex-run');
+        await T.chonO(q, '#kd-ex-channel', 'mt');
+        const kp = async () => [await tri(q, '#kd-ex-dim'), await tri(q, '#kd-ex-channel'), await q.evaluate(() => document.getElementById('kd-ex-stale').hidden), await chu(q, '#kd-ex-result')], do1 = await kp();
+        await di(q, '/tet');
+        await lui(q);
+        const do2 = await kp();
+        await taiLai(q);
+        check(`${ten}: Khám phá đổi kênh mà chưa bấm Chạy: Quay lại, F5 vẫn thấy số của lần chạy trước và câu báo bộ lọc đã đổi`, J(do1.slice(0, 3)) === J(['territory', 'mt', false]) && do1[3].length > 50
+            && [do2, await kp()].every((x) => J(x) === J(do1)), J([do1, do2, await kp()]));
+
+        // Phân tích khách: bấm tên khách khác thì theo kỳ đang xem, nhưng mỗi mục vẫn nhớ khách và kỳ của nó
+        await di(q, '/ql-khach?k=npp');
+        const [k1, k2] = await q.evaluate(() => [...document.getElementById('kd-d-pick').options].slice(1, 3).map((x) => x.value)), KH = ['#kd-d-pick', '#kd-d-period'], xem = async () => (await la(...KH)).slice(0, 2);
+        await T.chonO(q, KH[0], k1);
+        await T.chonO(q, KH[1], '6');
+        await di(q, `/ql-khach?k=npp&c=${encodeURIComponent(k2)}`);
+        const kk = [await xem()];
+        await T.chonO(q, KH[1], '3');
+        await lui(q);
+        kk.push(await xem());
+        await tien(q);
+        kk.push(await xem());
+        await di(q, '/them');
+        await di(q, '/ql-khach?k=npp');
+        kk.push(await xem());
+        check(`${ten}: Phân tích khách xem hai khách, mỗi khách một kỳ: Quay lại, Tiến đúng khách, đúng kỳ; mở từ menu thì 12 tháng`, J(kk) === J([[k2, '6'], [k1, '6'], [k2, '3'], ['', '12']]), J(kk));
+        await sach(q, `${ten}, lựa chọn theo mục`);
+
+        // Quản trị: chỉ nhớ mức quyền đang chọn và trang của danh sách; điều đang gõ về một người thì không cất vào lịch sử
+        const v = await mo('/them', rong, (t) => t.addInitScript(() => { let c; Object.defineProperty(window, 'PKD_CONTEXT', { get: () => c, set: (x) => { c = { ...x, isAdmin: true }; } }); }));
+        v.may.thay = (t) => (t === 'list_portal_users' ? { users: Array.from({ length: 24 }, (_, i) => ({ user: `nguoi${i}@example.com`, full_name: `Người thử ${i}`, level: 'truong_phong', level_label: 'Trưởng phòng', enabled: 1 })) } : undefined);
+        await di(v, '/quan-tri');
+        const muc = () => v.evaluate(() => { const s = document.getElementById('kd-adm-level'); return [s.selectedIndex, document.querySelector('#kd-view .kd-pager-info').textContent.trim().slice(0, 9)]; }), mucDau = await muc(),
+            KIN = { '#kd-adm-name': 'Họ Tên Thử', '#kd-adm-mobile': '0900000009', '#kd-adm-pass': 'mat-khau-thu', '#kd-adm-email': 'thu@example.com' };
+        await T.chonO(v, '#kd-adm-level', await v.evaluate(() => document.getElementById('kd-adm-level').options[1].value));
+        for (const [s, x] of Object.entries(KIN)) await v.fill(s, x);
+        await T.bam(v, '#kd-view [data-pt-next]');
+        await cho(700);
+        const mucNay = await muc(), cat = await v.evaluate(() => JSON.stringify([history.state, { ...sessionStorage }, { ...localStorage }]));
+        await di(v, '/them');
+        await lui(v);
+        const mucVe = await muc();
+        await di(v, '/them');
+        await di(v, '/quan-tri');
+        check(`${ten}: Quản trị nhớ mức quyền đang chọn và trang của danh sách; họ tên, số điện thoại, mật khẩu, email đang gõ không nằm trong lịch sử; mở từ menu thì như mới`,
+            J(mucNay) === J([1, 'Trang 2/3']) && J(mucVe) === J(mucNay) && J(await muc()) === J(mucDau) && cat.includes('kd-adm-level') && Object.values(KIN).every((x) => !cat.includes(x)), J([mucDau, mucNay, mucVe, await muc(), cat]));
+        await sach(v, `${ten}, Quản trị nhớ lựa chọn`);
+    };
+
     const KHUC = 2, sau = [], VIEC = [
         ...KHO.flatMap((r) => Array.from({ length: KHUC }, (_, i) => ['man', async () => { sau.push(await nhomMan(r, i, KHUC)); }])),
         ...KHO.flatMap((r) => Array.from({ length: KHUC }, (_, i) => ['man', () => nhomHongHet(r, i, KHUC)])),
-        ...KHO.flatMap((r) => [['cham', () => nhomCham(r)], ['giu', () => nhomGiu(r)], ['giu', () => nhomDoDang(r)], ['doc', () => nhomDoc(r)], ['chon', () => nhomChon(r)], ['chon', () => nhomQuen(r)], ['doc', () => nhomBam(r)], ['giu', () => nhomTruot(r)], ['muc', () => nhomMuc(r)]]), ['giu', nhomVuot], ['doc', nhomO],
-        ['the', () => nhomThe('c3717bd', 'bản 24/12/2026')], ['the', () => nhomThe('be21a8a', 'bản 26/12/2026', true)],
+        ...KHO.flatMap((r) => [['cham', () => nhomCham(r)], ['giu', () => nhomGiu(r)], ['giu', () => nhomDoDang(r)], ['doc', () => nhomDoc(r)], ['chon', () => nhomChon(r)], ['quen', () => nhomChonQuen(r)], ['quen', () => nhomQuen(r)], ['doc', () => nhomBam(r)], ['giu', () => nhomTruot(r)], ['muc', () => nhomMuc(r)], ['muc', () => nhomMucNho(r)]]), ['giu', nhomVuot], ['doc', nhomO],
+        ...KHO.flatMap((r) => Array.from({ length: 4 }, (_, i) => ['nho', () => nhomNho(r, i, 4)])),
+        ...KHO.flatMap((r) => Array.from({ length: 2 }, (_, i) => ['bang', () => nhomBang(r, i, 2)])),
+        ['the', () => nhomThe('c3717bd', 'bản 24/12/2026')], ['the', () => nhomThe('be21a8a', 'bản 26/12/2026', true)], ['the', () => nhomThe('472cf83', 'bản 28/12/2026', true)],
     ].filter(([t]) => !CHON.length || CHON.includes(t));
     let i = 0;
     await Promise.all(Array.from({ length: 4 }, async () => {
         while (i < VIEC.length) { const [t, viec] = VIEC[i++]; try { await viec(); } catch (e) { check(`nhóm ${t} chạy hết`, false, e.stack); } }
     }));
+    if (soDoi) check(`đã đổi ${soDoi} lựa chọn ở ${MAN_CHON.length} màn`, soDoi >= 150, `${soDoi}`);
+    if (soBang) check(`đã sang trang ${soBang} bảng`, soBang >= 110, `${soBang}`);
     if (sau.length) check(`phần lớn màn đủ dài để cuộn (${sau.reduce((s, x) => s + x, 0)} lượt), ${menu} lượt bấm ở menu`, sau.reduce((s, x) => s + x, 0) >= 30 && menu > 5, J([sau, menu]));
 });

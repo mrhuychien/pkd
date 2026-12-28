@@ -2,6 +2,7 @@ import { html } from '../lib/dom.js';
 import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { daysText } from '../lib/days.js';
+import { forgetTable, keepFields } from '../lib/kept.js';
 import { turn } from '../lib/turn.js';
 import { percent } from '../lib/percent.js';
 import { some } from '../components/aging.js';
@@ -21,6 +22,7 @@ import { dsoText, gridNote, growthNote, growthSubs } from '../components/ql-grow
 const charts = chartRegistry();
 const govCharts = chartRegistry();   // panel giám sát — re-render riêng
 let _rows = null;   // null = kênh này chưa tải xong
+let _months = 0;    // kỳ của _rows
 let _old = false;   // có số hệ thống cũ: số lớn hơn, giữ mỗi số trên một dòng
 let _k = 'npp';
 
@@ -76,11 +78,13 @@ export async function render({ container, query }) {
         </div>
     `;
 
-    document.getElementById('kd-ql-period').addEventListener('change', (e) => loadData(parseInt(e.target.value, 10) || 3));
+    keepFields('kd-ql-period', 'kd-ql-search', 'kd-ql-f-rank', 'kd-ql-f-seg');
+    const period = document.getElementById('kd-ql-period'), load = () => loadData(Number(period.value));
+    period.addEventListener('change', load);
     ['kd-ql-search', 'kd-ql-f-rank', 'kd-ql-f-seg'].forEach((id) =>
         document.getElementById(id).addEventListener('input', applyFilters));
     const here = document.getElementById('kd-ql-matrix');
-    await loadData(3);
+    await load();
     if (!here.isConnected) return;   // đã đổi kênh hay sang màn khác
     loadMatrix();     // bảng DS theo tháng — theo năm tài chính, độc lập bộ lọc kỳ
     loadGovernance(); // panel giám sát — kênh cố định, độc lập bộ lọc kỳ
@@ -102,16 +106,17 @@ async function loadGovernance() {
 }
 
 async function loadMatrix() {
-    const root = document.getElementById('kd-ql-matrix');
+    const root = document.getElementById('kd-ql-matrix'), fresh = turn('kd-ql-matrix');
     if (!root) return;
     try {
         const d = await api.mgr.salesMatrix(_k);
+        if (!fresh()) return;
         root.innerHTML = salesMatrixHtml(d, {
             showKpis: false, title: `Doanh số từng ${CHANNEL_NOUN[_k]} theo tháng`, showMeta: true, source: false,
-            detailHref: (c) => `#/ql-khach?k=${_k}&c=${encodeURIComponent(c)}`,
+            detailHref: (c) => `#/ql-khach?k=${_k}&c=${encodeURIComponent(c)}`, key: ['matrix', d.fiscal_year],
         });
     } catch (err) {
-        showError(root, err, loadMatrix, 'Không tải được bảng doanh số tháng');
+        if (fresh()) showError(root, err, loadMatrix, 'Không tải được bảng doanh số tháng');
     }
 }
 
@@ -124,6 +129,7 @@ async function loadData(months) {
         if (!fresh()) return;
         others(true);
         _rows = data.customers || [];
+        _months = data.months;
         _old = !!data.history;
         document.querySelectorAll('.kd-ql-ky').forEach((e) => { e.textContent = `, ${data.months === 1 ? 'tháng này' : `${data.months} tháng`}`; });
         renderKpis(data);
@@ -244,17 +250,22 @@ function applyFilters() {
         (!fRank || r.rank === fRank) &&
         (!fSeg || r.segment === fSeg));
     rows = rows.sort((a, b) => b.revenue - a.revenue);
-    renderTable(rows);
+    renderTable(rows, ['customers', _months, q, fRank, fSeg]);
 }
 
-function renderTable(rows) {
+function renderTable(rows, key) {
     const root = document.getElementById('kd-ql-table');
     if (!root) return;
     const noun = CHANNEL_NOUN[_k];
-    if (!rows.length) { root.innerHTML = `<div class="kd-text-muted kd-text-center" style="padding:1rem;">Không có ${noun} phù hợp</div>`; return; }
+    if (!rows.length) {
+        forgetTable(key[0]);
+        root.innerHTML = `<div class="kd-text-muted kd-text-center" style="padding:1rem;">Không có ${noun} phù hợp</div>`;
+        return;
+    }
     root.innerHTML = paged({
         rows,
         pageSize: 10,
+        key,
         render: (slice) => html`
         <div style="overflow-x:auto;"><table class="kd-table${_old ? ' kd-old-tight' : ''}">
             <thead><tr>

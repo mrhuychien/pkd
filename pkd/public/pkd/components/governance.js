@@ -35,7 +35,7 @@ function partialNote(d) {
             inside ? ` Số 90 ngày bên dưới cũng mới gồm phần sau ${escapeHtml(d.history.label)}, trên ERPNext.` : ''}</div>`;
 }
 
-function moverTable(rows, tone, emptyMessage) {
+function moverTable(rows, tone, emptyMessage, key) {
     return pagedTable({
         columns: [
             { key: 'customer_name', label: 'Khách', render: (r) =>
@@ -48,7 +48,7 @@ function moverTable(rows, tone, emptyMessage) {
             { key: 'pct', label: '%', render: (r) => deltaBadge(r.pct) },
         ],
         rows: rows || [],
-        emptyMessage,
+        emptyMessage, key,
     });
 }
 
@@ -125,9 +125,9 @@ export function governanceHtml(d, { source = true } = {}) {
 
         <div class="kd-grid-2 kd-mt-2">
             <div class="kd-card"><h3 class="kd-font-bold kd-mb-2">🔻 Giảm sút mạnh nhất (90 ngày này so 90 ngày trước)</h3>
-                ${moverTable((d.movers || {}).down, 'danger', noMover)}</div>
+                ${moverTable((d.movers || {}).down, 'danger', noMover, ['movers-down', meta.channel])}</div>
             <div class="kd-card"><h3 class="kd-font-bold kd-mb-2">🔺 Tăng trưởng mạnh nhất</h3>
-                ${moverTable((d.movers || {}).up, 'success', noMover)}</div>
+                ${moverTable((d.movers || {}).up, 'success', noMover, ['movers-up', meta.channel])}</div>
         </div>
 
         <div class="kd-grid-2 kd-mt-2">

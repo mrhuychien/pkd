@@ -60,6 +60,7 @@ function renderRows(rows, stopped) {
             ${paged({
                 rows,
                 pageSize: 10,
+                key: ['alerts'],
                 render: (slice) => html`<div style="overflow-x:auto;"><table class="kd-table kd-mt-2">
                 <thead><tr><th>${noun}</th><th>Tỉnh</th><th>Phân khúc</th><th>Sức khỏe</th><th class="kd-text-end">Giá trị rủi ro</th><th>Hành động</th><th></th></tr></thead>
                 <tbody>

@@ -77,7 +77,7 @@ function customerTable(t, d) {
                 { key: 'return_rate_pct', label: '% trả', num: true, render: (r) => pct(r.return_rate_pct) },
                 { key: 'attain_pct', label: '% đạt mục tiêu', num: true, render: (r) => pct(r.attain_pct, 0) },
             ],
-            rows: t.rows, foot: t.total, emptyMessage: 'Chưa có khách nhập hàng Tết',
+            rows: t.rows, foot: t.total, emptyMessage: 'Chưa có khách nhập hàng Tết', key: [`tet-${t.label}`, y, d.channel],
         })}</div>`;
 }
 
@@ -157,7 +157,7 @@ export function tetBusinessHtml(d) {
                     { key: 'net', label: 'Doanh số thực', num: true, render: (r) => formatNumber(r.net) },
                     { key: 'customers', label: 'Số khách', num: true, render: (r) => count(r.customers) },
                 ],
-                rows: products, emptyMessage: 'Chưa bán mã hàng Tết nào',
+                rows: products, emptyMessage: 'Chưa bán mã hàng Tết nào', key: ['tet-products', d.tet_year, d.channel],
             })}
             <div class="kd-text-sm kd-text-muted kd-mt-2">Số lượng quy về đơn vị tồn kho của từng mã.${
                 products.some((r) => r.qty_out === null) ? ' Số cũ chưa tách bán / trả, chưa đếm khách theo mã.' : ''}</div></div>
@@ -176,7 +176,7 @@ export function tetBusinessHtml(d) {
                     { key: 'invoices', label: 'Số HĐ', num: true, render: (r) => formatNumber(r.invoices) },
                     { key: 'last_date', label: 'Nhập gần nhất', num: true, render: (r) => (r.last_date ? formatDate(r.last_date) : '—') },
                 ],
-                rows: d.outlets, emptyMessage: 'Chưa có điểm siêu thị nào nhập hàng Tết',
+                rows: d.outlets, emptyMessage: 'Chưa có điểm siêu thị nào nhập hàng Tết', key: ['tet-outlets', d.tet_year, d.channel],
             })}
             <div class="kd-text-sm kd-text-muted kd-mt-2">Điểm = địa chỉ giao hàng trên hoá đơn; hoá đơn thiếu địa chỉ gom vào dòng riêng.</div></div>` : ''}${
             sourceNote(d.history, !oldRows ? '' : insideOld(p, d.history) ? 'Nhãn “hệ thống cũ”: khách chưa nối với khách trên ERPNext.' : `${oldTagNote()} Không tính % đạt cho các khách này.`)}

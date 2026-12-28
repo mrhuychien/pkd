@@ -1,16 +1,19 @@
 // Chỗ cuộn của trang: mở màn khác thì từ đầu trang; Quay lại, Tiến, tải lại trang, Làm mới, đổi tham số thì vẫn ở chỗ đang xem.
 //
 // Màn vẽ lại từ khung chờ nên trình duyệt không tự lo được: mở màn mới thì nó để nguyên chỗ cuộn của màn vừa rời; quay lại thì nó trả chỗ cũ lúc
-// trang còn ngắn nên lại tụt về đầu. Ở đây mỗi mục lịch sử có một số (history.state.kdPlace), chỗ cuộn cất theo số đó. Về chỗ cũ thì giữ sẵn chiều
-// cao của trang tới khi tải xong, và khối đang đọc đứng yên trên màn hình dù các khối phía trên nó tới trước hay tới sau.
+// trang còn ngắn nên lại tụt về đầu. Ở đây mỗi mục lịch sử có một số (history.state.kdPlace), chỗ cuộn cất theo số đó, lựa chọn của
+// người xem cũng vậy (lib/kept.js). Về chỗ cũ thì giữ sẵn chiều cao của trang tới khi tải xong, và khối đang đọc đứng yên trên màn hình dù các khối phía
+// trên nó tới trước hay tới sau.
 
 import * as api from './api.js';
+import { carry, unlike } from './kept.js';
 
 // EDGE: thanh đầu trang, thanh menu dưới (cả phần chừa ở đáy iPhone) che nhiều nhất chừng này; trang nhích ít hơn thế thì chưa phải là sang đọc chỗ khác
 const KEY = 'kd_places', EDGE = 100;
 const places = load();   // số của mục → now() khi rời nó; cất vào sessionStorage để tải lại trang vẫn còn
 let id = null, count = 0;
 let shown = null;        // số của mục đã vẽ ra màn hình
+let lent = null;         // mục mới đang mang tạm các lựa chọn của mục trước (take)
 let hold = null;         // lần về chỗ cũ của màn đang xem: {y: chỗ phải về, picks, mark: ô chọn, khối đang đọc lúc ở chỗ đó, got: chỗ về tới được, owed: đã
                          // tải xong mà vẫn chưa đúng chỗ, hay khối đó hỏng, tapped: mark là khối vừa bấm}
 let repeat = 0;          // khung hình kế của goAgain(), 0: trang đã dừng
@@ -90,10 +93,16 @@ function keep() {
 
 /** Nhận mục lịch sử hiện tại. Mục vừa mở chưa có số. */
 function take() {
+    if (lent && lent !== shown) carry(lent);   // máy bận, bấm liền hai màn: màn giữa chưa vẽ ra thì chưa ai chọn gì ở đó
+    const before = id;
     id = history.state?.kdPlace;
     if (id) return;
     id = `${Date.now().toString(36)}.${++count}`;
     try { history.replaceState({ ...history.state, kdPlace: id }, ''); } catch { /* Safari: quá 100 lần trong 30 giây */ }
+    // Bấm một liên kết trỏ tới chính địa chỉ đang xem thì mục cũ bị thay mà màn hình vẫn y nguyên: các lựa chọn đang thấy là của mục này. Lúc này chưa
+    // biết có phải thế không, cứ mang theo; enter() vẽ mới thì bỏ.
+    carry(id, before);
+    lent = id;
 }
 
 // popstate tới trước khi trình duyệt đổi chỗ cuộn: lúc này vẫn đọc được chỗ của màn vừa rời.
@@ -101,8 +110,12 @@ window.addEventListener('popstate', () => {
     glide = moved;
     keep();
     take();
-    setTimeout(() => { shown = id; });   // hai mục liền nhau trùng địa chỉ thì không có lượt vẽ nào
+    setTimeout(() => { if (!differs()) shown = id; });   // hai mục liền nhau trùng địa chỉ thì không có lượt vẽ nào
 });
+/** Mục vừa tới đã từng xem, lúc đó chọn khác với mục trên màn hình. */
+const differs = () => places.has(id) && unlike(shown);
+/** Như trên mà mục đó vẫn chưa vẽ ra: hai mục trùng địa chỉ, phải vẽ lại. */
+export const stale = () => id !== shown && differs();
 
 window.addEventListener('scroll', () => { moved = Date.now(); }, { passive: true });
 
@@ -175,6 +188,8 @@ function goAgain(go, gliding) {
 export function enter({ same, again, block, own } = {}) {
     const view = document.getElementById('kd-view'), current = now(), here = [Math.round(window.scrollY), [], markNow()];
     if (!id || history.state?.kdPlace !== id) { keep(); take(); }
+    if (lent === id && !again) carry(id);
+    lent = null;
     const loaded = !shown;
     shown = id;
     const seen = places.has(id) && !again, mine = own && (seen || same || history.state?.[own]);

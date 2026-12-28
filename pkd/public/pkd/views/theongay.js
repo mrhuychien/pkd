@@ -7,6 +7,7 @@ import { formatVNDShort, formatNumber, escapeHtml } from '../lib/format.js';
 import { routeHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
 import { percent } from '../lib/percent.js';
+import { kept, remember } from '../lib/kept.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
@@ -26,8 +27,8 @@ function pctBadge(v) {
 export async function render({ container, query }) {
     const q = query || {};
     const k = DD_CHANNELS.includes(q.k) ? q.k : '';
-    _dd.day = null;
-    _dd.q = '';
+    _dd.day = kept('day') || null;
+    _dd.q = kept('q') || '';
     container.innerHTML = html`
         ${banner({ title: 'Doanh số theo ngày', subtitle: 'Bán ra · trả về · thực bán từng ngày — theo kênh & khách hàng' })}
         <div class="kd-flex kd-items-center kd-justify-between" style="flex-wrap:wrap;gap:8px;">
@@ -42,15 +43,21 @@ export async function render({ container, query }) {
         </div>
         <div id="kd-dd-body" class="kd-mt-2"><div class="kd-skeleton" style="height:320px;"></div></div>
     `;
-    document.getElementById('kd-dd-month').addEventListener('change', () => loadDaily(true));
-    document.getElementById('kd-dd-channel').addEventListener('change', () => loadDaily(false));
+    document.getElementById('kd-dd-month').addEventListener('change', loadDaily);
+    document.getElementById('kd-dd-channel').addEventListener('change', loadDaily);
     bindDailyEvents(document.getElementById('kd-dd-body'));
-    await loadDaily(true);
+    await loadDaily();
 }
 
 const CH_LABEL = { npp: 'NPP', mt: 'MT', dulich: 'Du lịch', showroom: 'Showroom', khac: 'Khác' };
 const _dd = { data: null, day: null, q: '' };   // day = 'YYYY-MM-DD' đang chọn (lọc bảng khách)
 let _ddSeq = 0;
+
+/** Chọn một ngày; null: bỏ chọn. */
+function pickDay(day) {
+    _dd.day = day;
+    remember('day', day || undefined);
+}
 
 // 18 tháng gần nhất, mặc định tháng hiện tại (value "YYYY-M").
 function ddMonthOptions(selected) {
@@ -64,16 +71,17 @@ function ddMonthOptions(selected) {
     return vals.map(([v, m, y]) => `<option value="${v}"${v === sel ? ' selected' : ''}>Tháng ${m}/${y}</option>`).join('');
 }
 
+const month = (d) => `${d.period.nam}-${d.period.thang}`;
 const ddDate = (iso) => { const [, m, d] = String(iso).split('-'); return `${d}/${m}`; };
 const ddDot = (k) => `<span class="kd-dd-dot" style="background:${CH_COLORS[k] || '#64748b'};"></span>`;
 // Tìm kiếm không dấu: "pho" khớp "Phố", "dong" khớp "Đông".
 const ddNorm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/đ/g, 'd').replace(/Đ/g, 'd').toLowerCase();
 
-async function loadDaily(resetDay) {
+async function loadDaily() {
     const body = document.getElementById('kd-dd-body');
     if (!body) return;
-    const seq = ++_ddSeq;
+    const seq = ++_ddSeq, mine = () => seq === _ddSeq && body.isConnected;   // chưa sang màn khác, chưa đổi bộ lọc lần nữa
     const [y, m] = (document.getElementById('kd-dd-month')?.value || '').split('-').map(Number);
     const ch = document.getElementById('kd-dd-channel')?.value || null;
     if (location.hash.startsWith('#/theongay')) {
@@ -86,14 +94,14 @@ async function loadDaily(resetDay) {
     body.innerHTML = '<div class="kd-skeleton" style="height:320px;"></div>';
     try {
         const d = await api.getDailySales(y || null, m || null, ch);
-        if (seq !== _ddSeq) return;   // response cũ (đổi bộ lọc nhanh) → bỏ
+        if (!mine()) return;
         _dd.data = d;
-        if (resetDay || !(d.days || []).some((x) => x.date === _dd.day && !x.future)) _dd.day = null;
+        if (_dd.day && !(d.days || []).some((x) => x.date === _dd.day && !x.future)) pickDay(null);   // đã sang tháng khác
         renderDaily(body, d);
         await renderDailyCharts(d);
     } catch (err) {
-        if (seq !== _ddSeq) return;
-        showError(body, err, () => loadDaily(resetDay), 'Không tải được doanh số theo ngày');
+        if (!mine()) return;
+        showError(body, err, loadDaily, 'Không tải được doanh số theo ngày');
     }
 }
 
@@ -104,14 +112,14 @@ function bindDailyEvents(body) {
         const dayBtn = e.target.closest('[data-dd-day]');
         if (dayBtn) {
             const day = dayBtn.getAttribute('data-dd-day');
-            _dd.day = _dd.day === day ? null : day;   // bấm lại = bỏ chọn
+            pickDay(_dd.day === day ? null : day);   // bấm lại = bỏ chọn
             markSelectedDay();
             renderCustTable();
             if (_dd.day) document.getElementById('kd-dd-cust')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             return;
         }
         if (e.target.closest('[data-dd-clear]')) {
-            _dd.day = null;
+            pickDay(null);
             markSelectedDay();
             renderCustTable();
         }
@@ -119,6 +127,7 @@ function bindDailyEvents(body) {
     body.addEventListener('input', (e) => {
         if (e.target.id !== 'kd-dd-q') return;
         _dd.q = e.target.value;
+        remember('q', _dd.q || undefined);
         renderCustTable();
     });
 }
@@ -217,7 +226,7 @@ function renderDaily(body, d) {
                     { key: 'net', label: 'Thực bán', render: (c) => `<b>${formatVNDShort(c.net)}</b>` },
                     { key: 'share_pct', label: 'Tỷ trọng', render: (c) => percent(c.share_pct) },
                 ],
-                rows: d.channel_totals || [],
+                rows: d.channel_totals || [], key: ['channels', month(d)],
             })}</div>
         </div>
 
@@ -269,7 +278,7 @@ function renderDayTable() {
     root.innerHTML = pagedTable({
         columns, rows,
         rowStyle: (r) => (r.date === _dd.day ? 'background:rgba(59,130,246,.10);' : ''),
-        emptyMessage: 'Chưa có ngày nào trong kỳ',
+        emptyMessage: 'Chưa có ngày nào trong kỳ', key: ['days', month(d), d.channel],
     });
 }
 
@@ -322,6 +331,7 @@ function renderCustTable() {
     root.innerHTML = pagedTable({
         columns, rows,
         emptyMessage: q ? 'Không có khách khớp tìm kiếm' : (_dd.day ? 'Ngày này không có hoá đơn' : 'Chưa có khách mua trong tháng'),
+        key: ['customers', month(d), d.channel, _dd.day, q],
     });
 }
 

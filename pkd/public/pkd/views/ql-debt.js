@@ -68,6 +68,7 @@ function renderDebt(d) {
             ${top.length ? paged({
                 rows: top,
                 pageSize: 10,
+                key: ['overdue'],
                 render: (slice) => html`<table class="kd-table kd-mt-2">
                 <thead><tr><th>${noun}</th><th>Tỉnh</th><th class="kd-text-end">Nợ quá hạn</th></tr></thead>
                 <tbody>
@@ -85,6 +86,7 @@ function renderDebt(d) {
             ${credit.length ? paged({
                 rows: credit,
                 pageSize: 10,
+                key: ['credit'],
                 render: (slice) => html`<table class="kd-table kd-mt-2">
                 <thead><tr><th>${noun}</th><th class="kd-text-end">Hạn mức</th><th class="kd-text-end">Dư nợ</th><th class="kd-text-end">% dùng</th></tr></thead>
                 <tbody>

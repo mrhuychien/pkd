@@ -20,5 +20,8 @@ export async function fillItemGroups(id) {
         return;
     }
     sel.dataset.filled = '1';
-    groups.forEach((g) => sel.add(new Option(g.name, g.name)));
+    const now = sel.value;   // Quay lại thì nhóm đang chọn đã được thêm tạm vào ô (lib/kept.js): xếp lại đúng chỗ của nó
+    [...sel.options].slice(1).forEach((o) => o.remove());
+    [...groups.map((g) => g.name), ...(now && !groups.some((g) => g.name === now) ? [now] : [])].forEach((name) => sel.add(new Option(name, name)));
+    sel.value = now;
 }

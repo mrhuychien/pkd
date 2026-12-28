@@ -3,7 +3,7 @@
 
 import * as api from './api.js';
 import { decodePart, parseQuery } from './format.js';
-import { enter } from './scroll-place.js';
+import { enter, stale } from './scroll-place.js';
 
 const routes = [];     // { regex: RegExp, paramNames: string[], handler, own: tên phần history.state mà màn tự giữ chỗ cuộn (lib/scroll-place.js) }
 let currentPath = null;
@@ -79,6 +79,8 @@ async function dispatch(again = false) {
 
 export function start() {
     window.addEventListener('hashchange', () => dispatch());
+    // Theo ngày, Lịch sử bán hàng ghi tháng, tab lên địa chỉ: bấm lại mục menu của màn đang xem thì có hai mục lịch sử trùng địa chỉ, mà lựa chọn khác nhau.
+    window.addEventListener('popstate', () => setTimeout(() => { if (stale()) dispatch(); }, 50));
     // MỘT lần: script module chạy khi readyState = 'interactive', rồi DOMContentLoaded mới bắn — nghe cả hai thì màn đầu dựng hai
     // lần (gọi mọi API hai lần, có lúc biểu đồ nằm lại trên canvas đã bị thay).
     if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', () => dispatch(), { once: true });

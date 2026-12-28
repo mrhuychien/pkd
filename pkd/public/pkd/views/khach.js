@@ -81,7 +81,7 @@ function renderBody(container, d) {
                     { key: 'item_group', label: 'Nhóm hàng', render: (r) => escapeHtml(r.item_group || '(trống)') },
                     { key: 'amount', label: 'Doanh số', render: (r) => formatVNDShort(r.amount) },
                     { key: 'pct', label: '%', render: (r) => percent(r.pct) },
-                ], rows: [...d.top_sku_mix, ...(d.mix_rest?.count ? [{ item_group: `Khác (${d.mix_rest.count} nhóm)`, ...d.mix_rest }] : [])],
+                ], rows: [...d.top_sku_mix, ...(d.mix_rest?.count ? [{ item_group: `Khác (${d.mix_rest.count} nhóm)`, ...d.mix_rest }] : [])], key: ['groups'],
             }) : `<div class="kd-text-sm kd-text-muted">${h ? 'Không mua trong 12 tháng qua.' : 'Chưa có dữ liệu.'}</div>`}</div>
 
         ${p.channel === 'mt' && (d.outlets || []).length ? `
@@ -91,7 +91,7 @@ function renderBody(container, d) {
                     { key: 'shipping_address_name', label: 'Siêu thị', render: (r) => escapeHtml(r.shipping_address_name) },
                     { key: 'amount', label: 'Doanh số', render: (r) => formatVNDShort(r.amount) },
                     { key: 'last_invoice', label: 'HĐ gần nhất', render: (r) => r.last_invoice ? formatDate(r.last_invoice) : '—' },
-                ], rows: d.outlets,
+                ], rows: d.outlets, key: ['outlets'],
             })}</div>` : ''}
 
         ${disp.available && disp.authorized_salep ? `
@@ -105,7 +105,7 @@ function renderBody(container, d) {
                     { key: 'name', label: 'Số HĐ', render: (r) => escapeHtml(r.name) },
                     { key: 'grand_total', label: 'Tổng', render: (r) => formatVNDShort(r.grand_total) },
                     { key: 'outstanding', label: 'Còn nợ', render: (r) => formatVNDShort(r.outstanding) },
-                ], rows: d.invoices || [], ...(h ? { emptyMessage: 'Chưa có hoá đơn trên ERPNext' } : {}),
+                ], rows: d.invoices || [], key: ['invoices'], ...(h ? { emptyMessage: 'Chưa có hoá đơn trên ERPNext' } : {}),
             })}${agingNote({ unknown: debt.buckets?.unknown })}${(d.invoices || []).some((r) => some(r.outstanding)) ? unmatchedNote(debt.unmatched) : ''}</div>${sourceNote(h?.linked ? h : null)}
     `;
 }

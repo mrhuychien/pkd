@@ -837,7 +837,9 @@ const NHOM = {
         const pt = await xem();
         await q.evaluate(() => { location.hash = '#/them'; }); await cho(100); await T.yen(q);
         await q.evaluate(() => { location.hash = '#/ql-sp?k=npp'; }); await cho(100); await T.yen(q);
-        T.same('Tăng mạnh: quay lại màn thì nút đang tô khớp với bảng', [gia[0], pt[0], await xem()], [['Giá trị'], ['%'], pt]);
+        const moi = await xem();
+        await q.evaluate(() => history.go(-2)); await cho(100); await T.yen(q);
+        T.same('Tăng mạnh: mở lại màn thì xếp theo Giá trị, Quay lại thì theo % như lúc rời; nút đang tô khớp với bảng', [gia[0], pt[0], moi, await xem()], [['Giá trị'], ['%'], gia, pt]);
         await q.context().close();
 
         // Bảng chuỗi MT dài hơn một trang: bấm tên chuỗi ở trang sau
@@ -876,7 +878,7 @@ const NHOM = {
             const p = await w.mo(`#/${man_}?k=npp`, { chan: async (ten) => { if (ten === ham && giu) await cua; return undefined; } }), truoc = await p.locator(`${cham} tbody tr`).count();
             giu = true;
             await p.evaluate((r) => { location.hash = r; }, `#/${man_}?k=mt`);
-            await p.waitForFunction(() => /MT/.test(document.querySelector('.kd-view-banner').innerText));
+            await p.waitForFunction(() => /MT/.test(document.querySelector('.kd-view-banner')?.innerText));
             await viec(p); await cho(100);
             const giua = await p.evaluate(() => [document.querySelectorAll('#kd-view tbody tr').length, /NPP Thử Nghiệm|Không có/.test(document.getElementById('kd-view').innerText)]);
             tha(); await cho(50); await T.yen(p);

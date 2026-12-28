@@ -157,8 +157,8 @@ Python thật của `pkd` trên Frappe giả + MariaDB thật (bộ giả của 
 - `ui_*.mjs`: trang `/kd` thật trong Chromium, chữ trên màn so với phản hồi thật. `ui_layout.mjs`: mọi màn ở tám bề rộng không tràn, không cắt chữ;
   `ui_late.mjs`: rời màn, đổi kênh / khách / kỳ khi lượt trước chưa tải xong thì màn cuối vẫn đúng; `ui_thaotac.mjs`: gõ và dán số tiền, máy chủ báo lỗi, hộp
   thoại, sang trang, bấm khi kênh mới chưa tải xong, tạo tài khoản; `ui_congno.mjs`: tab Công nợ (lọc, tìm, sắp xếp, quay lại đúng chỗ đang xem, đổi kỳ của sổ);
-  `ui_cuon.mjs`: mọi màn mở từ đầu trang, Quay lại / Tiến / tải lại trang về đúng chỗ đang xem, kể cả khi máy chủ chậm hay lỗi (màn
-  quên năm, kênh đã chọn: đang đọc số của ô đó thì đưa tới ô chọn, đọc khối khác thì về đúng khối đó);
+  `ui_cuon.mjs`: mọi màn mở từ đầu trang, Quay lại / Tiến / tải lại trang về đúng chỗ đang xem, kể cả khi máy chủ chậm hay lỗi; năm, kênh, kỳ,
+  ngày, chữ tìm, trang của từng bảng cũng còn nguyên, mở từ menu thì như mới (`lib/kept.js`, `lib/scroll-place.js`);
   `ui_figures.mjs`: nợ của một khách ở mọi màn là một số, luỹ kế, chỉ tiêu tháng chưa tới, màn Tết đầu năm, Khám phá, cách viết số và chữ trên mọi màn.
 
 **Repo công khai: không đưa tên khách, tên hàng hay số liệu thật vào đây.**

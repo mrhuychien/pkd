@@ -2,6 +2,7 @@ import { html } from '../lib/dom.js';
 import { formatCurrency, formatNumber, formatVNDShort, formatDate, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import { daysText } from '../lib/days.js';
+import { kept, remember } from '../lib/kept.js';
 import { turn } from '../lib/turn.js';
 import { percent } from '../lib/percent.js';
 import { agingNote, some, tint, unmatchedNote } from '../components/aging.js';
@@ -36,6 +37,9 @@ export async function render({ container, query }) {
     _list = null;   // kênh có thể đổi → nạp lại danh sách
     const noun = CHANNEL_NOUN[_k];
     const sel = (query && query.c) || '';
+    // Bấm tên một khách thì vẫn theo kỳ vừa xem ở khách trước; mở từ menu thì từ 12 tháng. Nhớ luôn kỳ đó cho mục lịch sử này.
+    _months = kept('months') || (sel ? _months : 12);
+    remember('months', _months);
     container.innerHTML = html`
         ${banner({ title: `Phân tích chi tiết ${noun}`, subtitle: `Kênh ${CHANNEL_LABEL[_k]} — soi kinh doanh, tài chính, sản phẩm, nhóm hàng` })}
         ${qlNav('kh', _k)}
@@ -64,8 +68,9 @@ export async function render({ container, query }) {
     if (sel && !(_list || []).some((r) => r.customer === sel)) pick.add(new Option(sel, sel));
     pick.value = sel;
     period.value = String(_months);
-    pick.addEventListener('change', () => { syncHash(pick.value); loadDetail(pick.value); });
-    period.addEventListener('change', () => { _months = parseInt(period.value, 10) || 12; loadDetail(pick.value); });
+    const change = () => { remember('outlet', undefined); loadDetail(pick.value); };
+    pick.addEventListener('change', () => { syncHash(pick.value); change(); });
+    period.addEventListener('change', () => { _months = Number(period.value); remember('months', _months); change(); });
     if (sel) loadDetail(sel); else emptyState();
 }
 
@@ -157,6 +162,7 @@ function renderOutlets(host, customer, d) {
     const outletTable = outlets.length ? paged({
         rows: outlets,
         pageSize: 10,
+        key: ['outlets', customer, d.months],
         render: (slice, start) => `<div style="overflow-x:auto;"><table class="kd-table">
                 <thead><tr><th>Siêu thị</th><th class="kd-text-end">Doanh số</th><th class="kd-text-end">So kỳ trước</th><th class="kd-text-end">So năm trước</th><th class="kd-text-end">Thùng</th><th class="kd-text-end">Đơn</th><th class="kd-text-end">Nhóm</th><th>Đơn cuối</th></tr></thead>
                 <tbody>${slice.map((o, i) => outletRow(o, start + i)).join('')}</tbody>
@@ -193,17 +199,20 @@ function renderOutlets(host, customer, d) {
         months: d.month_list || [],
         rows: outlets.map((o) => ({ customer: o.outlet, customer_name: o.title, monthly: o.monthly || {}, total: o.revenue })),
         totals: { monthly: t.monthly || {}, grand_total: t.revenue || 0 },
-    }, { showKpis: false, title: 'Doanh số từng siêu thị theo tháng', showMeta: true, detailHref: null, period: `${d.months} tháng gần nhất` });
+    }, { showKpis: false, title: 'Doanh số từng siêu thị theo tháng', showMeta: true, detailHref: null, period: `${d.months} tháng gần nhất`, key: ['outlet-matrix', customer, d.months] });
 
     // .kd-ot-drill đã bind trong onDraw của paged() (re-bind mỗi lần chuyển trang).
     document.getElementById('kd-ot-noaddr')?.addEventListener('click', () => drillOutlet(customer, d.no_addr?.outlet || '(không ghi địa chỉ)'));
+    if (kept('outlet')) drillOutlet(customer, kept('outlet'), true);
 }
 
-async function drillOutlet(customer, outlet) {
+/** back: Quay lại màn đang mở siêu thị này, chỗ cuộn đã có lib/scroll-place.js lo. */
+async function drillOutlet(customer, outlet, back) {
     const panel = document.getElementById('kd-ot-detail');
     if (!panel) return;
+    remember('outlet', outlet);
     panel.innerHTML = '<div class="kd-skeleton" style="height:200px;"></div>';
-    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (!back) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     const fresh = turn('kd-ot-detail');
     try {
         const Chart = await loadChartLib();
@@ -229,7 +238,7 @@ async function drillOutlet(customer, outlet) {
                     </div>
                 </div>
             </div>`;
-        document.getElementById('kd-ot-close').addEventListener('click', () => { panel.innerHTML = ''; });
+        document.getElementById('kd-ot-close').addEventListener('click', () => { remember('outlet', undefined); panel.innerHTML = ''; });
         const m = d.monthly || [];
         charts.add(new Chart(document.getElementById('kd-ot-trend'), {
             data: {
@@ -262,6 +271,7 @@ function renderAll(d) {
     const since = h && (s.monthly || []).some((m) => m.old) ? `trên ERPNext, sau ${escapeHtml(h.label)}` : '';
     const noun = CHANNEL_NOUN[_k];
     const monthsLbl = d.months === 1 ? 'tháng này' : `${d.months} tháng`;
+    const key = (table) => [table, p.customer, d.months];
     document.getElementById('kd-d-body').innerHTML = html`
         <!-- Hồ sơ -->
         <div class="kd-card">
@@ -336,6 +346,7 @@ function renderAll(d) {
             ${(f.open_invoices && f.open_invoices.length) ? paged({
                 rows: f.open_invoices,
                 pageSize: 10,
+                key: key('open-invoices'),
                 render: (slice) => html`<div style="overflow-x:auto;"><table class="kd-table kd-mt-2">
                 <thead><tr><th>Hoá đơn</th><th>Ngày</th><th>Hạn trả</th><th class="kd-text-end">Còn nợ</th><th class="kd-text-end">Quá hạn</th></tr></thead>
                 <tbody>${slice.map((r) => `<tr>
@@ -351,6 +362,7 @@ function renderAll(d) {
             ${(f.payments && f.payments.length) ? paged({
                 rows: f.payments,
                 pageSize: 10,
+                key: key('payments'),
                 render: (slice) => html`<table class="kd-table kd-mt-2">
                 <thead><tr><th>Phiếu thu</th><th>Ngày</th><th class="kd-text-end">Số tiền</th></tr></thead>
                 <tbody>${slice.map((r) => `<tr>
@@ -398,6 +410,7 @@ function renderAll(d) {
             ${(d.products || []).length ? paged({
                 rows: d.products,
                 pageSize: 10,
+                key: key('products'),
                 render: (slice) => html`<div style="overflow-x:auto;"><table class="kd-table kd-mt-2">
                 <thead><tr><th>SKU</th><th>Nhóm</th><th class="kd-text-end">Doanh số</th><th class="kd-text-end">% DS</th><th class="kd-text-end">${cmp ? escapeHtml(prevLabel(cmp)) : '+/- kỳ trước'}</th></tr></thead>
                 <tbody>

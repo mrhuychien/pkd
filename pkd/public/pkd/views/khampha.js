@@ -1,6 +1,7 @@
 import { html } from '../lib/dom.js';
 import { formatDate, formatVNDShort, formatNumber, escapeHtml, todayISO } from '../lib/format.js';
 import * as api from '../lib/api.js';
+import { keepFields, kept, remember } from '../lib/kept.js';
 import { turn } from '../lib/turn.js';
 import { percent } from '../lib/percent.js';
 import { banner } from '../components/banner.js';
@@ -21,6 +22,7 @@ const DIMENSIONS = [
 const CHANNELS = [['', 'Tất cả'], ['npp', 'NPP'], ['mt', 'MT'], ['dulich', 'Du lịch']];
 const PRESETS = [['mtd', 'Tháng này'], ['prev', 'Tháng trước'], ['qtd', 'Quý này'], ['ytd', 'Năm nay'], ['custom', 'Tuỳ chọn']];
 const IDLE = '<div class="kd-text-sm kd-text-muted">Chọn bộ lọc rồi bấm "Chạy".</div>';
+const FIELDS = ['dim', 'preset', 'from', 'to', 'channel', 'ig', 'measure', 'compare'];   // id là kd-ex-…
 let _ran = null;   // bộ lọc của bảng đang hiện, dạng JSON
 
 function presetRange(preset) {
@@ -72,35 +74,30 @@ export async function render({ container }) {
     `;
 
     _ran = null;
+    keepFields(...FIELDS.map((k) => `kd-ex-${k}`));
     fillItemGroups('kd-ex-ig');
-    const presetSel = document.getElementById('kd-ex-preset');
-    presetSel.addEventListener('change', () => {
-        const custom = presetSel.value === 'custom';
-        document.getElementById('kd-ex-from-wrap').hidden = !custom;
-        document.getElementById('kd-ex-to-wrap').hidden = !custom;
-        if (custom && !document.getElementById('kd-ex-from').value) {
-            document.getElementById('kd-ex-from').value = presetRange('mtd')[0];
-            document.getElementById('kd-ex-to').value = todayISO();
-        }
+    const [preset, from, to] = ['preset', 'from', 'to'].map((k) => document.getElementById(`kd-ex-${k}`)), custom = () => preset.value === 'custom';
+    const showDates = () => ['from', 'to'].forEach((k) => { document.getElementById(`kd-ex-${k}-wrap`).hidden = !custom(); });
+    showDates();
+    preset.addEventListener('change', () => {
+        showDates();
+        if (!custom() || from.value) return;
+        [[from, presetRange('mtd')[0]], [to, todayISO()]].forEach(([e, day]) => { e.value = day; e.dispatchEvent(new Event('change')); });
     });
 
     document.getElementById('kd-ex-filters').addEventListener('change', markStale);
     document.getElementById('kd-ex-run').addEventListener('click', () => { fillItemGroups('kd-ex-ig'); runQuery(); });
     document.getElementById('kd-ex-csv').addEventListener('click', () => downloadCsv());
-    runQuery();  // chạy lần đầu với mặc định
+    runQuery(kept('ran'));  // mở mới: chạy lần đầu với mặc định; Quay lại: đúng lần chạy đang xem, dù bộ lọc đã đổi mà chưa bấm "Chạy"
 }
 
-function readFilters() {
-    const dim = document.getElementById('kd-ex-dim').value;
-    const preset = document.getElementById('kd-ex-preset').value;
-    let range = presetRange(preset);
-    if (!range) range = [document.getElementById('kd-ex-from').value, document.getElementById('kd-ex-to').value];
-    let channel = document.getElementById('kd-ex-channel').value || null;
-    if (dim === 'outlet') channel = 'mt';  // outlet bắt buộc kênh MT
-    const item_group = document.getElementById('kd-ex-ig').value || null;
-    const measure = document.getElementById('kd-ex-measure').value;
-    const compare = document.getElementById('kd-ex-compare').value || null;
-    return { dimension: dim, date_from: range[0], date_to: range[1], channel, item_group, measure, compare };
+/** Các ô của bộ lọc đang để thế nào: {dim, preset…}. */
+const form = () => Object.fromEntries(FIELDS.map((k) => [k, document.getElementById(`kd-ex-${k}`).value]));
+
+function readFilters({ dim, preset, from, to, channel, ig, measure, compare } = form()) {
+    const range = presetRange(preset) || [from, to];
+    return { dimension: dim, date_from: range[0], date_to: range[1], channel: dim === 'outlet' ? 'mt' : channel || null,   // outlet bắt buộc kênh MT
+        item_group: ig || null, measure, compare: compare || null };
 }
 
 /** Bộ lọc trên màn khác bộ lọc của bảng đang hiện: làm mờ bảng và nói ra, kẻo đọc số của kênh cũ dưới tên kênh vừa chọn. */
@@ -111,20 +108,21 @@ function markStale() {
 }
 
 /** Bộ lọc dùng được | null (đã báo lý do). */
-function filtersOrWarn() {
-    const f = readFilters();
+function filtersOrWarn(v) {
+    const f = readFilters(v);
     const why = !f.date_from || !f.date_to ? 'Chọn khoảng ngày' : f.date_from > f.date_to ? 'Khoảng ngày bị ngược: ngày bắt đầu sau ngày kết thúc' : '';
     if (why) showToast(why, 'warning');
     return why ? null : f;
 }
 
-async function runQuery() {
-    const f = filtersOrWarn(), result = document.getElementById('kd-ex-result');
+async function runQuery(v = form()) {
+    const f = filtersOrWarn(v), result = document.getElementById('kd-ex-result');
     if (!f) {
         if (_ran === null) result.innerHTML = IDLE;   // bấm "Thử lại" lúc bộ lọc sai: khung chờ của nút không được ở lại
         return;
     }
     _ran = JSON.stringify(f);
+    remember('ran', v);
     markStale();
     const fresh = turn('kd-ex-result');
     result.innerHTML = '<div class="kd-skeleton" style="height:200px;"></div>';
@@ -137,7 +135,7 @@ async function runQuery() {
         if (!fresh()) return;
         _ran = null;   // không còn số nào của lần chạy trước để mà nói "đã đổi bộ lọc"
         markStale();
-        showError(result, err, runQuery);
+        showError(result, err, () => runQuery());
         document.getElementById('kd-ex-chart-card').hidden = true;
     }
 }
@@ -189,7 +187,7 @@ function renderTable(data, f) {
     }
     document.getElementById('kd-ex-result').innerHTML =
         `<div class="kd-card"><h3 class="kd-font-bold kd-mb-2">Kết quả (${all > rows.length ? `${formatNumber(rows.length)} dòng đầu trong ${formatNumber(all)}, tải CSV để có đủ` : formatNumber(all)})</h3>${
-            scopeLine(data.meta, f)}${oldNote(data.meta)}${rows.length ? totalLine(data.meta) : ''}${pagedTable({ columns, rows })}</div>`;
+            scopeLine(data.meta, f)}${oldNote(data.meta)}${rows.length ? totalLine(data.meta) : ''}${pagedTable({ columns, rows, key: ['result', f] })}</div>`;
 }
 
 async function renderChart(data, fresh) {

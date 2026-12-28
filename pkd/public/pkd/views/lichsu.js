@@ -13,6 +13,7 @@
 import * as api from '../lib/api.js';
 import { debounce, escapeHtml, formatCurrency, formatNumber } from '../lib/format.js';
 import { customerHref } from '../lib/links.js';
+import { kept, remember } from '../lib/kept.js';
 import { calcGrowth, fmtDate, fmtMoney, fmtPct, growthClass, growthText } from '../lib/figures.js';
 import { norm } from '../lib/plain.js';
 import { banner } from '../components/banner.js';
@@ -64,7 +65,7 @@ const READ_ERROR = `Không đọc được số của hệ thống cũ. ${window
 const charts = chartRegistry();
 let redraw = null;   // vẽ lại lượt mở màn hiện tại (từ phản hồi đã tải) khi bề rộng qua ngưỡng: xoay máy, kéo cửa sổ
 [WIDE, XWIDE].forEach((mq) => matchMedia(mq).addEventListener?.('change', () => redraw?.()));   // ?.: Safari trước bản 14 chưa có
-let lastUi = null;   // bộ lọc các bảng của lượt mở màn trước — chỉ dùng lại khi bấm ↻ (mở màn lại từ menu thì về mặc định)
+let lastUi = null;   // bộ lọc các bảng của lượt mở màn trước — chỉ dùng lại khi bấm ↻ (mở màn lại từ menu thì về mặc định, Quay lại thì có lib/kept.js)
 let opens = 0;       // số thứ tự lượt mở màn: khung có thể gọi render hai lần liền nhau, chỉ lượt cuối được vẽ
 let refreshes = 0;   // số lần bấm ↻ ở màn này chưa tới lượt vẽ: khung báo kd:refresh TRƯỚC khi gọi lại render
 const onRoute = () => /^#\/lichsu(\?|$)/.test(location.hash);
@@ -573,7 +574,7 @@ function matrixTable(ov, mt, dim, k, ui, rows) {
     const hiddenText = `Đang ẩn ${formatNumber(hidden)} ${d.one} không phát sinh từ năm ${years[c.from].label} đến nay `
         + `— dòng Tổng không gồm các ${d.one} này.`;
     return `${hidden ? `<div class="kd-ls-hidden" id="kd-ls-hidden">${flow(hiddenText)}</div>` : ''}
-        ${sortTable({ columns, rows: list, pageSize: 15, sortKey: `y${years[c.main].fy}`, totalRow,
+        ${sortTable({ columns, rows: list, pageSize: 15, sortKey: `y${years[c.main].fy}`, totalRow, key: [dim, k, ui.m, ui.kind, q, ui.recent],
             emptyMessage: hidden ? `Không có ${d.one} nào khớp — tắt công tắc để xem cả các năm trước` : `Không có ${d.one} nào khớp`,
             onRowClick: (r) => openRow(ov, mt, dim, ui.m, r) })}
         ${list.length ? `<div class="kd-ls-note" id="kd-ls-table-note">${flow(notes)}</div>` : ''}`;
@@ -687,7 +688,8 @@ export async function render({ container, query }) {
     const state = {
         t: TABS.some(([key]) => key === q.t) ? q.t : TABS[0][0],
         k: CHANNELS.some(([key]) => key && key === q.k) ? q.k : '',
-        ui: (fresh && lastUi) || Object.fromEntries(Object.keys(DIMS).map((dim) => [dim, { m: DIMS[dim].m[0][0], kind: '', q: '', recent: true }])),
+        ui: (fresh && lastUi) || Object.fromEntries(Object.keys(DIMS).map((dim) =>
+            [dim, { m: DIMS[dim].m[0][0], kind: '', q: '', recent: true, ...kept(`filters-${dim}`) }])),
     };
     lastUi = state.ui;
     let seq = 0;   // lượt vẽ mới nhất: đổi tab / kênh nhanh thì phản hồi cũ về sau không đè màn mới
@@ -776,11 +778,12 @@ export async function render({ container, query }) {
             body.querySelector('#kd-ls-table').innerHTML = matrixTable(ov, mt, dim, k, ui, rows);
         };
         paint();
-        body.querySelector('#kd-ls-m').addEventListener('change', (e) => { ui.m = e.target.value; paint(); });
-        body.querySelector('#kd-ls-kind')?.addEventListener('change', (e) => { ui.kind = e.target.value; paint(); });
-        body.querySelector('#kd-ls-recent').addEventListener('change', (e) => { ui.recent = e.target.checked; paint(); });
-        const search = body.querySelector('#kd-ls-q');
-        search.addEventListener('input', debounce(() => { if (search.isConnected) { ui.q = search.value; paint(); } }, 150));
+        const keep = (now) => remember(`filters-${dim}`, { ...ui, ...now }), change = (now) => { keep(now); Object.assign(ui, now); paint(); };
+        body.querySelector('#kd-ls-m').addEventListener('change', (e) => change({ m: e.target.value }));
+        body.querySelector('#kd-ls-kind')?.addEventListener('change', (e) => change({ kind: e.target.value }));
+        body.querySelector('#kd-ls-recent').addEventListener('change', (e) => change({ recent: e.target.checked }));
+        const search = body.querySelector('#kd-ls-q'), find = debounce(() => { if (search.isConnected) change({ q: search.value }); }, 150);
+        search.addEventListener('input', () => { keep({ q: search.value }); find(); });   // gõ xong đi ngay thì vẫn nhớ
     }
 
     async function load() {

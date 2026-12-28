@@ -25,6 +25,7 @@ function cell(v, dl) {
  * @param opts.detailHref (customer) => href mở chi tiết
  * @param opts.period     bảng không theo năm tài chính: tên khoảng thời gian, vd "12 tháng gần nhất"
  * @param opts.source     false: màn đã có câu nguồn số ở khối khác, dưới bảng chỉ ghi phần riêng của bảng
+ * @param opts.key        như key của paged()
  */
 export function salesMatrixHtml(d, opts = {}) {
     const showKpis = opts.showKpis !== false;
@@ -68,6 +69,7 @@ export function salesMatrixHtml(d, opts = {}) {
     const tableHtml = paged({
         rows,
         pageSize: 10,
+        key: opts.key,
         render: (slice, start) => html`
             <div${h ? ' class="kd-old-matrix"' : ''} style="overflow-x:auto;">
             <table class="kd-table">

@@ -1,6 +1,7 @@
 import { html } from '../lib/dom.js';
 import { formatCurrency, formatNumber, formatVNDShort, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
+import { keepFields } from '../lib/kept.js';
 import { readMoney, readPasted } from '../lib/money.js';
 import { written, show, typed } from '../lib/money-field.js';
 import { turn } from '../lib/turn.js';
@@ -78,13 +79,15 @@ export async function render({ container, query }) {
             <div id="kd-tg2-table" class="kd-mt-3"><div class="kd-skeleton" style="height:240px;"></div></div>
         </div>
     `;
-    byId('kd-tg2-period').addEventListener('change', (e) => load(parseInt(e.target.value, 10) || 1));
+    keepFields('kd-tg2-period');
+    const period = byId('kd-tg2-period');
+    period.addEventListener('change', () => load(Number(period.value)));
     byId('kd-tg2-fill').addEventListener('click', fillSuggestions);
     byId('kd-tg2-saveall').addEventListener('click', saveAll);
     byId('kd-tg2-apply').addEventListener('click', applyPaste);
     byId('kd-tg2-table').addEventListener('click', (e) => { if (_stray && e.detail) { e.stopPropagation(); e.preventDefault(); } }, true);
     _pending.clear();   // vào lại màn / đổi kênh: khách khác
-    await load(1);
+    await load(Number(period.value));
 }
 
 async function load(months) {
@@ -177,6 +180,7 @@ function drawTable() {
     root.innerHTML = `<div id="kd-tg2-warn">${tinyNote()}</div>` + paged({
         rows: _rows,
         pageSize: 10,
+        key: ['targets', _months],
         render: (slice) => html`
         <div style="overflow-x:auto;"><table class="kd-table${_ly ? ' kd-old-tight' : ''}">
             <thead><tr><th>${noun}</th><th>Tỉnh</th><th>Mục tiêu/tháng</th><th>Gợi ý</th><th class="kd-text-end">Doanh số kỳ</th><th class="kd-text-end" style="min-width:92px;">% đạt</th></tr></thead>

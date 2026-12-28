@@ -47,7 +47,7 @@ function renderBody(d) {
                      { key: 'territory', label: 'Tỉnh/Khu vực', render: (r) => escapeHtml(r.territory) },
                      { key: 'amount', label: 'Doanh số', render: (r) => formatVNDShort(r.amount) },
                      { key: 'invoices', label: 'Số HĐ', render: (r) => formatNumber(r.invoices) },
-                 ], rows: d.by_territory || [],
+                 ], rows: d.by_territory || [], key: ['territories'],
              })}${d.history?.territory_partial ? '<div class="kd-old-note">Chỉ gồm hoá đơn trên ERPNext: hệ thống cũ không ghi khu vực.</div>' : ''}</div>`
         : `<div class="kd-card kd-mt-3" style="border-left:4px solid var(--kd-warning);background:rgba(245,158,11,.06);">
              <b>⚠️ Dữ liệu tỉnh/khu vực chưa sạch</b>
@@ -78,16 +78,16 @@ function renderBody(d) {
                     { key: 'customer_name', label: 'Khách', render: (r) => `<a href="${customerHref(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` },
                     { key: 'days_since', label: 'Từ đơn cuối', render: (r) => `${formatNumber(r.days_since)} ngày` },
                     { key: 'avg_cycle', label: 'Nhịp TB', render: (r) => daysText(r.avg_cycle) },
-                ], rows: d.quiet_regulars,
+                ], rows: d.quiet_regulars, key: ['quiet'],
             }) : '<div class="kd-text-sm kd-text-muted">Không có khách quen im ắng.</div>'}</div>
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Khách mới trong tháng (${nc.count || 0})</h3>
             ${(nc.list || []).length ? pagedTable({
                 columns: [{ key: 'customer_name', label: 'Khách', render: (r) => `<a href="${customerHref(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` }],
-                rows: nc.list,
+                rows: nc.list, key: ['new'],
             }) : '<div class="kd-text-sm kd-text-muted">Chưa có khách mới tháng này.</div>'}</div>${back?.count ? `
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Khách cũ mua lại trong tháng (${back.count})</h3>
-            ${pagedTable({ columns: [{ key: 'customer_name', label: 'Khách', render: custLink }], rows: back.list })}
+            ${pagedTable({ columns: [{ key: 'customer_name', label: 'Khách', render: custLink }], rows: back.list, key: ['back'] })}
             <div class="kd-old-note">Từng mua ở hệ thống cũ, nghỉ lâu rồi nay mua lại; không tính là khách mới.</div></div>` : ''}${sourceNote(d.history)}
     `;
 }

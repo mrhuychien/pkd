@@ -99,17 +99,17 @@ function renderBody(d) {
                 columns: [
                     { key: 'customer_name', label: 'Khách', render: custLink },
                     { key: 'change', label: 'Chuyển', render: (r) => `<span class="kd-badge ${r.drop > 0 ? 'kd-badge-danger' : 'kd-badge-success'}">${escapeHtml(r.from)} → ${escapeHtml(r.to)}</span>` },
-                ], rows: d.segment_changes,
+                ], rows: d.segment_changes, key: ['segments'],
             }) : '<div class="kd-text-sm kd-text-muted">Không có biến động.</div>'}</div>
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Quá nhịp tái đặt</h3>
-            ${renderCustTable(d.overdue_reorder, [
+            ${renderCustTable(['reorder'], d.overdue_reorder, [
                 { key: 'days_since', label: 'Ngày từ đơn cuối', render: (r) => `${formatNumber(r.days_since)} ngày` },
                 { key: 'avg_cycle', label: 'Nhịp TB', render: (r) => daysText(r.avg_cycle) },
             ])}</div>
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Mua chưa đủ ${min} nhóm hàng trong ${days} ngày</h3>
-            ${renderCustTable(sku.thieu, [{ key: 'groups_bought', label: 'Số nhóm', render: (r) => formatNumber(r.groups_bought) }])}${erpOnly('div', 'kd-old-note')}</div>
+            ${renderCustTable(['few-groups'], sku.thieu, [{ key: 'groups_bought', label: 'Số nhóm', render: (r) => formatNumber(r.groups_bought) }])}${erpOnly('div', 'kd-old-note')}</div>
 
         <div class="kd-card kd-mt-3"><h3 class="kd-font-bold kd-mb-2">Công nợ theo tuổi nợ</h3>
             ${agingBar(debt.buckets || {})}
@@ -118,17 +118,17 @@ function renderBody(d) {
                     { key: 'customer_name', label: 'Khách', render: custLink },
                     { key: 'outstanding', label: 'Nợ', render: (r) => formatVNDShort(r.outstanding) },
                     { key: 'oldest_days', label: 'Nợ lâu nhất', render: (r) => (r.oldest_days == null ? 'không rõ' : r.oldest_days > 0 ? `quá hạn ${formatNumber(r.oldest_days)} ngày` : 'trong hạn') },
-                ], rows: debt.top || [],
+                ], rows: debt.top || [], key: ['debt'],
             })}</div></div>${sourceNote(d.history, d.history?.unlinked
                 ? `Biểu đồ 12 tháng và ô 5 NPP lớn nhất có cả ${formatNumber(d.history.unlinked)} khách của hệ thống cũ chưa nối với khách trên ERPNext.` : '')}
     `;
 }
 
-function renderCustTable(rows, extraCols) {
+function renderCustTable(key, rows, extraCols) {
     if (!rows || !rows.length) return '<div class="kd-text-sm kd-text-muted">Không có mục.</div>';
     return pagedTable({
         columns: [{ key: 'customer_name', label: 'Khách', render: custLink }, ...extraCols],
-        rows,
+        rows, key,
     });
 }
 

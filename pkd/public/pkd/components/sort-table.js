@@ -4,6 +4,7 @@
 // Lọc / tìm làm TRƯỚC khi đưa rows vào; đổi bộ lọc → gọi sortTable() mới (về trang 1).
 
 import { escapeHtml, formatNumber } from '../lib/format.js';
+import { forgetTable, keptTable } from '../lib/kept.js';
 import { emptyState } from './empty-state.js';
 
 const REG = new Map();
@@ -18,19 +19,26 @@ let seq = 0;
  * @param {'asc'|'desc'} [opts.sortDir='desc']
  * @param {number}   [opts.page=0]    trang mở đầu; bảng nay ngắn hơn thì là trang cuối
  * @param {function} [opts.onChange]  ({page, sortKey, sortDir}) => void, sau mỗi lần người xem sắp xếp hay sang trang
+ * @param {Array}    [opts.key]       [tên bảng, không trùng trong màn; ...bảng đang hiện gì: năm, kênh, chữ tìm]: Quay lại, Làm mới, tải lại trang thì vẫn ở
+ *        trang đang xem, sắp theo cột đang sắp (lib/kept.js), hơn cả ba mục trên; hiện thứ khác thì bắt đầu mới
  * @param {object}   [opts.totalRow]  dòng tổng {key: HTML đã dựng sẵn} — tính trên MỌI dòng, đứng cuối mỗi trang
  * @param {function} [opts.onRowClick] (row, event) => void; dòng chỉ mang số thứ tự, không mang mã nào trong thuộc tính
  * @param {boolean}  [opts.scrollButtons=true]
  */
 export function sortTable(opts) {
     const { rows = [], emptyMessage = 'Không có dữ liệu' } = opts;
-    if (!rows.length) return emptyState({ icon: '📭', title: emptyMessage });
+    if (!rows.length) {
+        if (opts.key) forgetTable(opts.key[0]);
+        return emptyState({ icon: '📭', title: emptyMessage });
+    }
+    const kept = opts.key && keptTable(opts.key), was = kept?.was;
+    const first = was && opts.columns.some((c) => c.key === was.sortKey) ? was : opts;   // màn hình nay hẹp hơn thì có cột không còn
     const id = 'st' + (++seq);
     if (REG.size > 100) REG.delete(oldestGone() ?? REG.keys().next().value);
     const st = {
-        columns: opts.columns, base: rows.slice(), rows: rows.slice(), pageSize: opts.pageSize || 10, page: opts.page || 0,
-        sortKey: opts.sortKey || null, sortDir: opts.sortDir || 'desc',
-        totalRow: opts.totalRow || null, onRowClick: opts.onRowClick || null, onChange: opts.onChange || null,
+        columns: opts.columns, base: rows.slice(), rows: rows.slice(), pageSize: opts.pageSize || 10, page: first.page || 0,
+        sortKey: first.sortKey || null, sortDir: first.sortDir || 'desc',
+        totalRow: opts.totalRow || null, onRowClick: opts.onRowClick || null, onChange: opts.onChange || null, save: kept?.save,
         scrollButtons: opts.scrollButtons !== false,
     };
     st.page = Math.min(st.page, Math.ceil(rows.length / st.pageSize) - 1);
@@ -64,7 +72,7 @@ function applySort(st) {
     });
 }
 
-const changed = ({ onChange, page, sortKey, sortDir }) => onChange?.({ page, sortKey, sortDir });
+const changed = ({ onChange, save, page, sortKey, sortDir }) => [save, onChange].forEach((f) => f?.({ page, sortKey, sortDir }));
 
 const left = (c) => (c.align === 'left' ? 'kd-ls-left' : '');
 

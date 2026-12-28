@@ -63,7 +63,7 @@ export async function render({ container }) {
                     { key: 'approved', label: 'Lượt duyệt', render: (r) => formatNumber(r.approved) },
                     { key: 'revenue_mtd', label: 'Doanh số tháng này (tham khảo)', render: (r) => formatVNDShort(r.revenue_mtd) },
                     { key: 'growth_pct', label: 'So tháng trước', render: (r) => pctBadge(r.growth_pct) },
-                ], rows: d.rank_npp || [],
+                ], rows: d.rank_npp || [], key: ['npp'],
             })}
             <div class="kd-text-sm kd-text-muted kd-mt-2">${escapeHtml(d.note || '')}</div>
         </div>
@@ -73,7 +73,7 @@ export async function render({ container }) {
                 columns: [
                     { key: 'full_name', label: 'NVBH', render: (r) => escapeHtml(r.full_name) },
                     { key: 'approved', label: 'Lượt duyệt', render: (r) => formatNumber(r.approved) },
-                ], rows: d.rank_staff || [],
+                ], rows: d.rank_staff || [], key: ['staff'],
             })}
         </div>
     `;

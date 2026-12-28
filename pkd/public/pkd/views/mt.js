@@ -2,6 +2,7 @@ import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/format.js';
 import { customerHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
+import { kept, remember } from '../lib/kept.js';
 import { turn } from '../lib/turn.js';
 import { percent } from '../lib/percent.js';
 import { banner } from '../components/banner.js';
@@ -42,7 +43,7 @@ function goneCard({ gone, yoy }) {
                     { key: 'customer_name', label: 'Chuỗi', render: (r) => customerName(r.customer_name, `/khach/${r.customer}`, r.old_only) },
                     { key: 'amount', label: `Doanh số ${yoy.prev_label}`, render: (r) => formatVNDShort(r.amount) },
                     { key: 'last', label: 'Mua gần nhất', render: (r) => escapeHtml(r.last) },
-                ], rows,
+                ], rows, key: ['gone'],
             })}
             ${u.count ? `<div class="kd-old-note">${oldTagNote('chuỗi')} Quản trị nối tên ở cổng Báo cáo.</div>` : ''}</div>`;
 }
@@ -91,7 +92,7 @@ function renderBody(d) {
                     { key: 'yoy_pct', label: yoy ? `So năm trước (${yoy.label})` : `So ${d.trailing_months ?? 3} tháng này năm trước`, render: (r) => (yoy ? growthCell(r.yoy) : pctBadge(r.yoy_pct)) },
                     { key: 'outstanding', label: 'Nợ', render: (r) => formatVNDShort(r.outstanding) },
                     { key: 'days_silent', label: 'Im lặng', render: (r) => r.days_silent != null ? `${formatNumber(r.days_silent)} ngày` : '—' },
-                ], rows: d.chains || [],
+                ], rows: d.chains || [], key: ['chains'],
             })}${chainNote(d)}
         </div>
 
@@ -103,7 +104,7 @@ function renderBody(d) {
                     { key: 'customer_name', label: 'Chuỗi', render: (r) => `<a href="${customerHref(r.customer)}" style="color:var(--kd-primary);font-weight:600;">${escapeHtml(r.customer_name)}</a>` },
                     { key: 'days_silent', label: 'Im lặng', render: (r) => `${formatNumber(r.days_silent)} ngày` },
                     { key: 'last_invoice', label: 'HĐ gần nhất', render: (r) => r.last_invoice ? formatDate(r.last_invoice) : '—' },
-                ], rows: silent,
+                ], rows: silent, key: ['silent'],
             }) : '<div class="kd-text-sm kd-text-muted">Không có chuỗi im lặng.</div>'}</div>${goneCard(d)}${yoy ? sourceNote(d.history) : ''}
     `;
 
@@ -114,6 +115,7 @@ function renderBody(d) {
         if (!hy.addr_ok) { showToast('Địa chỉ giao chưa đủ — không hiển thị chi tiết siêu thị', 'warning'); return; }
         loadOutlets(a.dataset.customer, a.dataset.name);
     });
+    if (hy.addr_ok && kept('chain')) loadOutlets(...kept('chain'), true);
 }
 
 function chainCell(r) {
@@ -121,8 +123,10 @@ function chainCell(r) {
             <a href="${customerHref(r.customer)}" title="Chi tiết khách" style="margin-left:6px;">👤</a>`;
 }
 
-async function loadOutlets(customer, name) {
+/** back: Quay lại màn đang mở chuỗi này, chỗ cuộn đã có lib/scroll-place.js lo. */
+async function loadOutlets(customer, name, back) {
     const panel = document.getElementById('kd-mt-outlets'), fresh = turn('kd-mt-outlets');
+    remember('chain', [customer, name]);
     panel.innerHTML = '<div class="kd-skeleton" style="height:150px;"></div>';
     try {
         const d = await api.getMtDashboard(customer);
@@ -140,10 +144,10 @@ async function loadOutlets(customer, name) {
                         { key: 'trailing_3m', label: `${d.trailing_months ?? 3} tháng gần nhất`, render: (r) => formatVNDShort(r.trailing_3m) },
                         { key: 'mtd', label: 'Tháng này', render: (r) => formatVNDShort(r.mtd) },
                         { key: 'last_invoice', label: 'HĐ gần nhất', render: (r) => r.last_invoice ? formatDate(r.last_invoice) : '—' },
-                    ], rows: outlets,
+                    ], rows: outlets, key: ['outlets', customer],
                 }) : '<div class="kd-text-sm kd-text-muted">Chưa có dữ liệu siêu thị.</div>'}
             </div>`;
-        panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        if (!back) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     } catch (err) {
         if (fresh()) showError(panel, err, () => loadOutlets(customer, name));
     }

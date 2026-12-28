@@ -9,6 +9,7 @@ import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/for
 import { daysText } from '../lib/days.js';
 import { routeHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
+import { keepFields } from '../lib/kept.js';
 import { percent } from '../lib/percent.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
@@ -49,6 +50,7 @@ export async function render({ container }) {
         </div>
         <div id="kd-tet-body" class="kd-mt-2"><div class="kd-skeleton" style="height:360px;"></div></div>
     `;
+    keepFields('kd-tet-year', 'kd-tet-channel', 'kd-tet-ig', 'kd-tet-window');
     const loadAll = () => Promise.all([loadBusiness(), load()]);
     ['kd-tet-year', 'kd-tet-channel'].forEach((id) => document.getElementById(id).addEventListener('change', loadAll));
     ['kd-tet-ig', 'kd-tet-window'].forEach((id) => document.getElementById(id).addEventListener('change', load));
@@ -58,15 +60,12 @@ export async function render({ container }) {
         const b = e.target.closest('[data-tet-window]');
         if (!b) return;
         const n = b.getAttribute('data-tet-window');
-        choose(document.getElementById('kd-tet-window'), n, `${n} ngày`);
-        load();
+        pick('kd-tet-window', n, `${n} ngày`);
     });
     // Nút "Xem mùa Tết …" khi mùa đang xem chưa có hoá đơn hàng Tết nào.
     document.getElementById('kd-tb-body').addEventListener('click', (e) => {
         const y = e.target.closest('[data-tet-year]')?.getAttribute('data-tet-year');
-        if (!y) return;
-        choose(document.getElementById('kd-tet-year'), y, `Tết ${y}`);
-        loadAll();
+        if (y) pick('kd-tet-year', y, `Tết ${y}`);
     });
     fillItemGroups('kd-tet-ig');
     await loadAll();
@@ -76,6 +75,12 @@ export async function render({ container }) {
 function choose(sel, v, text) {
     if (![...sel.options].some((o) => o.value === String(v))) sel.add(new Option(text, v));
     sel.value = v;
+}
+/** Như trên, coi như người xem tự chọn: tải lại theo ô đó, và nhớ. */
+function pick(id, v, text) {
+    const sel = document.getElementById(id);
+    choose(sel, v, text);
+    sel.dispatchEvent(new Event('change'));
 }
 
 /** Đổ các lựa chọn một lần, giữ nguyên mục đang chọn (nút trong màn có thể đã chọn trước khi danh sách về). items: [[giá trị, chữ]]. */
@@ -99,18 +104,18 @@ function syncSelects(d) {
 async function loadBusiness() {
     const body = document.getElementById('kd-tb-body');
     if (!body) return;
-    const seq = ++_bizSeq;
+    const seq = ++_bizSeq, mine = () => seq === _bizSeq && body.isConnected;   // chưa sang màn khác, chưa đổi bộ lọc lần nữa
     const tet_year = document.getElementById('kd-tet-year').value || null;
     const channel = document.getElementById('kd-tet-channel').value || null;
     bizCharts.destroy();   // destroy TRƯỚC khi skeleton detach canvas
     body.innerHTML = '<div class="kd-skeleton" style="height:360px;"></div>';
     try {
         const d = await api.getTetBusiness({ tet_year, channel });
-        if (seq !== _bizSeq) return;
+        if (!mine()) return;
         if (!d.available) { body.innerHTML = emptyState({ icon: '🧧', title: 'Chưa có mốc Tết', message: d.message || '' }); return; }
         await renderTetBusiness(body, d, bizCharts);
     } catch (err) {
-        if (seq !== _bizSeq) return;
+        if (!mine()) return;
         showError(body, err, loadBusiness, 'Không tải được số liệu kinh doanh Tết');
     }
 }
@@ -118,7 +123,7 @@ async function loadBusiness() {
 async function load() {
     const body = document.getElementById('kd-tet-body');
     if (!body) return;
-    const seq = ++_seq;
+    const seq = ++_seq, mine = () => seq === _seq && body.isConnected;
     const tet_year = document.getElementById('kd-tet-year').value || null;
     const channel = document.getElementById('kd-tet-channel').value || null;
     const item_group = document.getElementById('kd-tet-ig').value || null;
@@ -127,17 +132,19 @@ async function load() {
     body.innerHTML = '<div class="kd-skeleton" style="height:360px;"></div>';
     try {
         const d = await api.getTetDashboard({ tet_year, channel, item_group, window: win });
-        if (seq !== _seq) return;   // đổi bộ lọc nhanh → bỏ response cũ
+        if (!mine()) return;
         if (!d.available) { body.innerHTML = emptyState({ icon: '🧧', title: 'Chưa có mốc Tết', message: d.message || '' }); return; }
         syncSelects(d);
         renderBody(body, d);
         await renderChart(d);
     } catch (err) {
-        if (seq !== _seq) return;
+        if (!mine()) return;
         showError(body, err, load);
     }
 }
 
+/** Phần nhịp bán đang hiện gì. */
+const scope = (d) => [d.tet_year, d.channel, d.item_group, d.window_days];
 /** Cửa sổ n ngày trước mùng 1 đã mở chưa. */
 const opened = (d, n) => n >= (d.cards?.days_to_tet || 0);
 const longest = (d) => Math.max(...WINDOWS, d.settings_window_days || 0);
@@ -225,7 +232,7 @@ function renderBody(body, d) {
             <h4 class="kd-font-bold kd-text-sm kd-mt-2">Chưa có đơn (${mt.pending_count})</h4>
             ${(mt.pending || []).length ? pagedTable({
                 columns: [{ key: 'customer_name', label: 'Chuỗi', render: (r) => `<a href="${routeHref(r.route)}" class="kd-link">${escapeHtml(r.customer_name)}</a>` }],
-                rows: mt.pending,
+                rows: mt.pending, key: ['pending', ...scope(d)],
             }) : '<div class="kd-text-sm kd-text-muted">Mọi chuỗi đã có đơn ✓</div>'}</div>` : ''}
     `;
 }
@@ -255,7 +262,7 @@ function accumHtml(d) {
                 { key: 'prev', label: `Năm trước${a.prev_estimated ? ' (ước)' : ''}`, num: true, render: (r) => (d.history && a.prev_coverage === 'none' ? '—' : money(r.prev, a.prev_estimated)) },
                 ...(a.cur_estimated || a.prev_estimated ? [] : [{ key: 'growth_pct', label: 'Tăng trưởng', num: true, render: (r) => grow(r.growth_pct) }]),
             ],
-            rows: a.rows, foot: a.total, emptyMessage: 'Chưa có doanh số trong cửa sổ',
+            rows: a.rows, foot: a.total, emptyMessage: 'Chưa có doanh số trong cửa sổ', key: ['accumulated', ...scope(d)],
         })}</div>`;
 }
 

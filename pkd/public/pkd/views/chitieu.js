@@ -2,6 +2,7 @@ import { html } from '../lib/dom.js';
 import { formatVNDShort, formatNumber, formatCurrency, escapeHtml } from '../lib/format.js';
 import * as api from '../lib/api.js';
 import * as store from '../lib/store.js';
+import { keepFields } from '../lib/kept.js';
 import { readMoney } from '../lib/money.js';
 import { written, show, typed } from '../lib/money-field.js';
 import { percent } from '../lib/percent.js';
@@ -29,7 +30,6 @@ function lightClass(attain, pace) {
 
 export async function render({ container }) {
     const now = new Date().getFullYear();
-    _nam = now;
     container.innerHTML = html`
         ${banner({ title: 'Chỉ tiêu', subtitle: 'Chỉ tiêu 12 tháng của từng kênh. Bấm vào ô để nhập' })}
         <div class="kd-card">
@@ -42,7 +42,10 @@ export async function render({ container }) {
         <div class="kd-mt-3" id="kd-tg-grid"><div class="kd-skeleton" style="height:300px;"></div></div>
     `;
 
-    document.getElementById('kd-tg-year').addEventListener('change', (e) => { _nam = Number(e.target.value); load(); });
+    keepFields('kd-tg-year');
+    const year = document.getElementById('kd-tg-year');
+    _nam = Number(year.value);
+    year.addEventListener('change', () => { _nam = Number(year.value); load(); });
     api.cached.itemGroups().catch(() => {});   // tải sẵn cho hộp nhập; hỏng thì hộp nhập tự tải lại và báo
     await load();
 }

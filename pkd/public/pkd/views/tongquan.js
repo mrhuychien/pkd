@@ -3,6 +3,7 @@ import { formatVNDShort, formatNumber, formatDate, escapeHtml } from '../lib/for
 import { routeHref } from '../lib/links.js';
 import * as api from '../lib/api.js';
 import { percent } from '../lib/percent.js';
+import { keepFields } from '../lib/kept.js';
 import { banner } from '../components/banner.js';
 import { showError } from '../components/error-state.js';
 import { pagedTable } from '../components/data-table.js';
@@ -95,6 +96,7 @@ export async function render({ container }) {
         <div id="kd-gov-body" class="kd-mt-2"><div class="kd-skeleton" style="height:320px;"></div></div>
     `;
 
+    keepFields('kd-bc-fy', 'kd-bc-channel', 'kd-gov-channel');
     document.getElementById('kd-bc-channel').addEventListener('change', () => loadBusinessReport());
     document.getElementById('kd-bc-fy').addEventListener('change', () => loadBusinessReport());
     document.getElementById('kd-gov-channel').addEventListener('change', () => loadGovernance());
@@ -289,7 +291,7 @@ let _bcSeq = 0;   // sequence token — response về trễ (đổi filter nhanh
 async function loadBusinessReport() {
     const body = document.getElementById('kd-bc-body');
     if (!body) return;
-    const seq = ++_bcSeq;
+    const seq = ++_bcSeq, mine = () => seq === _bcSeq && body.isConnected;   // chưa sang màn khác, chưa có lượt tải mới hơn
     const fySel = document.getElementById('kd-bc-fy');
     const chSel = document.getElementById('kd-bc-channel');
     bcCharts.destroy();   // destroy TRƯỚC khi skeleton detach canvas — tránh leak cả nhánh lỗi
@@ -299,19 +301,19 @@ async function loadBusinessReport() {
         const provPromise = api.getProvinceSales(fySel.value || null, chSel.value || null)
             .catch((err) => ({ __err: err }));
         const d = await api.getBusinessReport(fySel.value || null, chSel.value || null);
-        if (seq !== _bcSeq) return;   // đã có request mới hơn → bỏ response cũ
-        // Đổ options năm TC (1 lần, giữ lựa chọn)
-        if (!fySel.options.length) {
+        if (!mine()) return;
+        // Đổ options năm TC (1 lần, giữ lựa chọn). Quay lại thì năm đang chọn đã được thêm tạm vào ô.
+        if (fySel.options.length < 2) {
             fySel.innerHTML = (d.fiscal_years || []).map((y) =>
                 `<option value="${escapeHtml(y)}"${y === d.fiscal_year ? ' selected' : ''}>${escapeHtml(y)}</option>`).join('');
         }
         renderBusinessReport(body, d);
         await renderBusinessCharts(d);
         const prov = await provPromise;
-        if (seq !== _bcSeq) return;
+        if (!mine()) return;
         await renderProvinceBlock(prov);
     } catch (err) {
-        if (seq !== _bcSeq) return;
+        if (!mine()) return;
         showError(body, err, loadBusinessReport, 'Không tải được báo cáo');
     }
 }
@@ -321,16 +323,16 @@ let _govSeq = 0;
 async function loadGovernance() {
     const body = document.getElementById('kd-gov-body');
     if (!body) return;
-    const seq = ++_govSeq;
+    const seq = ++_govSeq, mine = () => seq === _govSeq && body.isConnected;
     const sel = document.getElementById('kd-gov-channel');
     govCharts.destroy();   // destroy TRƯỚC khi skeleton detach canvas
     body.innerHTML = '<div class="kd-skeleton" style="height:320px;"></div>';
     try {
         const d = await api.getGovernance(sel.value || null);
-        if (seq !== _govSeq) return;   // response cũ → bỏ
+        if (!mine()) return;
         await renderGovernance(body, d, govCharts);
     } catch (err) {
-        if (seq !== _govSeq) return;
+        if (!mine()) return;
         showError(body, err, loadGovernance, 'Không tải được bộ giám sát');
     }
 }
@@ -413,7 +415,7 @@ function refCustomers(d) {
             { key: 'prev', label: lien(`Năm trước (${d.compare.label})`), render: (r) => formatVNDShort(r.compare[1]) },
             { key: 'cur', label: lien(`Năm nay (${d.compare.label})`), render: (r) => (chuaRo(r) ? '<span class="kd-text-muted">—</span>'
                 : r.compare[0] ? formatVNDShort(r.compare[0]) : `<b class="kd-old-pct down">${chua} mua</b>`) },
-        ], rows, pageSize: matchMedia('(max-width: 767px)').matches ? 3 : 10,
+        ], rows, pageSize: matchMedia('(max-width: 767px)').matches ? 3 : 10, key: ['ref-customers', d.fiscal_year, d.channel],
     })}${rows.some(chuaRo) ? `<div class="kd-old-note">${oldTagNote()}</div>` : ''}</div>`;
 }
 
@@ -532,7 +534,7 @@ function renderBusinessReport(body, d) {
                         { key: 'net', label: 'Thực bán', render: (r) => formatVNDShort(r.net) },
                         { key: 'share_pct', label: '%', render: (r) => percent(r.share_pct) },
                         ...(d.compare ? [{ key: 'compare', label: lien(growthLabel(d.compare)), render: (r) => growthCell(r.compare, { oldOnly: r.old_only && !insideOld(d.compare, d.history) }) }] : []),
-                    ], rows: d.top_customers || [],
+                    ], rows: d.top_customers || [], key: ['top-customers', d.fiscal_year, d.channel],
                 })}</div>
         </div>${refCustomers(d)}
 
@@ -573,7 +575,7 @@ async function renderProvinceBlock(p) {
             { key: 'buyers', label: 'Khách', render: (r) => (r.buyers == null ? '—' : formatNumber(r.buyers)) },
             ...(p.compare ? [{ key: 'compare', label: lien(growthLabel(p.compare)), render: (r) => growthCell(r.compare) }] : []),
         ], rows,
-        emptyMessage: 'Chưa có doanh số trong kỳ',
+        emptyMessage: 'Chưa có doanh số trong kỳ', key: ['provinces', p.fiscal_year, p.channel],
     }) + (rows.some((r) => r.buyers === null) ? '<div class="kd-text-sm kd-text-muted kd-mt-2">Số khách chỉ đếm được khi cả năm nằm trên ERPNext.</div>' : '');
     const srcLabel = p.source === 'customer'
         ? 'tỉnh trong hồ sơ khách (hoá đơn trên ERPNext chưa có cột tỉnh)' : 'cột tỉnh trên hoá đơn';
