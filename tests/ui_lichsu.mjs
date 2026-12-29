@@ -604,8 +604,8 @@ them('Biểu đồ, lưới tháng', async (d, tag, errors) => {
                 return b.options.indexAxis === 'y' ? [r.left + a.left + 12, r.top + v.y] : [r.left + v.x, r.top + (a.top + a.bottom) / 2];
             }, [id, mobile ? n - 1 - i : i]);
             await (mobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
-            await cho(60);   // Chart.js gom sự kiện sang khung hình kế
-            const g = await docCoCau(page, id);
+            let g = await docCoCau(page, id);
+            for (let k = 0; k < 40 && J(g) !== J(choCoCau(o, day, i)); k++) { await cho(50); g = await docCoCau(page, id); }   // Chart.js gom sự kiện sang khung hình kế: máy bận thì tới trễ
             if (J(g) !== J(choCoCau(o, day, i))) loi.push(`${t} năm ${i}: ${J(g)}`);
         }
     }
