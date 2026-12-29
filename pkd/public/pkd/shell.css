@@ -99,6 +99,8 @@
 }
 
 /* ─── Header ─── */
+/* Nhảy tới một khối trong trang: đầu khối nằm dưới thanh đầu trang chứ không khuất sau nó */
+#kd-dd-cust, #kd-mt-outlets, #kd-ot-detail, #kd-adm-result { scroll-margin-top: calc(var(--kd-header-h) + 8px); }
 .kd-header {
     position: fixed; top: 0; left: 0; right: 0;
     height: var(--kd-header-h);
@@ -522,9 +524,10 @@
     padding: 1rem;
 }
 .kd-kpi-label { font-size: 0.7rem; color: var(--kd-text-3); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 700; }
-/* Số và đơn vị của thẻ không tách dòng (dấu cách không ngắt, lib/format.js): thẻ hẹp thì chữ nhỏ lại cho vừa. */
+/* Số và đơn vị của thẻ không tách dòng (dấu cách không ngắt, lib/format.js): thẻ hẹp thì chữ nhỏ lại cho vừa. iOS dưới 16 chưa có cqi: ở đây và ở các
+   ô số khác, font-size đầu là cỡ tương đương tính theo bề rộng màn hình. */
 .kd-kpi-grid > .kd-kpi-card { container-type: inline-size; }
-.kd-kpi-value { font-size: 1.35rem; font-size: min(1.35rem, 19cqi); font-weight: 800; margin-top: 4px; color: var(--kd-text); }
+.kd-kpi-value { font-size: min(1.35rem, calc(9.5vw - 15.5px)); font-size: min(1.35rem, 19cqi); font-weight: 800; margin-top: 4px; color: var(--kd-text); }
 .kd-kpi-value .kd-badge { white-space: nowrap; }
 @media (max-width: 345px) { .kd-kpi-card { padding: .75rem; } }
 .kd-kpi-value.warning { color: var(--kd-warning); }
@@ -1193,7 +1196,7 @@
 .kd-ls-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .kd-ls-stat { container-type: inline-size; min-width: 0; box-shadow: var(--kd-shadow-sm); }
 .kd-ls-stat .kd-kpi-label { display: flex; align-items: center; gap: .35rem; min-height: 3em; color: var(--kd-text-2); }
-.kd-ls-stat .kd-kpi-value { font-size: 1.3rem; font-size: clamp(1.05rem, 12cqi, 1.75rem); white-space: nowrap; }
+.kd-ls-stat .kd-kpi-value { font-size: clamp(1.05rem, 2.1vw, 1.75rem); font-size: clamp(1.05rem, 12cqi, 1.75rem); white-space: nowrap; }
 .kd-ls-stat-rows { margin-top: .4rem; display: flex; flex-direction: column; gap: 2px; }
 .kd-ls-stat-row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 .4rem; font-size: .8rem; color: var(--kd-text-2); }
 .kd-ls-stat-row b { color: var(--kd-text); font-weight: 700; white-space: nowrap; margin-left: auto; }
@@ -1333,16 +1336,16 @@ a.kd-ls-go, a.kd-ls-go:hover { width: auto; display: inline-flex; color: #fff; t
 /* Bảng có thêm cặp số: số không gãy, tên và chữ được xuống dòng; dưới 1200px thu lề để cột cuối (nút Xem, % đạt) không khuất */
 @media (min-width: 768px) { .kd-card.kd-old-tight td:not(:first-child), table.kd-old-tight td.kd-text-end { white-space: nowrap; } }
 @media (min-width: 1200px) { .kd-card.kd-old-tight th:not(:first-child) { white-space: nowrap; } }
-@media (min-width: 768px) and (max-width: 1199px) { table.kd-old-tight :is(th, td) { padding-left: .45rem; padding-right: .45rem; } }
+@media (min-width: 768px) and (max-width: 1199px) { table.kd-old-tight th, table.kd-old-tight td { padding-left: .45rem; padding-right: .45rem; } }
 @media (min-width: 768px) and (max-width: 1023px) { .kd-old-tight .kd-tg2-input { width: 104px !important; } .kd-old-tight .kd-old-pair { white-space: normal; } }
 @media (max-width: 767px) { .kd-old-year { grid-template-columns: 70px minmax(24px, 1fr) 56px 70px; gap: 6px; font-size: .8rem; letter-spacing: 0; } }
 @media (max-width: 345px) { .kd-old-year { grid-template-columns: 66px 1fr 66px; } .kd-old-year-bar { display: none; } }
 /* Bảng doanh số từng tháng: đủ 12 tháng + tổng + tăng trưởng trên một màn hình; thẻ trên điện thoại: "1. Tên khách" là một dòng chữ */
 @media (min-width: 768px) {
-    .kd-old-matrix :is(th, td) { padding-left: .4rem; padding-right: .4rem; }
+    .kd-old-matrix th, .kd-old-matrix td { padding-left: .4rem; padding-right: .4rem; }
     .kd-old-matrix td:not(:first-child) { white-space: nowrap; }
 }
-@media (min-width: 768px) and (max-width: 1199px) { .kd-old-matrix :is(th, td) { padding-left: .25rem; padding-right: .25rem; font-size: .78rem; } }
+@media (min-width: 768px) and (max-width: 1199px) { .kd-old-matrix th, .kd-old-matrix td { padding-left: .25rem; padding-right: .25rem; font-size: .78rem; } }
 @media (max-width: 767px) {
     .kd-old-matrix td:first-child { display: block; text-align: right; }
     .kd-old-matrix td:first-child::before { float: left; line-height: 1.75; margin-right: 12px; }
@@ -1376,7 +1379,7 @@ a.kd-ls-go, a.kd-ls-go:hover { width: auto; display: inline-flex; color: #fff; t
 }
 /* Tab Tết: tên khách + nhãn trong danh sách cạnh biểu đồ tròn được xuống dòng; bảng khách có số hàng tỷ ở cả hai mùa không tràn khỏi khung; đủ 12 ô tháng trên một hàng */
 @media (min-width: 768px) {
-    .kd-old-fit :is(th, td) { padding-left: .5rem; padding-right: .5rem; }
+    .kd-old-fit th, .kd-old-fit td { padding-left: .5rem; padding-right: .5rem; }
     .kd-old-fit th.kd-num { white-space: normal; }
     .kd-old-months:has(> :nth-child(12)) { grid-template-columns: repeat(6, 1fr); }
 }
@@ -1456,7 +1459,8 @@ a.kd-no-go { display: inline-flex; align-items: center; padding: 8px 14px; borde
 @media (min-width: 576px) {
     .kd-no-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .kd-no-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-    .kd-no-figures .kd-kpi-value { font-size: 1.35rem; font-size: min(1.35rem, 10cqi); }   /* vừa số đủ chữ số tới hàng chục tỷ */
+    .kd-no-figures .kd-kpi-value { font-size: 1.15rem; font-size: min(1.35rem, 10cqi); }   /* vừa số đủ chữ số tới hàng chục tỷ */
+    .kd-no-ages .kd-kpi-value { font-size: .85rem; font-size: min(1.35rem, 10cqi); }
     .kd-no-ages { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (min-width: 576px) and (max-width: 639px) {
@@ -1542,4 +1546,142 @@ a.kd-no-go { display: inline-flex; align-items: center; padding: 8px 14px; borde
     .kd-no-sheet .kd-ls-table th { font-size: .6rem; }
     a.kd-no-go { padding: 8px 10px; font-size: .8rem; letter-spacing: 0; }
     .kd-no-period .kd-no-chip { flex-basis: 40%; }
+}
+
+/* ═══ iPhone cũ ═══ */
+/* iOS dưới 15.4 chưa có overflow-wrap: anywhere và cũng chưa có :has() (hai thứ có cùng lúc nên hỏi thứ này là biết thứ kia). */
+@supports not (overflow-wrap: anywhere) {
+    .kd-error, .kd-queue-name, .kd-donut-name, .kd-ls-hidden, .kd-ls-about, .kd-ls-name, .kd-old-mover > span:first-child, .kd-no-code,
+    .kd-no-table:not(.kd-no-sheet) td:first-child, .kd-no-sheet .kd-ls-sub, [style*="overflow-wrap:anywhere"] { word-break: break-word; }
+    @media (max-width: 767px) {
+        /* Bảng thành thẻ: không hỏi được ô nào có xuống dòng, có nhãn nhỏ để thu thành một khối chữ (các quy tắc :has() ở trên) thì ô nào cũng là một khối chữ */
+        .kd-table td:not(.kd-goal):not(.kd-tg2-cell) { display: flow-root; text-align: right; white-space: normal; }
+        .kd-table td:first-child { word-break: break-word; }
+        .kd-table td > .kd-dd-chips { clear: left; }
+        .kd-table td:not(.kd-goal):not(.kd-tg2-cell)::before { float: left; max-width: 55%; line-height: 1.75; margin-right: 12px; }
+    }
+    @media (min-width: 768px) and (max-width: 1023px) { .kd-grid-2 { grid-template-columns: 1fr; } }   /* như lưới có bảng nhiều trang ở trên */
+}
+/* gap của khung flex chỉ có từ iOS 14.5 (gap của lưới thì có từ lâu); máy đó cũng chưa hiểu margin-inline nên dùng nó để nhận ra. Thêm khung flex mới có
+   gap từ 4px thì thêm lề thay thế ở đây: tests/test_maycu.py đỏ nếu thiếu. */
+@supports not (margin-inline: 0) {
+    /* hàng ngang */
+    .kd-header-actions > * + * { margin-left: .25rem; }
+    .kd-ls-table-bar > * + * { margin-left: .3rem; }
+    .kd-mini-row > * + *, .kd-gov-row > * + * { margin-left: 8px; }
+    .kd-no-nav > * + * { margin-left: .5rem; }
+    .kd-cta-block > * + * { margin-left: .75rem; }
+    .kd-pager > * + * { margin-left: 12px; }
+    .kd-menu-item > * + * { margin-left: 14px; }
+    .kd-view-banner > * + *, .kd-dash-card > * + * { margin-left: 1rem; }
+    /* nút Quay lại có lúc ẩn: lề đi theo nút */
+    .kd-header-inner > .kd-icon-btn { margin-right: .5rem; }
+    .kd-header-inner > .kd-header-actions { margin-left: .5rem; }
+    /* biểu tượng, nút gạt, ô chọn đứng cạnh chữ trần (chữ trần không nhận lề được) */
+    .kd-btn-primary > i { margin-right: .5rem; }
+    .kd-vnmap-leg > i { margin-right: 5px; }
+    .kd-ls-stat .kd-kpi-label > :first-child { margin-right: .35rem; }
+    .kd-filter-bar .kd-ls-channel > select { margin-left: .45rem; }
+    .kd-filter-bar .kd-ls-switch > span { margin-left: .5rem; }
+    .kd-adm-form label > * { margin-top: 5px; }
+    /* cột */
+    .kd-toast-mount > * + *, .kd-season-option > * + * { margin-top: .5rem; }
+    .kd-menu-list > * + * { margin-top: 10px; }
+    .kd-loading-mount > * + * { margin-top: 1rem; }
+    .kd-empty > :not(:last-child) { margin-bottom: .5rem; }        /* nút Thử lại có lề trên riêng */
+    .kd-ls-empty > :not(:last-child) { margin-bottom: .75rem; }
+    /* tên bên trái, số bên phải (lề trái của số là auto) */
+    .kd-queue-row > .kd-queue-val, .kd-old-mover > div { padding-left: 8px; }
+    .kd-old-mover > span + span { margin-left: 8px; }
+    .kd-ls-stat-row > b { padding-left: .4rem; }
+    .kd-no-head > h3 { margin-right: .75rem; }
+    /* hàng tự xuống dòng: lề bên phải và bên dưới từng phần tử, khung lùi lại đúng chừng đó */
+    .kd-ql-filters > *, .kd-ls-tabs > *, .kd-ls-head > * { margin-right: .5rem; margin-bottom: .5rem; }
+    .kd-ql-filters, .kd-ls-tabs { margin-right: -.5rem; margin-bottom: -.5rem; }
+    .kd-ls-head { margin-right: -.5rem; margin-bottom: .25rem; }
+    .kd-filter-bar > * { margin-right: 8px; margin-bottom: 8px; }
+    .kd-filter-bar { margin-right: -8px; margin-bottom: -8px; }
+    .kd-no-chips > * { margin-right: .4rem; margin-bottom: .4rem; }
+    .kd-no-chips { margin-right: -.4rem; margin-bottom: -.4rem; }
+    .kd-dd-chips > * { margin-right: 10px; margin-bottom: 4px; }
+    .kd-dd-chips { margin-right: -10px; margin-bottom: -4px; }
+    .kd-vnmap-legend > * { margin-right: 12px; margin-bottom: 8px; }
+    .kd-vnmap-legend { margin-right: -12px; margin-bottom: -8px; }
+    .kd-adm-qrwrap > * { margin-right: 18px; margin-bottom: 18px; }
+    .kd-adm-qrwrap { margin-right: -18px; margin-bottom: -18px; }
+    .kd-ls-legend > * { margin-right: .7rem; margin-bottom: .7rem; }
+    .kd-ls-legend { margin-right: -.7rem; margin-bottom: -.7rem; }
+    .kd-ls-mix > * { margin-right: 1rem; margin-bottom: .35rem; }
+    .kd-ls-mix { margin-right: -1rem; margin-bottom: -.35rem; }
+    .kd-ls-heat-key > * { margin-right: 1.2rem; margin-bottom: .4rem; }
+    .kd-ls-heat-key { margin-right: -1.2rem; margin-bottom: -.4rem; }
+    .kd-old-mini > * { margin-left: 0; }
+    .kd-old-mini > .kd-delta { margin-right: 8px; }                /* nhãn chiếm trọn dòng trên, dưới là % và cặp số */
+    /* các hàng nút của Quản lý kênh: lề ở phía trên, lề dưới của khung còn gộp với lề của khối sau nó */
+    .kd-ql-nav:not(.kd-no-channels) > * { margin: .5rem .5rem 0 0; }
+    .kd-ql-nav:not(.kd-no-channels) { margin-top: .25rem; margin-right: -.5rem; }
+    .kd-view-banner + .kd-ql-nav { margin-top: -.5rem; }
+    /* khung có nền: bớt vào lề trong */
+    .kd-risk-bar > * { margin: .5rem 1rem .5rem 0; }
+    .kd-risk-bar { padding: .25rem 0 .25rem 1rem; }
+    /* thanh lọc của Lịch sử bán hàng, Công nợ: khe riêng; khung con tự xuống dòng thì các nút bên trong đã có lề */
+    .kd-ls-bar { margin-bottom: calc(.75rem - 8px); }
+    .kd-ls-bar > .kd-ls-tabs { margin-right: 0; margin-bottom: 0; }
+    .kd-ls-tools > * { margin-right: .7rem; margin-bottom: .6rem; }
+    .kd-ls-tools { margin-right: -.7rem; margin-bottom: .15rem; }
+    .kd-no-tools > *, .kd-no-period > * { margin-right: 1rem; margin-bottom: .6rem; }
+    .kd-no-tools { margin-right: -1rem; margin-bottom: -.6rem; }    /* thẻ kênh ở dưới có lề trên .75rem, hai lề gộp làm một */
+    .kd-no-period { margin-right: -1rem; margin-bottom: -.6rem; }
+    .kd-no-tools > .kd-no-chips, .kd-no-period > .kd-no-chips { margin-right: .6rem; margin-bottom: .2rem; }
+    .kd-no-tools > .kd-no-search { margin-right: 1rem; margin-bottom: .6rem; }
+    .kd-no-period > .kd-filter-bar { margin-right: calc(1rem - 8px); margin-bottom: calc(.6rem - 8px); }
+    @media (min-width: 576px) {
+        .kd-no-channels > * { margin-right: .5rem; margin-bottom: .5rem; }
+        .kd-no-channels { margin-right: -.5rem; margin-bottom: .25rem; }
+    }
+    @media (min-width: 768px) {
+        .kd-desktop-nav > * { margin-right: 6px; margin-bottom: 6px; }
+        .kd-desktop-nav { margin-right: -6px; margin-bottom: 0; }
+    }
+    @media (max-width: 767px) {
+        .kd-dashboard-grid > :not(:last-child) { margin-bottom: .75rem; }      /* từ 768px là lưới */
+        .kd-card-head > * { margin-right: 8px; margin-bottom: 8px; }
+        .kd-card-head { margin-right: -8px; margin-bottom: -8px; }
+        .kd-tg2-cell > button { margin-left: 12px; }
+    }
+    @media (max-width: 575px) {
+        .kd-ls-table-wrap .kd-pager > * + * { margin-left: 8px; }
+        .kd-ls-stat-row > b { padding-left: .2rem; }
+        .kd-filter-bar .kd-ls-channel > select { margin-left: .3rem; }
+        .kd-ls-bar { margin-right: -.4rem; margin-bottom: .35rem; }
+        .kd-ls-tab, .kd-filter-bar .kd-ls-channel { margin: 0 .4rem .4rem 0; }
+        .kd-no-figures .kd-kpi-card > .kd-kpi-label { margin-right: .75rem; }
+        /* ở đây các khung này là hàng vuốt ngang, là khối hay là lưới */
+        .kd-no-tools { margin: .5rem 0; }
+        .kd-no-tools > .kd-no-chips { margin: 0 -1rem .5rem; }
+        .kd-no-tools > .kd-no-chips > * { margin: 0 .35rem 0 0; }
+        .kd-no-tools > .kd-no-search { margin: 0; }
+        .kd-no-period .kd-filter-bar > * { margin: 0; }
+        .kd-no-period > .kd-filter-bar { margin-right: 1rem; margin-bottom: .6rem; }
+    }
+    @media (max-width: 359px) {
+        .kd-pager > .kd-pager-info { margin-left: 0; margin-bottom: 6px; }
+    }
+    /* gap viết ngay trong style của khung */
+    .kd-flex[style*="gap:4px"] > * + * { margin-left: 4px; }
+    .kd-flex[style*="gap:6px"]:not(.kd-flex-wrap) > * + *, [style*="display:flex;align-items:center;gap:6px"] > * + * { margin-left: 6px; }
+    .kd-flex[style*="gap:8px"]:not(.kd-flex-wrap):not([style*="flex-wrap"]) > * + * { margin-left: 8px; }
+    [style*="display:flex;gap:10px"] > * + * { margin-left: 10px; }
+    [style*="display:flex;align-items:center;gap:12px"] > * + * { margin-left: 12px; }
+    [style*="flex-direction:column;gap:8px"] > :not(:last-child) { margin-bottom: 8px; }
+    .kd-flex-wrap[style*="gap:6px"] > *, [style*="flex-wrap:wrap;gap:6px"] > * { margin-right: 6px; margin-bottom: 6px; }
+    .kd-flex-wrap[style*="gap:6px"], [style*="flex-wrap:wrap;gap:6px"] { margin-right: -6px; margin-bottom: -6px; }
+    [style*="flex-wrap:wrap;gap:6px;margin-bottom:10px"] { margin-bottom: -6px !important; }   /* khối sau có lề trên lớn hơn 10px */
+    .kd-flex-wrap[style*="gap:8px"] > *, [style*="flex-wrap:wrap;gap:8px"] > *, [style*="gap:8px;flex-wrap:wrap"] > * { margin-right: 8px; margin-bottom: 8px; }
+    .kd-flex-wrap[style*="gap:8px"], [style*="flex-wrap:wrap;gap:8px"], [style*="gap:8px;flex-wrap:wrap"] { margin-right: -8px; margin-bottom: -8px; }
+    .kd-flex-wrap[style*="gap:10px"] > *, [style*="flex-wrap:wrap;gap:10px"] > * { margin-right: 10px !important; margin-bottom: 10px !important; }   /* đè margin:0 viết ngay trong style */
+    .kd-flex-wrap[style*="gap:10px"], [style*="flex-wrap:wrap;gap:10px"] { margin-right: -10px; margin-bottom: -10px; }
+    .kd-flex-wrap[style*="gap:14px"] > * { margin-right: 14px; margin-bottom: 14px; }
+    .kd-flex-wrap[style*="gap:14px"] { margin-right: -14px; margin-bottom: -14px; }
+    [style*="flex-wrap:wrap;gap:8px"] > .kd-filter-bar { margin-right: 0; margin-bottom: 0; }          /* khung lồng nhau: lề trong đã đủ */
 }

@@ -9,13 +9,35 @@ import * as store from './lib/store.js';
 
 // Dấu vết build — đổi mỗi lần sửa shell/routes. Gõ `PKD.build` trong Console
 // để biết trình duyệt đang chạy bản nào (chẩn đoán shell cũ/mới tức thì).
-const BUILD = 'path-r12';
+const BUILD = 'path-r13';
 
 // ─── 1. Sanity check ───────────────────────────────────────────────────
 if (!window.PKD_CONTEXT) {
     console.error('[PKD] window.PKD_CONTEXT missing — check www/kd.html');
 }
 console.log(`[PKD] shell build=${BUILD} · assetVersion=${window.PKD_CONTEXT?.assetVersion || '?'} · routes QLK: có`);
+
+// ─── 1b. Safari cũ: hai việc trình duyệt chưa làm được thì làm thay ở đây, các màn cứ viết như thường ───
+// iOS dưới 14.5 chưa có scroll-margin-top: nhảy tới khối nào thì đầu khối đó nằm khuất sau thanh đầu trang.
+if (!('scrollMarginTop' in document.documentElement.style)) {
+    const goc = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (...a) {
+        goc.apply(this, a);
+        const dau = this.getBoundingClientRect().top, thanh = document.getElementById('kd-header').getBoundingClientRect().bottom;
+        if (dau > -2 && dau < thanh) window.scrollBy(0, dau - thanh - 8);   // 8: như scroll-margin-top trong shell.css
+    };
+}
+// iOS dưới 15.5 chưa hiểu preventScroll: đưa tiêu điểm về nút nào là trang bị kéo theo về nút đó.
+let hieuPreventScroll = false;
+document.createElement('i').focus({ get preventScroll() { hieuPreventScroll = true; return true; } });
+if (!hieuPreventScroll) {
+    const goc = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (o) {
+        const { scrollX: x, scrollY: y } = window;
+        goc.call(this, o);
+        if (o?.preventScroll) window.scrollTo(x, y);
+    };
+}
 
 // ─── 2. Season ─────────────────────────────────────────────────────────
 initSeason();

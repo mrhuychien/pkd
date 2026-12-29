@@ -110,9 +110,13 @@ window.addEventListener('load', function () {
         var expected = {{ shell_build | tojson }};
         var got = (window.PKD && window.PKD.build) || null;
         if (got === expected) return;
+        // iPhone dưới iOS 13.4 không đọc được ?. và ?? trong mã của trang: xoá cache cũng không mở được, phải nói đúng lý do.
+        var quaCu = false;
+        try { new Function('a?.b ?? c'); } catch (e) { quaCu = e instanceof SyntaxError; }
         var el = document.createElement('div');
         el.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:99999;background:#b91c1c;color:#fff;padding:10px 14px;font:600 13px Inter,sans-serif;text-align:center;';
-        el.innerHTML = '⚠️ Giao diện đang chạy bản CŨ do bộ nhớ cache máy chủ/CDN (shell: ' +
+        el.innerHTML = quaCu ? '⚠️ Máy này quá cũ nên không mở được Dashboard Phòng KD (iPhone cần iOS 13.4 trở lên). Cập nhật phần mềm của máy hoặc mở bằng máy khác.'
+            : '⚠️ Giao diện đang chạy bản CŨ do bộ nhớ cache máy chủ/CDN (shell: ' +
             (got ? got : 'không rõ') + ' ≠ ' + expected + '). ' +
             'Hãy xoá cache CDN (Cloudflare: Purge Everything) hoặc thử Ctrl+Shift+R. ' +
             '<a href="javascript:location.reload(true)" style="color:#fff;text-decoration:underline;">Tải lại</a>';

@@ -125,6 +125,28 @@ phần số cũ tự tắt và tab báo cần cập nhật.
 - Frontend: SPA no-build (vanilla ES module, hash router, Chart.js lazy) tại www page `/kd`;
   tệp phục vụ ở `/kd-assets/<băm nội dung>/` nên cập nhật là đổi đường dẫn (`pkd/asset_renderer.py`).
 
+## Chạy đúng trên iPhone cũ
+
+- **Trước đây hỏng gì**: cập nhật thì vốn đã ổn, vì phiên bản nằm trong đường dẫn. Dưới iOS 14.5, biểu đồ báo hỏng (Chart.js 4 viết bằng thuộc tính
+  lớp), các nút và ô trong một hàng dính liền nhau (`gap` của khung flex), bấm một ngày hay một chuỗi thì đầu khối vừa mở nằm khuất sau thanh đầu
+  trang. Dưới 15.4, ô nhiều dòng của bảng dạng thẻ xếp lệch (`:has()`), chữ dài không xuống dòng (`overflow-wrap: anywhere`). Dưới 16, số lớn trong
+  thẻ hẹp không tự thu nhỏ (`cqi`).
+- **Giờ thế nào**:
+  - Phần thay thế nằm ở cuối `shell.css` (hai khối `@supports not`), chỉ máy cũ mới đọc; cỡ chữ theo `cqi` có dòng tương đương đứng ngay trước.
+  - Máy không đọc được Chart.js 4 thì tự nạp Chart.js 3.9.1 (`components/chart.js`).
+  - Nhảy tới khối nào thì đầu khối nằm dưới thanh đầu trang, đóng hộp thoại thì trang đứng yên (`shell.js`, mục 1b).
+  - Máy dưới iOS 13.4 không đọc được mã của trang: trang nói đúng lý do, không đổ cho bộ nhớ đệm.
+  - Hộp Nhập chỉ tiêu: nút xoá một nhóm hàng không còn nằm ngoài mép màn hình rộng 320px (trước đây máy nào cũng vậy).
+- **Khi viết thêm mã**:
+  - Khung flex mới có `gap` (kể cả viết trong `style="…"` của JS), chỗ mới dùng `aspect-ratio`, `cqi`, `overflow-wrap: anywhere` thì thêm phần thay
+    thế; không dùng `inset`, `:is()`, `:where()`. `tests/test_maycu.py` nêu tên chỗ nào còn thiếu.
+  - Thứ mới cho nhiều màn dùng chung thì đặt ở tệp mới: tab mở từ trước lần cập nhật đang giữ bản cũ của `lib/…`, màn mới mà import một tên chưa có
+    trong bản đó thì không mở được.
+- **Kiểm**: `python3 -B tests/test_maycu.py` và `node tests/ui_maycu.mjs`, chạy chung trong `tests/run_all.sh`. Đã thử phá 85 kiểu, kiểu nào cũng làm
+  bộ kiểm đỏ.
+- **Giới hạn**: cần iOS 13.4 trở lên. Mới thử bằng Chromium bỏ bớt tính năng, chưa thử trên iPhone thật.
+- Cập nhật bản này: `git pull` rồi `bench restart` (không cần build, không cần migrate).
+
 ## Cấu trúc
 
 ```
@@ -153,12 +175,15 @@ Python thật của `pkd` trên Frappe giả + MariaDB thật (bộ giả của 
 - `test_*.py`: số trả về so với phép tính lại từ dòng trần. `test_cross.py`: cùng một số thì mọi màn nêu như nhau; `test_figures.py`: công nợ theo sổ cái, chu kỳ
   đặt hàng, phân khúc khách, mặt hàng đổi tên, Khám phá, thứ tự dòng; `test_congno.py`: tab Công nợ (danh sách theo kênh, hoá đơn còn nợ, sổ chi tiết, ai được xem);
   `test_sales.py`: chỉ tiêu, hạng khách, giá trị rủi ro, hàng bán theo hộp, hàng trả, hoá đơn ngày sau, kỳ so sánh, tham số sai; `test_targets.py`: số tiền gửi lên ghi
-  đúng, số không rõ thì từ chối, hai người cùng sửa.
+  đúng, số không rõ thì từ chối, hai người cùng sửa; `test_maycu.py`: mã của trang không dùng thứ iPhone cũ chưa hiểu mà thiếu phần thay thế, tệp phục
+  vụ theo phiên bản (bộ này không cần MariaDB, không cần repo bc).
 - `ui_*.mjs`: trang `/kd` thật trong Chromium, chữ trên màn so với phản hồi thật. `ui_layout.mjs`: mọi màn ở tám bề rộng không tràn, không cắt chữ;
   `ui_late.mjs`: rời màn, đổi kênh / khách / kỳ khi lượt trước chưa tải xong thì màn cuối vẫn đúng; `ui_thaotac.mjs`: gõ và dán số tiền, máy chủ báo lỗi, hộp
   thoại, sang trang, bấm khi kênh mới chưa tải xong, tạo tài khoản; `ui_congno.mjs`: tab Công nợ (lọc, tìm, sắp xếp, quay lại đúng chỗ đang xem, đổi kỳ của sổ);
   `ui_cuon.mjs`: mọi màn mở từ đầu trang, Quay lại / Tiến / tải lại trang về đúng chỗ đang xem, kể cả khi máy chủ chậm hay lỗi; năm, kênh, kỳ,
   ngày, chữ tìm, trang của từng bảng cũng còn nguyên, mở từ menu thì như mới (`lib/kept.js`, `lib/scroll-place.js`);
-  `ui_figures.mjs`: nợ của một khách ở mọi màn là một số, luỹ kế, chỉ tiêu tháng chưa tới, màn Tết đầu năm, Khám phá, cách viết số và chữ trên mọi màn.
+  `ui_figures.mjs`: nợ của một khách ở mọi màn là một số, luỹ kế, chỉ tiêu tháng chưa tới, màn Tết đầu năm, Khám phá, cách viết số và chữ trên mọi màn;
+  `ui_maycu.mjs`: Chromium giả Safari đời cũ — hộp thoại, khe giữa các ô ở mọi màn, biểu đồ vẽ bằng Chart.js 3, chỗ cuộn; cập nhật xong thì lần mở
+  đầu đã là bản mới, tab mở từ trước vẫn chạy.
 
 **Repo công khai: không đưa tên khách, tên hàng hay số liệu thật vào đây.**

@@ -1998,7 +1998,7 @@ await chay({ ten: 'ui_cuon', db: process.env.BC_TEST_DB || 'pkd_test_ui_cuon', c
         ...KHO.flatMap((r) => [['cham', () => nhomCham(r)], ['giu', () => nhomGiu(r)], ['giu', () => nhomDoDang(r)], ['doc', () => nhomDoc(r)], ['chon', () => nhomChon(r)], ['quen', () => nhomChonQuen(r)], ['quen', () => nhomQuen(r)], ['doc', () => nhomBam(r)], ['giu', () => nhomTruot(r)], ['muc', () => nhomMuc(r)], ['muc', () => nhomMucNho(r)]]), ['giu', nhomVuot], ['doc', nhomO],
         ...KHO.flatMap((r) => Array.from({ length: 4 }, (_, i) => ['nho', () => nhomNho(r, i, 4)])),
         ...KHO.flatMap((r) => Array.from({ length: 2 }, (_, i) => ['bang', () => nhomBang(r, i, 2)])),
-        ['the', () => nhomThe('c3717bd', 'bản 24/12/2026')], ['the', () => nhomThe('be21a8a', 'bản 26/12/2026', true)], ['the', () => nhomThe('472cf83', 'bản 28/12/2026', true)],
+        ['the', () => nhomThe('c3717bd', 'bản 24/12/2026')], ['the', () => nhomThe('be21a8a', 'bản 26/12/2026', true)], ['the', () => nhomThe('472cf83', 'bản sáng 28/12/2026', true)], ['the', () => nhomThe('90c1b2d', 'bản tối 28/12/2026', true)],
     ].filter(([t]) => !CHON.length || CHON.includes(t));
     let i = 0;
     await Promise.all(Array.from({ length: 4 }, async () => {

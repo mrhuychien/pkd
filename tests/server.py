@@ -6,6 +6,7 @@ MariaDB (bộ giả của repo bc, xem kd_seed.py). Không mạng.
 DB = BC_TEST_DB, mặc định pkd_test_ui như seed_ui.py — nạp bằng seed_ui.py trước (nạp lại DB thì chạy lại máy chủ: cache Redis
 giả nằm trong tiến trình này).
 KD_UI_ROLE = kd (mặc định: chỉ vai Sales Dashboard) | admin (thêm System Manager).
+KD_UI_MA   = mã CSRF của phiên đang có: khởi động lại máy chủ thật thì phiên (nằm trong Redis) còn nguyên, trang đang mở gọi tiếp được.
 KD_UI_CSS  = file CSS thay cho GOC bên dưới, vd website.bundle.css dựng từ mã Frappe — để chụp ảnh đúng như trang thật.
 
 GET  /kd                      www/kd.html, biến jinja lấy từ get_context() thật của www/kd.py, trong đúng các thẻ bọc của Frappe
@@ -116,7 +117,7 @@ frappe.get_app_path = lambda app, *phan: os.path.join(K.PKD_ROOT, app, *phan)
 from pkd.asset_renderer import PKDAssetRenderer  # noqa: E402
 
 
-_PHIEN = {"ma": None}   # mã CSRF của phiên (frappe.session.data.csrf_token): chưa trang nào xin thì chưa có, Frappe cũng chưa kiểm
+_PHIEN = {"ma": os.environ.get("KD_UI_MA")}   # mã CSRF của phiên (frappe.session.data.csrf_token): chưa trang nào xin thì chưa có, Frappe cũng chưa kiểm
 
 
 def _xin_ma() -> str:
